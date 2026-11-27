@@ -85,6 +85,9 @@
     white-space: pre-wrap; word-break: break-all; border-radius: 6px; color: var(--dim);
   }
   .error { color: var(--onlya); padding: 24px 4px; }
+  .drow{animation:fadein .2s ease}
+  @keyframes fadein{from{opacity:0}to{opacity:1}}
+  @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
