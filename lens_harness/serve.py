@@ -339,6 +339,8 @@ class LensHandler(BaseHTTPRequestHandler):
         path = self._route_path()
         try:
             if path == "/":
+                self._serve_file(_STUDIO_PATH)
+            elif path == "/lens":
                 self._serve_index()
             elif path == "/compare":
                 self._serve_compare()
@@ -357,7 +359,7 @@ class LensHandler(BaseHTTPRequestHandler):
             else:
                 self._send_bytes(
                     404,
-                    b"not found: try / or /events",
+                    b"not found: try / or /lens or /events",
                     "text/plain; charset=utf-8",
                 )
         except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
@@ -374,6 +376,13 @@ class LensHandler(BaseHTTPRequestHandler):
         path = self._route_path()
         try:
             if path == "/":
+                try:
+                    length = os.path.getsize(_STUDIO_PATH)
+                except OSError:
+                    self._start_response(500, "text/plain; charset=utf-8", None)
+                    return
+                self._start_response(200, "text/html; charset=utf-8", length)
+            elif path == "/lens":
                 try:
                     length = os.path.getsize(_INDEX_PATH)
                 except OSError:

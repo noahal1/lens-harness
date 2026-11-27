@@ -357,6 +357,7 @@
   <span class="gname" id="gname">—</span>
   <span class="meta" id="runmeta"></span>
   <span class="spacer"></span>
+  <a class="chip" href="/" id="studioLink" style="text-decoration:none;cursor:pointer"></a>
   <button class="chip" id="lang" title="switch language / 切换语言" style="cursor:pointer"></button>
   <span class="chip" id="conn"><span class="dot"></span><span id="connTxt"></span></span>
   <span class="chip" data-status="waiting" id="status"></span>
@@ -463,7 +464,9 @@
       staticEdge: " (static)",
       supersteps: " supersteps",
       condEdge: "— — conditional edge",
-      langLabel: "EN"
+      langLabel: "EN",
+      studioLink: "orchestrate →",
+      studioTip: "open the studio workbench"
     },
     zh: {
       connecting: "连接中", noSource: "不支持 EventSource", reconnecting: "重连中…",
@@ -502,6 +505,8 @@
       staticEdge: "（静态边）",
       supersteps: " 个 superstep",
       condEdge: "— — 条件边",
+      studioLink: "编排模式 →",
+      studioTip: "打开 studio 编排工作台",
       langLabel: "中"
     }
   };
@@ -1430,6 +1435,8 @@
 
   /* i18n: fill every static string, then keep the toggle's own label fresh. */
   function applyStaticTexts() {
+    $("#studioLink").textContent = t("studioLink");
+    $("#studioLink").title = t("studioTip");
     $("#lblGraph").textContent = t("graph");
     $("#lblInspector").textContent = t("inspector");
     $("#graphNote").textContent = t("graphWaiting");
