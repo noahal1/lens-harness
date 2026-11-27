@@ -230,8 +230,36 @@ class OpenAICompatibleLLM:
         )
 
 
+#: Mainstream providers, all speaking the OpenAI-compatible /chat/completions
+#: dialect. ``load_llm("deepseek:deepseek-chat")`` resolves the endpoint here;
+#: the API key falls back to ``<PROVIDER>_API_KEY`` (e.g. ``DEEPSEEK_API_KEY``)
+#: before the generic ``LENS_LLM_API_KEY`` / ``OPENAI_API_KEY``.
+PROVIDERS: dict[str, dict[str, str]] = {
+    "openai": {"base_url": "https://api.openai.com/v1"},
+    "anthropic": {"base_url": "https://api.anthropic.com/v1"},
+    "deepseek": {"base_url": "https://api.deepseek.com/v1"},
+    "moonshot": {"base_url": "https://api.moonshot.cn/v1"},
+    "qwen": {"base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+    "zhipu": {"base_url": "https://open.bigmodel.cn/api/paas/v4"},
+    "mistral": {"base_url": "https://api.mistral.ai/v1"},
+    "xai": {"base_url": "https://api.x.ai/v1"},
+    "openrouter": {"base_url": "https://openrouter.ai/api/v1"},
+    "ollama": {"base_url": "http://127.0.0.1:11434/v1", "api_key": "ollama"},
+}
+
+
 def load_llm(spec: str | None = None, **kwargs: Any) -> LLM:
-    """Build an LLM from a short spec: ``mock`` | ``openai:<model>`` | ``auto``.
+    """Build an LLM from a short spec.
+
+    Forms::
+
+        mock                    deterministic offline mock
+        auto                    real provider if a key exists, else mock
+        openai:<model>          OpenAI-compatible endpoint (base URL from
+                                LENS_LLM_BASE_URL, default api.openai.com)
+        <provider>:<model>      a named provider from PROVIDERS above, e.g.
+                                deepseek:deepseek-chat, moonshot:kimi-k2,
+                                qwen:qwen-max, zhipu:glm-4, ollama:llama3.2
 
     ``auto`` prefers a recorded cache, then a real provider if a key exists,
     then falls back to the mock. Printed once by the CLI so the user always
@@ -242,6 +270,17 @@ def load_llm(spec: str | None = None, **kwargs: Any) -> LLM:
         return MockLLM(**kwargs)
     if spec.startswith("openai:"):
         return OpenAICompatibleLLM(model=spec.split(":", 1)[1], **kwargs)
+    provider, sep, model = spec.partition(":")
+    if sep and provider in PROVIDERS:
+        entry = PROVIDERS[provider]
+        key_env = f"{provider.upper()}_API_KEY"
+        kwargs.setdefault("base_url", entry["base_url"])
+        # provider-specific key first, then the generic ones the adapter reads
+        kwargs.setdefault(
+            "api_key",
+            os.environ.get(key_env) or entry.get("api_key"),
+        )
+        return OpenAICompatibleLLM(model=model, **kwargs)
     if spec == "auto":
         if os.environ.get("LENS_LLM_API_KEY") or os.environ.get("OPENAI_API_KEY"):
             try:
@@ -251,4 +290,8 @@ def load_llm(spec: str | None = None, **kwargs: Any) -> LLM:
             except RuntimeError:
                 pass
         return MockLLM(**kwargs)
-    raise ValueError(f"unknown LLM spec {spec!r}; use mock | auto | openai:<model>")
+    known = " | ".join(sorted(PROVIDERS)) 
+    raise ValueError(
+        f"unknown LLM spec {spec!r}; use mock | auto | openai:<model> "
+        f"| <provider>:<model> with provider in: {known}"
+    )

@@ -270,6 +270,44 @@ def test_load_llm_defaults_to_mock_and_parses_openai_spec():
                 os.environ[key] = value
 
 
+@test
+def test_provider_prefixes_resolve_endpoints_and_keys():
+    """``<provider>:<model>`` picks the provider endpoint and its own key env."""
+    saved = {k: os.environ.pop(k, None) for k in
+             ("LENS_LLM", "DEEPSEEK_API_KEY", "MOONSHOT_API_KEY",
+              "LENS_LLM_API_KEY", "OPENAI_API_KEY", "LENS_LLM_BASE_URL")}
+    try:
+        os.environ["DEEPSEEK_API_KEY"] = "sk-ds"
+        ds = load_llm("deepseek:deepseek-chat")
+        assert_eq(type(ds).__name__, "OpenAICompatibleLLM", "provider spec type")
+        assert_eq(ds.base_url, "https://api.deepseek.com/v1", "deepseek endpoint")
+        assert_eq(ds.model, "deepseek-chat", "model parsed")
+        assert_eq(ds.api_key, "sk-ds", "provider key env wins")
+
+        os.environ["MOONSHOT_API_KEY"] = "sk-ms"
+        ms = load_llm("moonshot:kimi-k2")
+        assert_eq(ms.base_url, "https://api.moonshot.cn/v1", "moonshot endpoint")
+
+        local = load_llm("ollama:llama3.2")
+        assert_eq(local.base_url, "http://127.0.0.1:11434/v1", "ollama endpoint")
+        assert_true(local.api_key, "ollama ships a placeholder key")
+
+        # explicit kwargs override the provider table
+        over = load_llm("deepseek:m", base_url="http://proxy/v1", api_key="k")
+        assert_eq(over.base_url, "http://proxy/v1", "explicit base_url wins")
+        assert_eq(over.api_key, "k", "explicit api_key wins")
+
+        try:
+            load_llm("bogus:model")
+            raise AssertionError("bogus provider must raise")
+        except ValueError as exc:
+            assert_true("provider in" in str(exc), "error lists known providers")
+    finally:
+        for key, value in saved.items():
+            if value is not None:
+                os.environ[key] = value
+
+
 # --------------------------------------------------------------------------
 def main() -> int:
     failures: list[tuple[str, str]] = []

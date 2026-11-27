@@ -337,7 +337,9 @@ def build_parser() -> argparse.ArgumentParser:
                        help="a JSON graph spec: the file is the program")
     p_run.add_argument("--input", default="{}")
     p_run.add_argument("--trace-dir", default="traces")
-    p_run.add_argument("--llm", default=None, help="mock | auto | openai:<model>")
+    p_run.add_argument("--llm", default=None,
+                       help="mock | auto | openai:<model> | <provider>:<model> "
+                            "(deepseek/moonshot/qwen/zhipu/mistral/xai/openrouter/ollama)")
     p_run.add_argument("--no-tokens", action="store_true")
     p_run.set_defaults(func=cmd_run)
     return parser

@@ -699,18 +699,40 @@ py -3.13 -m lens_harness serve traces/<run_id>.jsonl --follow
 
 `load_llm(spec)` 的优先级：**函数参数 > `LENS_LLM` 环境变量 > `"mock"`**。
 
-支持三种写法：
+支持这些写法：
 
 ```
 mock                   纯假模型，default 回复 "ok"
 auto                   有 key 用真模型，没 key 自动回落到 MockLLM
 openai:<model>         强制 OpenAI 兼容端点，如 openai:gpt-4o-mini
+<provider>:<model>     主流厂商快捷前缀，端点自动解析
 ```
+
+厂商前缀与端点（key 优先读 `<PROVIDER>_API_KEY`，再回落 `LENS_LLM_API_KEY`）：
+
+| 前缀 | 端点 | 示例 |
+| --- | --- | --- |
+| `openai:` | `https://api.openai.com/v1` | `openai:gpt-4o-mini` |
+| `deepseek:` | `https://api.deepseek.com/v1` | `deepseek:deepseek-chat` |
+| `moonshot:` | `https://api.moonshot.cn/v1` | `moonshot:kimi-k2` |
+| `qwen:` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `qwen:qwen-max` |
+| `zhipu:` | `https://open.bigmodel.cn/api/paas/v4` | `zhipu:glm-4` |
+| `mistral:` | `https://api.mistral.ai/v1` | `mistral:mistral-large-latest` |
+| `xai:` | `https://api.x.ai/v1` | `xai:grok-3` |
+| `openrouter:` | `https://openrouter.ai/api/v1` | `openrouter:anthropic/claude-sonnet-4.5` |
+| `ollama:` | `http://127.0.0.1:11434/v1` | `ollama:llama3.2`（本地，无需 key） |
 
 写成别的会直接报错：
 
 ```
-ValueError: unknown LLM spec 'bogus'; use mock | auto | openai:<model>
+ValueError: unknown LLM spec 'bogus'; use mock | auto | openai:<model> | <provider>:<model> with provider in: ...
+```
+
+用法示例：
+
+```bash
+export DEEPSEEK_API_KEY=sk-...
+py -3.13 -m lens_harness run examples.agent:build --llm deepseek:deepseek-chat
 ```
 
 ### 环境变量
