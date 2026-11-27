@@ -29,7 +29,7 @@ body{margin:0;background:var(--bg);color:var(--fg);
 header{display:flex;align-items:center;gap:12px;padding:10px 16px;
   background:var(--panel);border-bottom:1px solid var(--line);flex:none}
 .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);
-  box-shadow:none}
+  }
 header h1{font-size:15px;margin:0;font-weight:600}
 header .chip{font:11px var(--mono);color:var(--dim);border:1px solid var(--line);
   border-radius:10px;padding:1px 8px}
@@ -41,7 +41,7 @@ main{flex:1;display:flex;min-height:0}
 .msg{max-width:92%;border-radius:10px;padding:8px 12px;white-space:pre-wrap;
   word-break:break-word;font-size:13px}
 .msg.user{align-self:flex-end;background:#e3eef8;border:1px solid #c4d9ee}
-.msg.assistant{align-self:flex-start;background:var(--panel2);border:1px solid var(--line);box-shadow:var(--shadow)}
+.msg.assistant{align-self:flex-start;background:var(--panel2);border:1px solid var(--line);}
 .msg.assistant.error{border-color:var(--err)}
 .msg b{color:var(--accent)}
 .msg.assistant.error{border-color:#f0c9c5;background:var(--badbg)}
