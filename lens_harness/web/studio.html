@@ -285,7 +285,11 @@ body.zoomed main{gap:0}
           <label id="setProvLbl"></label>
           <select id="llmProvider" class="rt-input"></select>
           <label id="setModelLbl"></label>
-          <input id="llmModel" class="rt-input" placeholder="" spellcheck="false">
+          <div style="display:flex;gap:6px">
+            <input id="llmModel" class="rt-input" placeholder="" spellcheck="false" style="flex:1" list="modelList">
+            <button class="act" id="fetchModels" title=""></button>
+            <datalist id="modelList"></datalist>
+          </div>
           <label id="setKeyLbl"></label>
           <input id="llmKey" class="rt-input" type="password" placeholder="" spellcheck="false" autocomplete="off">
         </div>
@@ -330,6 +334,7 @@ const I18N = {
     setTitle: "Settings", setModelTitle: "Model",
     setModelHint: "Pick a provider, give the model id, paste the API key. Held in this server process only, never echoed back.",
     modelProv: "Provider", setKeyLbl: "API key",
+    fetchModels: "\u21bb Fetch list", fetchFail: "fetch failed", fetchNone: "no models returned",
     modelLbl: "model", modelPh: "model id, e.g. deepseek-chat",
     keyPh: "API key (empty for local ollama)", saveModel: "Save model",
     useMock: "back to mock", savedModel: "model saved: ",
@@ -362,6 +367,7 @@ Want to edit the orchestration? Expand "advanced" and send JSON commands, e.g.:
     setTitle: "设置", setModelTitle: "模型",
     setModelHint: "选择厂商、填模型名、粘贴 API key。只保存在服务进程内存中，不会回显。",
     modelProv: "厂商", setKeyLbl: "API key",
+    fetchModels: "\u21bb 拉取列表", fetchFail: "拉取失败", fetchNone: "厂商没有返回模型",
     modelLbl: "模型", modelPh: "模型名，如 deepseek-chat",
     keyPh: "API key（本地 ollama 留空）", saveModel: "保存模型",
     useMock: "用回 mock", savedModel: "模型已切换：",
@@ -402,6 +408,8 @@ function applyStatic() {
   document.getElementById("setProvLbl").textContent = T("modelProv");
   document.getElementById("setModelLbl").textContent = T("modelLbl");
   document.getElementById("setKeyLbl").textContent = T("setKeyLbl");
+  document.getElementById("fetchModels").textContent = T("fetchModels");
+  document.getElementById("fetchModels").title = T("fetchModels");
   document.getElementById("llmClear").textContent = T("useMock");
   document.querySelector(".lblRow1").textContent = T("step1");
   document.getElementById("quickInput").placeholder = T("inputPh");
@@ -782,6 +790,42 @@ document.getElementById("llmClear").addEventListener("click", () => {
       curProvider = "mock"; curModel = ""; chipLabel();
       status.textContent = T("clearedModel"); status.className = "status";
     });
+});
+
+/* fetch live model list from the provider (uses saved key; a key typed in
+   the form but not yet saved is sent for this request only) */
+document.getElementById("fetchModels").addEventListener("click", async () => {
+  const btn = document.getElementById("fetchModels");
+  const status = document.getElementById("setStatus");
+  const dl = document.getElementById("modelList");
+  const provider = document.getElementById("llmProvider").value;
+  if (provider === "mock") { status.textContent = T("mockNow"); status.className = "status"; return; }
+  const payload = {cmd: "llm_models", provider};
+  const typed = document.getElementById("llmKey").value.trim();
+  if (typed) payload.key = typed;  // request-scoped, backend never stores it
+  btn.disabled = true;
+  try {
+    const res = await api(payload);
+    if (!res.ok) {
+      const msg = (res.messages || []).map(function (m) { return m.text; }).join(" ") || T("fetchFail");
+      status.textContent = msg; status.className = "status";
+      return;
+    }
+    dl.innerHTML = "";
+    for (const m of res.models || []) {
+      const o = document.createElement("option");
+      o.value = m; dl.appendChild(o);
+    }
+    status.textContent = (res.models || []).length
+      ? "\u2713 " + (res.models || []).length + " models"
+      : T("fetchNone");
+    status.className = "status ok";
+  } catch (e) {
+    status.textContent = T("fetchFail") + ": " + e.message;
+    status.className = "status";
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 applyStatic();

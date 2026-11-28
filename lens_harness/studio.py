@@ -280,6 +280,46 @@ class StudioSession:
             f"✓ 模型已切换：**{provider}:{model}**（key 已保存于本进程内存，"
             "不会回显；下次「▶ 运行」起效）")
 
+    def _cmd_llm_models(self, payload: dict) -> dict:
+        """Fetch the provider's live model list via GET <base>/models.
+
+        Uses the key already saved in this session (set_llm first). Optional
+        payload overrides: {"provider": "...", "key": "..."} — a key passed
+        here is used for this request only and never stored or echoed.
+        """
+        import json as _json
+        import urllib.request
+
+        from .llm import PROVIDERS
+
+        provider = str(payload.get("provider") or self.llm_provider or "").strip()
+        if provider not in PROVIDERS:
+            raise ValueError(
+                f"未知厂商 {provider!r}；可用：{', '.join(sorted(PROVIDERS))}")
+        key = str(payload.get("key") or "").strip() or self.llm_key
+        if provider != "ollama" and not key:
+            raise ValueError(
+                "先在设置里保存该厂商的 API key，才能拉取模型列表")
+        base = PROVIDERS[provider]["base_url"].rstrip("/")
+        req = urllib.request.Request(
+            base + "/models",
+            headers={"Authorization": "Bearer " + (key or "ollama")})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                body = _json.load(resp)
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(
+                f"拉取 {provider} 模型列表失败：{exc}（检查 key/网络；"
+                "也可以手动填模型名）") from exc
+        data = body.get("data") if isinstance(body, dict) else body
+        ids = []
+        for m in data or []:
+            mid = m.get("id") if isinstance(m, dict) else str(m)
+            if mid:
+                ids.append(str(mid))
+        return {"ok": True, "messages": [], "provider": provider,
+                "models": ids}
+
     def _cmd_llm_status(self, payload: dict) -> dict:
         """What model will the next run use? Key never returned."""
         from .llm import PROVIDERS

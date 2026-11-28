@@ -133,6 +133,14 @@ class StudioTestCase(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertIn("缺 key", self.s.messages[-1]["text"])
 
+    def test_llm_models_requires_provider_and_key(self):
+        out = self.run_cmd(cmd="llm_models", provider="bogus")
+        self.assertFalse(out["ok"])
+        self.assertIn("未知厂商", self.s.messages[-1]["text"])
+        out = self.run_cmd(cmd="llm_models", provider="deepseek")
+        self.assertFalse(out["ok"])
+        self.assertIn("API key", self.s.messages[-1]["text"])
+
 
 if __name__ == "__main__":
     import os as _os
