@@ -99,6 +99,40 @@ class StudioTestCase(unittest.TestCase):
         self.assertNotIn("desc_en", self.s.spec)
         self.assertNotIn("input", self.s.spec)
 
+    def test_set_llm_stores_config_without_echoing_key(self):
+        out = self.run_cmd(cmd="llm_status")
+        self.assertIsNone(out["llm"])
+        self.assertIn("deepseek", out["providers"])
+        out = self.run_cmd(cmd="set_llm", provider="deepseek",
+                           model="deepseek-chat", key="sk-test-123")
+        self.assertTrue(out["ok"])
+        status = self.run_cmd(cmd="llm_status")
+        self.assertEqual(status["llm"]["provider"], "deepseek")
+        self.assertEqual(status["llm"]["model"], "deepseek-chat")
+        self.assertTrue(status["llm"]["key_set"])
+        # the raw key never comes back in any message
+        for m in self.s.messages:
+            self.assertNotIn("sk-test-123", m["text"])
+        # run overrides the template mock with the provider endpoint (fake key
+        # -> provider HTTP error recorded, proving the endpoint was used)
+        self.run_cmd(cmd="init", template="llm_tool_loop")
+        out = self.run_cmd(cmd="run")
+        self.assertFalse(out["ok"])
+        record = out["runs"][-1]
+        self.assertEqual(record["status"], "failed")
+        self.assertIn("401", str(record["error"]) + str(record.get("state")))
+        out = self.run_cmd(cmd="set_llm", clear=True)
+        self.assertTrue(out["ok"])
+        self.assertIsNone(self.run_cmd(cmd="llm_status")["llm"])
+
+    def test_set_llm_rejects_unknown_provider_and_missing_key(self):
+        out = self.run_cmd(cmd="set_llm", provider="bogus", model="x", key="k")
+        self.assertFalse(out["ok"])
+        self.assertIn("未知厂商", self.s.messages[-1]["text"])
+        out = self.run_cmd(cmd="set_llm", provider="deepseek", model="m", key="")
+        self.assertFalse(out["ok"])
+        self.assertIn("缺 key", self.s.messages[-1]["text"])
+
 
 if __name__ == "__main__":
     import os as _os

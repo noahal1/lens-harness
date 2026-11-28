@@ -101,6 +101,13 @@ button.run:focus-visible{outline:2px solid var(--accent2);outline-offset:1px}
         <input id="quickInput" placeholder="运行输入（可留空用默认）" spellcheck="false">
         <button class="act primary" id="quickRun">▶ 运行</button>
       </div>
+      <div class="trow"><span class="lbl lblRowM">模型</span>
+        <select id="llmProvider" class="act" style="max-width:130px"></select>
+        <input id="llmModel" placeholder="模型名，如 deepseek-chat" spellcheck="false" style="max-width:150px">
+        <input id="llmKey" type="password" placeholder="API key（本地 ollama 留空）" spellcheck="false" style="max-width:170px">
+        <button class="act" id="llmSave">保存模型</button>
+        <button class="act" id="llmClear">用回 mock</button>
+      </div>
       <div class="trow"><span class="lbl lblRow3">③ 查看</span>
         <button class="act" id="quickSpec">看当前编排 JSON</button>
         <button class="act" id="quickHelp">怎么玩？</button>
@@ -138,6 +145,11 @@ const I18N = {
     specBtn: "view current spec JSON", helpBtn: "how does this work?",
     adv: "advanced: send raw JSON commands (edit nodes / edges / delete…)",
     send: "Send", invalid: "✗ not valid JSON: ",
+    modelLbl: "model", modelPh: "model id, e.g. deepseek-chat",
+    keyPh: "API key (empty for local ollama)", saveModel: "Save model",
+    useMock: "back to mock", savedModel: "model saved: ",
+    clearedModel: "back to the template\u2019s built-in mock",
+    mockNow: "mock (template built-in)",
     requestFailed: "✗ request failed: ",
     welcome: "Welcome to lens studio! **Three steps** to your first run — start with a template button below.\n",
     help: `Three steps:
@@ -160,6 +172,11 @@ Want to edit the orchestration? Expand "advanced" and send JSON commands, e.g.:
     specBtn: "看当前编排 JSON", helpBtn: "怎么玩？",
     adv: "高级：直接发 JSON 命令（改节点 / 改边 / 删除…）",
     send: "发送", invalid: "✗ 不是合法 JSON：",
+    modelLbl: "模型", modelPh: "模型名，如 deepseek-chat",
+    keyPh: "API key（本地 ollama 留空）", saveModel: "保存模型",
+    useMock: "用回 mock", savedModel: "模型已切换：",
+    clearedModel: "已切回模板内置 mock 模型",
+    mockNow: "mock（模板内置）",
     requestFailed: "✗ 请求失败：",
     welcome: "欢迎来到 lens studio！**三步**就能跑起来，点下面的模板按钮开始。\n",
     help: `三步上手：
@@ -183,6 +200,11 @@ let LANG_BTN = null;  // set by applyStatic, re-created on toggle
 function applyStatic() {
   document.documentElement.lang = lang() === "zh" ? "zh" : "en";
   document.title = lang() === "zh" ? "lens studio — 可视化编排工作台" : "lens studio — visual orchestration workbench";
+  document.querySelector(".lblRowM").textContent = T("modelLbl");
+  document.getElementById("llmModel").placeholder = T("modelPh");
+  document.getElementById("llmKey").placeholder = T("keyPh");
+  document.getElementById("llmSave").textContent = T("saveModel");
+  document.getElementById("llmClear").textContent = T("useMock");
   document.querySelector(".lblRow1").textContent = T("step1");
   document.querySelector(".lblRow2").textContent = T("step2");
   document.querySelector(".lblRow3").textContent = T("step3");
@@ -316,7 +338,43 @@ document.getElementById("f").addEventListener("submit", e => {
   sendRaw(lines);
 });
 
+/* ---- model settings row ---- */
+async function initModelRow() {
+  const sel = document.getElementById("llmProvider");
+  try {
+    const st = await api({cmd: "llm_status"});
+    for (const p of st.providers || []) {
+      const o = document.createElement("option");
+      o.value = p; o.textContent = p;
+      sel.appendChild(o);
+    }
+    if (st.llm) {
+      sel.value = st.llm.provider;
+      document.getElementById("llmModel").value = st.llm.model;
+      document.getElementById("llmKey").placeholder =
+        T("keyPh") + (st.llm.key_set ? " (●●●●●)" : "");
+    } else {
+      const o = document.createElement("option");
+      o.value = "mock"; o.textContent = T("mockNow");
+      sel.insertBefore(o, sel.firstChild);
+      sel.value = "mock";
+    }
+  } catch (e) { /* row stays empty if the backend is unreachable */ }
+}
+document.getElementById("llmSave").addEventListener("click", () => {
+  const provider = document.getElementById("llmProvider").value;
+  const model = document.getElementById("llmModel").value.trim();
+  const key = document.getElementById("llmKey").value.trim();
+  if (provider === "mock") { add("assistant", T("mockNow")); return; }
+  sendRaw([JSON.stringify({cmd: "set_llm", provider, model, key})])
+    .then(() => { document.getElementById("llmKey").value = ""; });
+});
+document.getElementById("llmClear").addEventListener("click", () => {
+  sendRaw([JSON.stringify({cmd: "set_llm", clear: true})]);
+});
+
 applyStatic();
+initModelRow();
 add("assistant", T("welcome") + T("help"));
 buildTemplateButtons();
 document.getElementById("lensHome").textContent = T("lensLabel");

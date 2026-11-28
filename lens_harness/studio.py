@@ -174,6 +174,12 @@ class StudioSession:
         self.messages: list[dict[str, str]] = []
         self.runs: list[dict[str, Any]] = []
         self.default_input: dict[str, Any] = {}
+        # Front-end supplied model config (DESIGN §10: memory session, single
+        # user, no auth). The key never leaves this process except into the
+        # provider request; it is never echoed back into the chat stream.
+        self.llm_provider: str | None = None
+        self.llm_model: str | None = None
+        self.llm_key: str | None = None
 
     # -- chat ------------------------------------------------------------
     def say(self, role: str, text: str, extra: dict | None = None) -> dict:
@@ -202,7 +208,8 @@ class StudioSession:
                 if handler is None:
                     return self._fail(ValueError(f"未知命令 {cmd!r}；可用："
                         "init/add_node/set_node/remove_node/set_entry/"
-                        "set_edge/remove_edge/run/get_spec/reset"), cmd or "?")
+                        "set_edge/remove_edge/run/get_spec/reset/"
+                        "set_llm/llm_status"), cmd or "?")
                 return handler(payload)
             except Exception as exc:  # noqa: BLE001 - errors go to the chat
                 return self._fail(exc, cmd or "?")
@@ -242,6 +249,45 @@ class StudioSession:
         self.runs = []
         self.say("user", "reset")
         return self._ok("✓ 会话已清空。")
+
+    def _cmd_set_llm(self, payload: dict) -> dict:
+        """Point the session at a real provider: {"cmd":"set_llm",
+        "provider":"deepseek", "model":"deepseek-chat", "key":"sk-..."}.
+
+        Also accepts {"cmd":"set_llm", "clear": true} to go back to the
+        template's built-in mock. The key is held in memory only and never
+        echoed back.
+        """
+        if payload.get("clear"):
+            self.llm_provider = self.llm_model = self.llm_key = None
+            self.say("user", "set_llm clear")
+            return self._ok("✓ 已切回模板内置 mock 模型。")
+        provider = str(payload.get("provider") or "").strip()
+        model = str(payload.get("model") or "").strip()
+        key = str(payload.get("key") or "").strip()
+        from .llm import PROVIDERS
+        if provider not in PROVIDERS:
+            raise ValueError(
+                f"未知厂商 {provider!r}；可用：{', '.join(sorted(PROVIDERS))}")
+        if not model:
+            raise ValueError("缺 model，如 deepseek-chat / gpt-4o-mini / kimi-k2")
+        if provider != "ollama" and not key:
+            raise ValueError("缺 key —— 粘贴该厂商的 API key（ollama 本地无需）")
+        self.llm_provider, self.llm_model, self.llm_key = provider, model, key
+        self.say("user", f"set_llm provider={provider} model={model} key=***")
+        return self._ok(
+            f"✓ 模型已切换：**{provider}:{model}**（key 已保存于本进程内存，"
+            "不会回显；下次「▶ 运行」起效）")
+
+    def _cmd_llm_status(self, payload: dict) -> dict:
+        """What model will the next run use? Key never returned."""
+        from .llm import PROVIDERS
+        if self.llm_provider:
+            return {"ok": True,
+                    "llm": {"provider": self.llm_provider,
+                            "model": self.llm_model, "key_set": True},
+                    "providers": sorted(PROVIDERS)}
+        return {"ok": True, "llm": None, "providers": sorted(PROVIDERS)}
 
     def _cmd_get_spec(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -338,7 +384,15 @@ class StudioSession:
         from .checkpoint import CheckpointStore
         from .runtime import RunConfig, Runtime
 
-        graph = dsl.build_graph(spec)
+        if self.llm_provider:
+            # Real provider run: override the template's inline mock replies so
+            # the llm nodes talk to the configured vendor endpoint instead.
+            spec = dict(spec)
+            spec.pop("llm", None)
+            import os as _os
+            _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
+        graph = dsl.build_graph(spec, llm_spec=(
+            f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None))
         dsl._SUB_TRACE_DIR = self.trace_dir
         sink = ListSink()
         store = CheckpointStore(os.path.join(self.trace_dir, "checkpoints"))
