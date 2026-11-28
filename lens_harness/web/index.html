@@ -82,6 +82,15 @@
     min-height: 46px;
     position: relative; z-index: 2;
   }
+  .runrow { display:flex; align-items:center; gap:8px; padding:6px 9px; border-radius:6px;
+            cursor:pointer; font-family:var(--sans); font-size:11.5px; color:var(--ink-2); }
+  .runrow:hover { background: var(--accent-bg); color: var(--ink); }
+  .runrow .rid { font-family: var(--mono); font-size: 11px; color: var(--ink); }
+  .runrow .st { font-size: 10px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line-2); }
+  .runrow .st.complete { color: var(--accent); border-color: #a1ded2; background: var(--accent-bg); }
+  .runrow .st.failed { color: var(--bad); border-color: #ffcdce; background: var(--bad-bg); }
+  .runrow .st.interrupted { color: var(--warn); border-color: #f4d673; background: var(--warn-bg); }
+  .runempty { padding: 8px 10px; font-family: var(--sans); font-size: 11px; color: var(--ink-3); }
   .brand {
     font-family: var(--sans); font-size: 15px; letter-spacing: 0;
     color: var(--ink); font-weight: 600;
@@ -382,6 +391,12 @@
   <span class="meta" id="runmeta"></span>
   <span class="spacer"></span>
   <a class="chip" href="/" id="studioLink" style="text-decoration:none;cursor:pointer"></a>
+  <div id="runsWrap" style="position:relative">
+    <button class="chip" id="runsBtn" title="" style="cursor:pointer"></button>
+    <div id="runsMenu" style="display:none;position:absolute;right:0;top:26px;z-index:20;
+         background:var(--panel);border:1px solid var(--line-2);border-radius:8px;
+         box-shadow:0 4px 14px rgba(28,32,36,.12);min-width:230px;padding:6px"></div>
+  </div>
   <button class="chip" id="lang" title="switch language / 切换语言" style="cursor:pointer"></button>
   <span class="chip" id="conn"><span class="dot"></span><span id="connTxt"></span></span>
   <span class="chip" data-status="waiting" id="status"></span>
@@ -498,6 +513,9 @@
       condEdge: "— — conditional edge",
       langLabel: "EN",
       studioLink: "orchestrate →",
+      runsMenu: "runs", runsMenuTip: "runs from your studio session",
+      noRuns: "no studio runs yet — orchestrate one and it appears here",
+      demoRun: "startup trace",
       studioTip: "open the studio workbench"
     },
     zh: {
@@ -546,6 +564,9 @@
       supersteps: " 个 superstep",
       condEdge: "— — 条件边",
       studioLink: "编排模式 →",
+      runsMenu: "运行记录", runsMenuTip: "你在 studio 编排的运行",
+      noRuns: "还没有 studio 运行——去编排一个，就会出现在这里",
+      demoRun: "启动 trace",
       studioTip: "打开 studio 编排工作台",
       langLabel: "中"
     }
@@ -1455,6 +1476,47 @@
     $("#live").addEventListener("click", function () { S.playing = false; toTip(); });
     $("#play").addEventListener("click", function () { togglePlay(); });
 
+    /* ---- studio runs picker ---- */
+    var runsHost = $("#runsMenu");
+    function loadRuns() {
+      fetch("/api/studio_traces").then(function (r) { return r.json(); })
+        .then(function (d) {
+          runsHost.innerHTML = "";
+          var runs = (d && d.runs) || [];
+          if (!runs.length) {
+            var e = document.createElement("div");
+            e.className = "runempty";
+            e.textContent = t("noRuns");
+            runsHost.appendChild(e);
+            return;
+          }
+          runs.forEach(function (run) {
+            var row = document.createElement("div");
+            row.className = "runrow";
+            var when = run.ts ? new Date(run.ts * 1000).toLocaleTimeString() : "";
+            row.innerHTML = '<span class="rid">' + esc(run.run_id || "?") + "</span>" +
+              '<span class="st ' + esc(run.status || "") + '">' + esc(run.status || "?") + "</span>" +
+              "<span>" + esc(when) + "</span>";
+            row.addEventListener("click", function () {
+              runsHost.style.display = "none";
+              location.href = "/lens?studio=" + encodeURIComponent(run.run_id);
+            });
+            runsHost.appendChild(row);
+          });
+        })
+        .catch(function () {
+          runsHost.innerHTML = '<div class="runempty">' + esc(t("noRuns")) + "</div>";
+        });
+    }
+    $("#runsBtn").addEventListener("click", function () {
+      var open = runsHost.style.display === "none";
+      runsHost.style.display = open ? "block" : "none";
+      if (open) loadRuns();
+    });
+    document.addEventListener("click", function (e) {
+      if (!e.target.closest || !e.target.closest("#runsWrap")) runsHost.style.display = "none";
+    });
+
     $("#lang").addEventListener("click", function () {
       var next = tLang() === "zh" ? "en" : "zh";
       try { localStorage.setItem("lens-lang", next); } catch (e) {}
@@ -1507,6 +1569,8 @@
   function applyStaticTexts() {
     $("#studioLink").textContent = t("studioLink");
     $("#studioLink").title = t("studioTip");
+    $("#runsBtn").textContent = t("runsMenu") + " \u25be";
+    $("#runsBtn").title = t("runsMenuTip");
     $("#lblGraph").textContent = t("graph");
     $("#lblInspector").textContent = t("inspector");
     $("#graphNote").textContent = t("graphWaiting");

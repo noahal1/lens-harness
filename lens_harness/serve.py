@@ -348,6 +348,8 @@ class LensHandler(BaseHTTPRequestHandler):
                 self._serve_file(_STUDIO_PATH)
             elif path == "/api/studio":
                 self._serve_api_studio()
+            elif path == "/api/studio_traces":
+                self._serve_api_studio_traces()
             elif path == "/api/diff":
                 self._serve_api_diff()
             elif path == "/events":
@@ -497,6 +499,28 @@ class LensHandler(BaseHTTPRequestHandler):
         result = get_session().handle(payload)
         self._send_bytes(200, json.dumps(result, ensure_ascii=False).encode("utf-8"),
                          "application/json; charset=utf-8")
+
+
+    def _serve_api_studio_traces(self) -> None:
+        """List the studio session's runs so the lens page can offer a picker.
+
+        Read-only GET: newest first, no message bodies, just what the header
+        needs (run id, template-ish name, status, time). The key never leaves
+        the studio; nothing here is writable.
+        """
+        from .studio import get_session
+        sess = get_session()
+        runs = []
+        for rec in reversed(sess.runs[-50:]):
+            runs.append({
+                "run_id": rec.get("run_id"),
+                "status": rec.get("status"),
+                "ts": rec.get("ts"),
+                "supersteps": rec.get("supersteps"),
+            })
+        payload = json.dumps({"ok": True, "runs": runs},
+                             ensure_ascii=False).encode("utf-8")
+        self._send_bytes(200, payload, "application/json; charset=utf-8")
 
     def do_POST(self) -> None:  # noqa: N802 (stdlib naming)
         """The one write entry: /api/studio (see DESIGN §10, Studio 边界)."""
