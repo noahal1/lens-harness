@@ -129,6 +129,7 @@ button:active{transform:scale(.97)}
 
 
 
+  #frame{flex:1;display:flex;min-height:0}
   /* ===== DSH sidebar ===== */
   #sidebar { width: 248px; min-width: 248px; background: var(--dsh-sidebar);
     border-right: 1px solid var(--dsh-border-l1); display: flex; flex-direction: column;
@@ -166,12 +167,6 @@ button:active{transform:scale(.97)}
     --dsh-border-l3: rgba(15,17,21,.16);
   }
 
-  /* three-pane AppFrame */
-  main { gap: 0; }
-  #left { width: 260px; min-width: 260px; background: var(--dsh-sidebar); border-right: 1px solid var(--dsh-border-l1); display:flex; flex-direction:column; }
-  body.zoomed #left { width:0; min-width:0; }
-  #chat { padding: 20px 14px 12px; gap: 14px; }
-  #chat > * { width: 100%; }
   .msg { border-radius: 12px; max-width: 100%; }
   .msg.user { background: var(--dsh-bubble-user); border: none; border-top-right-radius: 20px; }
   .msg.assistant { background: transparent; border: 1px solid var(--dsh-border-l1); }
@@ -328,7 +323,7 @@ body.zoomed main{gap:0}
   <a href="#" id="langLink"></a>
   <button id="settingsBtn" title="设置">⚙</button>
 </header>
-<aside id="sidebar">
+<div id="frame"><aside id="sidebar">
   <div class="sb-head"><span class="sb-logo">◆</span><span class="sb-title">lens studio</span></div>
   <button class="sb-new" id="sbNew">＋ 新编排</button>
   <div class="sb-sec" id="sbTplSec">模板</div>
@@ -402,7 +397,7 @@ body.zoomed main{gap:0}
     </div>
     <iframe id="lens" title="lens trace view"></iframe>
   </div>
-</main>
+</main></div>
 <script>
 "use strict";
 const chat = document.getElementById("chat");
