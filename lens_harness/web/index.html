@@ -21,27 +21,32 @@
 <title>lens</title>
 <style>
   :root {
-    /* Light workbench palette: colour carries meaning (run=teal, done=green,
-       waiting=amber, error=red); hierarchy comes from typography and space,
-       not glow. Contrast ratios checked for 13px body text. */
-    --bg: #f6f7f9;
+    /* Radix Colors (light), official 12-step scales — mapped per radix-ui.com:
+       1 app bg · 2 component bg · 3 hover bg · 5 subtle border/selected bg ·
+       6 subtle border · 8 strong border · 9 solid accent · 11 accent text ·
+       12 heading text. Grays = slate; semantics: teal=run, green=done,
+       amber=waiting, red=error, blue=info/llm, violet=checkpoint,
+       purple=map, pink=side-effect. */
+    --bg: #fcfcfd;            /* slate1 */
     --panel: #ffffff;
-    --panel-2: #fbfcfd;
-    --line: #e2e6eb;
-    --line-2: #c9d0d8;
-    --ink: #1d2733;
-    --ink-2: #5b6a7a;
-    --ink-3: #8a97a6;
-    --accent: #0e7c6b;
-    --accent-2: #cfe8e3;
-    --warn: #b57817;
-    --warn-bg: #fdf4e3;
-    --bad: #c0443c;
-    --bad-bg: #fbeeee;
-    --info: #2f6fab;
-    --violet: #6f5bc0;
-    --pink: #b0569f;
-    --shadow: 0 1px 3px rgba(29,39,51,.08);
+    --panel-2: #f9f9fb;       /* slate2 */
+    --line: #e0e1e6;          /* slate5 */
+    --line-2: #d9d9e0;        /* slate6 */
+    --ink: #1c2024;           /* slate12 */
+    --ink-2: #60646c;         /* slate11 */
+    --ink-3: #80838d;         /* slate10 */
+    --accent: #00826d;        /* teal11 — text-grade accent */
+    --accent-2: #ccf3ea;      /* teal4 — selected bg */
+    --accent-solid: #12a594;  /* teal9 */
+    --accent-bg: #f3fbf9;     /* teal2 */
+    --warn: #ad6200;          /* amber11 */
+    --warn-bg: #fefbe9;       /* amber2 */
+    --bad: #ce2c31;           /* red11 */
+    --bad-bg: #fff7f7;        /* red2 */
+    --info: #0072de;          /* blue11 */
+    --violet: #6550b9;        /* violet11 */
+    --pink: #c2298a;          /* pink11 */
+    --shadow: 0 1px 3px rgba(28,32,36,.08);
     --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
     --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
@@ -96,19 +101,19 @@
     border: 1px solid var(--line-2); color: var(--ink-2);
     background: var(--panel-2); white-space: nowrap;
   }
-  .chip[data-status="running"]   { color: var(--accent); border-color: var(--accent-2); background: rgba(87,199,176,.09); }
-  .chip[data-status="complete"]  { color: var(--accent); border-color: var(--accent-2); background: rgba(87,199,176,.09); }
-  .chip[data-status="interrupted"]{ color: var(--warn); border-color: #ecd9b0; background: var(--warn-bg); }
+  .chip[data-status="running"]   { color: var(--accent); border-color: var(--accent-2); background: var(--accent-bg); }
+  .chip[data-status="complete"]  { color: var(--accent); border-color: var(--accent-2); background: var(--accent-bg); }
+  .chip[data-status="interrupted"]{ color: var(--warn); border-color: #f4d673; background: var(--warn-bg); }
   /* The kernel's own vocabulary is "failed" (checkpoint.STATUS_FAILED); "error"
      is what this page shows while a node_error has landed but run_end has not.
      Both must be red, or a genuinely failed run renders as an unstyled chip. */
   .chip[data-status="failed"],
-  .chip[data-status="error"]     { color: var(--bad); border-color: #f0c9c5; background: var(--bad-bg); }
-  .chip[data-status="resumed"]   { color: var(--accent); border-color: var(--accent-2); background: rgba(87,199,176,.09); }
+  .chip[data-status="error"]     { color: var(--bad); border-color: #ffcdce; background: var(--bad-bg); }
+  .chip[data-status="resumed"]   { color: var(--accent); border-color: var(--accent-2); background: var(--accent-bg); }
   .chip[data-status="waiting"]   { color: var(--ink-3); }
   #conn[data-live="1"] { color: var(--accent); border-color: var(--accent-2); }
   #conn[data-live="0"] { color: var(--ink-3); }
-  #conn[data-live="err"] { color: var(--bad); border-color: #f0c9c5; }
+  #conn[data-live="err"] { color: var(--bad); border-color: #ffcdce; }
   .dot { display:inline-block; width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:0; }
   #conn[data-live="1"] .dot { animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.25} }
@@ -148,9 +153,9 @@
   #graphNote { text-transform: none; letter-spacing: 0; }
   .edge path { fill: none; stroke: var(--line-2); stroke-width: 1.5; transition: stroke .25s ease, stroke-width .25s ease; }
   .edge.cond path { stroke-dasharray: 5 4; }
-  .edge.taken path { stroke: #79b5aa; }
-  .edge.hot path { stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: none; filter: drop-shadow(0 0 4px rgba(87,199,176,.45)); animation: hotglow 1.6s ease-in-out infinite; }
-  @keyframes hotglow { 0%,100% { filter: drop-shadow(0 0 3px rgba(87,199,176,.35)); } 50% { filter: drop-shadow(0 0 7px rgba(87,199,176,.6)); } }
+  .edge.taken path { stroke: #53b9ab; }
+  .edge.hot path { stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: none; filter: drop-shadow(0 0 4px rgba(18,165,148,.45)); animation: hotglow 1.6s ease-in-out infinite; }
+  @keyframes hotglow { 0%,100% { filter: drop-shadow(0 0 3px rgba(18,165,148,.35)); } 50% { filter: drop-shadow(0 0 7px rgba(18,165,148,.6)); } }
   text.elabel { fill: var(--ink-3); font-family: var(--sans); font-size: 10px; text-anchor: middle; }
   text.elabel.taken { fill: var(--accent); }
   text.elabel.hot { fill: var(--accent); }
@@ -161,12 +166,12 @@
   .node text.tg { fill: var(--ink-3); font-family: var(--sans); font-size: 9.5px; letter-spacing: 0; }
   .node .badge circle { fill: var(--panel-2); stroke: var(--line-2); }
   .node .badge text { fill: var(--ink-2); font-family: var(--mono); font-size: 9px; text-anchor: middle; }
-  .node.done rect.box { stroke: #9ccfc4; }
-  .node.visited rect.box { fill: #f0f6f5; }
+  .node.done rect.box { stroke: #83cdc1; }
+  .node.visited rect.box { fill: #f3fbf9; }
   .node rect.box { transition: fill .18s ease, stroke .18s ease; }
   .node.active rect.box {
-    fill: #eef7f5; stroke: var(--accent); stroke-width: 2;
-    filter: drop-shadow(0 0 9px rgba(87,199,176,.35));
+    fill: #e0f8f3; stroke: var(--accent); stroke-width: 2;
+    filter: drop-shadow(0 0 9px rgba(18,165,148,.35));
   }
   .node.active { animation: nodepop .28s ease; transform-box: fill-box; transform-origin: center; }
   @keyframes nodepop { 0% { transform: scale(1); } 40% { transform: scale(1.045); } 100% { transform: scale(1); } }
@@ -227,7 +232,7 @@
     border-radius: 6px; font-size: 11.5px; color: var(--ink-2); overflow: auto; max-height: 320px;
     white-space: pre-wrap; word-break: break-word;
   }
-  .j-k { color: var(--info); } .j-s { color: #3d8f52; } .j-n { color: var(--warn); } .j-l { color: var(--violet); }
+  .j-k { color: var(--info); } .j-s { color: #00824d; } .j-n { color: var(--warn); } .j-l { color: var(--violet); }
   .drow { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 8px; overflow: hidden;
           transition: border-color .12s; }
   .drow:hover { border-color: var(--line-2); }
@@ -240,7 +245,7 @@
   .ba { display: grid; grid-template-columns: 1fr 1fr; }
   .ba > div { padding: 7px 10px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; word-break: break-word; min-width: 0; }
   .ba > div:first-child { border-right: 1px solid var(--line); color: var(--bad); background: var(--bad-bg); }
-  .ba > div:last-child { color: var(--accent); background: #eef7f5; }
+  .ba > div:last-child { color: var(--accent); background: #e0f8f3; }
   .ba .lbl { display: block; font-size: 9.5px; letter-spacing: 0; color: var(--ink-3); margin-bottom: 3px; }
   .ba .same { color: var(--ink-3); }
 
@@ -250,7 +255,7 @@
     padding: 3px 7px; border-radius: 4px; cursor: pointer;
     font-family: var(--mono); font-size: 11.5px; align-items: baseline;
   }
-  .evrow:hover { background: #f0f3f6; }
+  .evrow:hover { background: #f0f0f3; }
   .evrow .sq { color: var(--ink-3); text-align: right; font-variant-numeric: tabular-nums; }
   .evrow .kd { color: var(--ink-2); transition: color .1s; }
   .evrow .sm { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .1s; }
@@ -282,9 +287,9 @@
   .banner {
     display: flex; gap: 9px; padding: 9px 11px; border-radius: 8px; margin-bottom: 10px;
     font-family: var(--mono); font-size: 11.5px; line-height: 1.45;
-    border: 1px solid #ecd9b0; background: var(--warn-bg); color: var(--warn);
+    border: 1px solid #f4d673; background: var(--warn-bg); color: var(--warn);
   }
-  .banner.err { border-color: #f0c9c5; background: var(--bad-bg); color: var(--bad); }
+  .banner.err { border-color: #ffcdce; background: var(--bad-bg); color: var(--bad); }
   .banner .ic { flex: 0 0 auto; }
 
   /* ---------- timeline ---------- */
@@ -306,14 +311,14 @@
   .step:hover { border-color: var(--line-2); transform: translateY(-1px); }
   .step .si { font-size: 9.5px; letter-spacing: 0; opacity: .8; }
   .step .sn { color: var(--ink-2); font-size: 11px; }
-  .step.done { border-color: #9ccfc4; }
+  .step.done { border-color: #83cdc1; }
   .step.done .si { color: var(--accent); }
   .step { transition: border-color .18s ease, background .18s ease; }
-  .step.cur { border-color: var(--accent); background: rgba(87,199,176,.1); animation: steppop .25s ease; }
+  .step.cur { border-color: var(--accent); background: var(--accent-bg); animation: steppop .25s ease; }
   @keyframes steppop { 0% { transform: translateY(1px); } 100% { transform: none; } }
   .step.cur .sn { color: var(--accent); font-weight: 700; }
   .step.future { opacity: .4; }
-  .step.intr { border-color: #ecd9b0; background: var(--warn-bg); }
+  .step.intr { border-color: #f4d673; background: var(--warn-bg); }
   .step.intr .si { color: var(--warn); }
 
   .scrub { display: flex; align-items: center; gap: 12px; }
@@ -324,9 +329,9 @@
     font-family: var(--sans); flex: 0 0 auto;
     transition: color .12s, border-color .12s, background .12s;
   }
-  .ctl:hover { color: var(--ink); border-color: var(--line-2); background: #f0f3f6; }
+  .ctl:hover { color: var(--ink); border-color: var(--line-2); background: #f0f0f3; }
   .ctl:active { transform: translateY(1px); }
-  .ctl.on { color: var(--accent); border-color: var(--accent-2); background: rgba(87,199,176,.1); }
+  .ctl.on { color: var(--accent); border-color: var(--accent-2); background: var(--accent-bg); }
   input[type=range] {
     appearance: none; -webkit-appearance: none; flex: 1 1 auto; height: 22px; background: transparent; margin: 0;
   }
@@ -855,8 +860,8 @@
   }
 
   var TAG_COLOR = {
-    llm: "#2f6fab", "side-effect": "#b57817", human: "#b0569f",
-    policy: "#6f5bc0", router: "#0e7c6b",
+    llm: "#0072de", "side-effect": "#ad6200", human: "#c2298a",
+    policy: "#6550b9", router: "#00826d",
   };
 
   function buildGraph(vm) {
@@ -876,7 +881,7 @@
 
     out.push('<defs>');
     ["", "taken", "hot"].forEach(function (st) {
-      var col = st === "hot" ? "#0e7c6b" : st === "taken" ? "#79b5aa" : "#c9d0d8";
+      var col = st === "hot" ? "#00826d" : st === "taken" ? "#53b9ab" : "#d9d9e0";
       out.push('<marker id="arw-' + (st || "idle") + '" viewBox="0 0 10 10" refX="9" refY="5" ' +
                'markerWidth="6" markerHeight="6" orient="auto-start-reverse">' +
                '<path d="M0,0 L10,5 L0,10 z" fill="' + col + '"/></marker>');
@@ -974,7 +979,7 @@
       var p = lay.pos[name];
       if (!p) return;
       var nc = nodeClass(name, vm);
-      var tagCol = TAG_COLOR[nc.tag] || "#8a97a6";
+      var tagCol = TAG_COLOR[nc.tag] || "#8b8d98";
       out.push('<g class="' + nc.cls + '" data-node="' + esc(name) + '">');
       out.push('<rect class="ring" x="' + (p.x - 4) + '" y="' + (p.y - 4) + '" width="' + (p.w + 8) +
                '" height="' + (p.h + 8) + '" rx="10"/>');
@@ -1004,10 +1009,10 @@
 
     svg.innerHTML = out.join("");
 
-    var lg = ['<span><i style="background:#2f6fab"></i>llm</span>',
-              '<span><i style="background:#b57817"></i>side-effect</span>',
-              '<span><i style="background:#b0569f"></i>human</span>',
-              '<span><i style="background:#6f5bc0"></i>policy</span>',
+    var lg = ['<span><i style="background:#0072de"></i>llm</span>',
+              '<span><i style="background:#ad6200"></i>side-effect</span>',
+              '<span><i style="background:#c2298a"></i>human</span>',
+              '<span><i style="background:#6550b9"></i>policy</span>',
               '<span class="lg-taken">' + t("condEdge") + "</span>"];
     $("#legend").innerHTML = lg.join("");
     $("#graphNote").textContent = t("nodesChannels")((g.nodes || []).length, (g.channels || []).length);

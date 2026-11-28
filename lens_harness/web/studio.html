@@ -17,9 +17,10 @@
 <style>
 :root{
   /* light workbench palette, shared with the lens pages */
-  --bg:#f6f7f9; --panel:#ffffff; --panel2:#fbfcfd; --line:#e2e6eb;
-  --fg:#1d2733; --dim:#5b6a7a; --accent:#0e7c6b; --accent2:#2f6fab;
-  --warnbg:#fdf4e3; --badbg:#fbeeee; --shadow:0 1px 3px rgba(29,39,51,.08);
+  /* Radix Colors light: slate grays, teal accent, red error (steps per radix docs) */
+  --bg:#fcfcfd; --panel:#ffffff; --panel2:#f9f9fb; --line:#e0e1e6;
+  --fg:#1c2024; --dim:#60646c; --accent:#00826d; --accent2:#0072de;
+  --warnbg:#fefbe9; --badbg:#fff7f7; --err:#ce2c31; --shadow:0 1px 3px rgba(28,32,36,.08);
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
@@ -50,7 +51,7 @@ button,.tpl{transition:background .15s ease,border-color .15s ease,transform .1s
 button:active{transform:scale(.97)}
 @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 .msg.assistant.error{border-color:#f0c9c5;background:var(--badbg)}
-.msg pre{margin:6px 0 0;padding:8px;background:#f6f7f9;border:1px solid var(--line);
+.msg pre{margin:6px 0 0;padding:8px;background:#f9f9fb;border:1px solid var(--line);
   border-radius:6px;overflow-x:auto;font:11.5px var(--mono)}
 /* guided toolbar */
 #toolbar{flex:none;border-top:1px solid var(--line);padding:10px 12px 6px;
