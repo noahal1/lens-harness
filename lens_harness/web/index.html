@@ -232,7 +232,21 @@
     letter-spacing: 0; text-transform: uppercase; color: var(--ink-3);
   }
   h4:first-child { margin-top: 2px; }
-  .kv { display: grid; grid-template-columns: minmax(90px, 32%) minmax(0, 1fr); gap: 2px 10px; }
+  .kv { display: flex; flex-direction: column; gap: 10px; }
+  .chcard { border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px;
+            background: var(--panel-2); }
+  .chcard.changed { border-color: #a1ded2; background: var(--accent-bg); }
+  .chcard .ch-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+  .chcard .ch-name { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--ink); }
+  .chcard .ch-reducer { font-family: var(--sans); font-size: 10px; padding: 1px 8px;
+                        border-radius: 999px; border: 1px solid var(--line-2);
+                        color: var(--ink-2); background: var(--panel); }
+  .chcard .ch-upt { margin-left: auto; font-family: var(--sans); font-size: 10.5px;
+                    font-weight: 600; color: var(--ink-3); }
+  .chcard.changed .ch-upt { color: var(--accent); }
+  .chcard .ch-val { font-family: var(--mono); font-size: 12px; color: var(--ink-2);
+                    word-break: break-word; white-space: pre-wrap; }
+  .chcard .ch-tip { font-family: var(--sans); font-size: 10.5px; color: var(--ink-3); margin-top: 5px; }
   .ch-sub { font-family: var(--sans); font-size: 11px; color: var(--ink-3); margin: 2px 0 10px; }
   .ch-meta { font-family: var(--sans); font-size: 10.5px; color: var(--ink-3); margin: 3px 0 0; }
   .ch-meta b { font-weight: 600; }
@@ -1222,28 +1236,29 @@
                 '<div class="kv">'];
     keys.forEach(function (k) {
       var ch = vm.changed.indexOf(k) >= 0;
-      html.push('<div class="k' + (ch ? " changed" : "") + '">' + esc(k) + "</div>");
+      var red = reducerOf[k];
+      var tip = red ? REDUCER_TIP[red] : null;
+      html.push('<div class="chcard' + (ch ? " changed" : "") + '">');
+      html.push('<div class="ch-head">' +
+                '<span class="ch-name">' + esc(k) + "</span>" +
+                (red ? '<span class="ch-reducer">' + esc(red) + "</span>" : "") +
+                '<span class="ch-upt">' + (ch ? t("chUpdatedNow") : t("chUnchangedNow")) + "</span>" +
+                "</div>");
       if (Array.isArray(vm.state[k]) && vm.state[k].length &&
           vm.state[k][0] && typeof vm.state[k][0] === "object" &&
           vm.state[k][0].role && typeof vm.state[k][0].content === "string") {
         /* message list -> conversation bubbles */
-        html.push('<div class="ch-meta"><b>' + t("conversation") + "</b> · " +
+        html.push('<div class="ch-tip"><b>' + t("conversation") + "</b> · " +
                   vm.state[k].length + "</div>");
         vm.state[k].forEach(function (m) {
           html.push('<div class="bubble ' + esc(m.role) + '"><span class="who">' +
                     esc(m.role) + "</span><span class=\"what\">" + esc(String(m.content)) + "</span></div>");
         });
       } else {
-        html.push('<div class="v">' + colorize(compact(vm.state[k], 400)) + "</div>");
+        html.push('<div class="ch-val">' + colorize(compact(vm.state[k], 400)) + "</div>");
       }
-      var red = reducerOf[k];
-      if (red) {
-        var tip = REDUCER_TIP[red];
-        html.push('<div class="ch-meta">' + t("chReducer") + " <b>" + esc(red) + "</b>" +
-                  (tip ? " — " + t(tip) : "") +
-                  ' · <span class="' + (ch ? "upt" : "") + '">' +
-                  (ch ? t("chUpdatedNow") : t("chUnchangedNow")) + "</span></div>");
-      }
+      if (tip) html.push('<div class="ch-tip">' + t(tip) + "</div>");
+      html.push("</div>");
     });
     html.push("</div>");
     html.push("<h4>" + t("fullState") + "</h4><pre class=\"blk\">" + colorize(pretty(vm.state)) + "</pre>");
