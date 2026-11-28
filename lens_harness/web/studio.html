@@ -38,10 +38,11 @@ header a{color:var(--accent2);text-decoration:none;font-size:12px;margin-left:au
 main{flex:1;display:flex;min-height:0}
 #left{width:46%;min-width:380px;display:flex;flex-direction:column;
   border-right:1px solid var(--line);background:var(--panel)}
-#chat{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px}
-.msg{max-width:92%;border-radius:10px;padding:8px 12px;white-space:pre-wrap;
+#chat{flex:1;overflow-y:auto;padding:24px 0 12px;display:flex;flex-direction:column;gap:12px}
+#chat > * { width:min(92%, 680px); margin-left:auto; margin-right:auto; }
+.msg{max-width:100%;border-radius:14px;padding:10px 14px;white-space:pre-wrap;
   animation:msgin .22s ease;
-  word-break:break-word;font-size:13px}
+  word-break:break-word;font-size:13.5px;line-height:1.6}
 .msg.user{align-self:flex-end;background:#e3eef8;border:1px solid #c4d9ee}
 .msg.assistant{align-self:flex-start;background:var(--panel2);border:1px solid var(--line);}
 .msg.assistant.error{border-color:var(--err)}
@@ -93,11 +94,25 @@ button:active{transform:scale(.97)}
 #learn .lesson{display:none}
 #learn .lesson.on{display:block}
 
-/* guided toolbar */
-#toolbar{flex:none;border-top:1px solid var(--line);padding:10px 12px 6px;
+/* composer (Codex-style) */
+#composer{flex:none;border-top:1px solid var(--line);padding:10px 14px;
   display:flex;flex-direction:column;gap:8px;background:var(--panel2)}
-.trow{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.trow .lbl{font-size:11px;color:var(--dim);width:52px;flex:none}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chips .lbl{font-size:11px;color:var(--dim);width:52px;flex:none}
+.chips .lbl:empty{display:none}
+.composer-box{border:1px solid var(--gray-a5,#e0e1e6);border-radius:16px;background:#fff;
+  box-shadow:0 1px 2px rgba(28,32,36,.06);transition:border-color .15s,box-shadow .15s;
+  padding:10px 10px 8px}
+.composer-box:focus-within{border-color:#00826d;box-shadow:0 0 0 3px rgba(0,130,109,.12)}
+#quickInput{width:100%;border:none;outline:none;resize:none;background:none;
+  font:400 13.5px/1.55 var(--sans);color:var(--ink,#1c2024);padding:2px 6px 8px}
+#quickInput::placeholder{color:var(--gray-9,#8b8d98)}
+.composer-bar{display:flex;align-items:center;gap:6px;padding:0 2px}
+.composer-left{display:flex;align-items:center;gap:4px;flex:1;min-width:0;flex-wrap:wrap}
+.slim{height:26px;padding:0 9px;font-size:12px;border-radius:6px;box-shadow:none}
+#llmModel,#llmKey{width:110px}
+#llmProvider{max-width:120px}
+#quickRun{height:30px;border-radius:8px}
 button.act{display:inline-flex;align-items:center;justify-content:center;gap:6px;
   height:28px;padding:0 12px;border-radius:6px;border:1px solid var(--gray-a5,#e0e1e6);
   background:#fff;color:var(--ink,#1c2024);font:500 12.5px var(--sans);cursor:pointer;
@@ -160,17 +175,17 @@ body.zoomed main{gap:0}
   .rt-badge--amber { background:#fefbe9; color:#8f6c00; }
   .rt-badge--red { background:#fff7f7; color:#ce2c31; }
   /* Text field: size=2 */
-  .rt-input, #quickInput, #llmProvider, #llmModel, #llmKey, #cmd {
+  .rt-input, #llmProvider, #llmModel, #llmKey, #cmd {
     height:28px; padding:0 10px; border-radius:var(--rt-radius);
     border:1px solid var(--gray-a5); background:#fff; color:var(--gray-12);
     font:400 12.5px var(--sans); transition:border-color .15s ease,box-shadow .15s ease; }
   #cmd { height:auto; min-height:64px; padding:8px 10px; resize:vertical;
          font:400 12px var(--mono); line-height:1.5; width:100%; }
-  .rt-input::placeholder, #quickInput::placeholder, #llmModel::placeholder,
+  .rt-input::placeholder, #llmModel::placeholder,
   #llmKey::placeholder, #cmd::placeholder { color:var(--gray-9); }
-  .rt-input:hover, #quickInput:hover, #llmProvider:hover,
+  .rt-input:hover, #llmProvider:hover,
   #llmModel:hover, #llmKey:hover, #cmd:hover { border-color:var(--gray-6); }
-  .rt-input:focus, #quickInput:focus, #llmProvider:focus,
+  .rt-input:focus, #llmProvider:focus,
   #llmModel:focus, #llmKey:focus, #cmd:focus { outline:none; border-color:var(--accent-9);
     box-shadow:0 0 0 3px rgba(0,130,109,.15); }
   #llmProvider { padding-right:22px; }
@@ -202,22 +217,22 @@ body.zoomed main{gap:0}
   <div id="left">
     <div id="chat"></div>
     <div id="toolbar">
-      <div class="trow" id="tplRow"><span class="lbl lblRow1">① 选模板</span></div>
-      <div class="trow"><span class="lbl lblRow2">② 输入</span>
-        <input id="quickInput" placeholder="运行输入（可留空用默认）" spellcheck="false">
-        <button class="act primary" id="quickRun">▶ 运行</button>
-      </div>
-      <div class="trow"><span class="lbl lblRowM">模型</span>
-        <select id="llmProvider" class="act" style="max-width:130px"></select>
-        <input id="llmModel" placeholder="模型名，如 deepseek-chat" spellcheck="false" style="max-width:150px">
-        <input id="llmKey" type="password" placeholder="API key（本地 ollama 留空）" spellcheck="false" style="max-width:170px">
-        <button class="act" id="llmSave">保存模型</button>
-        <button class="act" id="llmClear">用回 mock</button>
-      </div>
-      <div class="trow"><span class="lbl lblRow3">③ 查看</span>
-        <button class="act" id="quickSpec">看当前编排 JSON</button>
-        <button class="act" id="quickHelp">怎么玩？</button>
-        <button id="learnBtn">🎓 学 LangGraph</button>
+      <div class="chips" id="tplRow"><span class="lbl lblRow1">① 选模板</span></div>
+      <div class="composer-box">
+        <textarea id="quickInput" rows="1" placeholder="输入运行数据，或对话式编排…（Enter 运行）" spellcheck="false"></textarea>
+        <div class="composer-bar">
+          <div class="composer-left">
+            <select id="llmProvider" class="slim" style="max-width:120px"></select>
+            <input id="llmModel" class="slim" placeholder="模型名" spellcheck="false" style="width:110px">
+            <input id="llmKey" class="slim" type="password" placeholder="API key" spellcheck="false" autocomplete="off" style="width:110px">
+            <button class="slim act" id="llmSave" title="保存模型">✓ 保存</button>
+            <button class="slim act" id="llmClear" title="用回模板内置 mock">↺ mock</button>
+            <button class="slim act" id="quickSpec" title="看当前编排 JSON">{ }</button>
+            <button class="slim act" id="quickHelp" title="怎么玩？">?</button>
+            <button class="slim act" id="learnBtn" title="学 LangGraph">🎓 学</button>
+          </div>
+          <button class="act primary" id="quickRun">▶ 运行</button>
+        </div>
       </div>
       <details class="raw">
         <summary>高级：直接发 JSON 命令（改节点 / 改边 / 删除…）</summary>
@@ -314,14 +329,11 @@ let LANG_BTN = null;  // set by applyStatic, re-created on toggle
 function applyStatic() {
   document.documentElement.lang = lang() === "zh" ? "zh" : "en";
   document.title = lang() === "zh" ? "lens studio — 可视化编排工作台" : "lens studio — visual orchestration workbench";
-  document.querySelector(".lblRowM").textContent = T("modelLbl");
   document.getElementById("llmModel").placeholder = T("modelPh");
   document.getElementById("llmKey").placeholder = T("keyPh");
   document.getElementById("llmSave").textContent = T("saveModel");
   document.getElementById("llmClear").textContent = T("useMock");
   document.querySelector(".lblRow1").textContent = T("step1");
-  document.querySelector(".lblRow2").textContent = T("step2");
-  document.querySelector(".lblRow3").textContent = T("step3");
   document.getElementById("quickInput").placeholder = T("inputPh");
   document.getElementById("quickRun").textContent = T("runBtn");
   document.getElementById("quickSpec").textContent = T("specBtn");
@@ -565,6 +577,17 @@ document.getElementById("learnVeil").addEventListener("click", closeLearn);
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape" && learnEl.classList.contains("open")) closeLearn();
 });
+
+/* Codex-style composer: autosize textarea, Enter-to-run */
+(function () {
+  var q = document.getElementById("quickInput");
+  function autosize() { q.style.height = "auto"; q.style.height = Math.min(q.scrollHeight, 160) + "px"; }
+  q.addEventListener("input", autosize);
+  q.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); document.getElementById("quickRun").click(); }
+  });
+  autosize();
+})();
 
 /* ---- guided toolbar ---- */
 async function buildTemplateButtons() {
