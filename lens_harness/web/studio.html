@@ -414,7 +414,7 @@ body.zoomed main{gap:0}
               </select>
               <input id="advEdgeFrom" class="rt-input" placeholder="from / 入口节点" spellcheck="false">
               <span class="adv-arrow">→</span>
-              <input id="advEdgeTo" class="rt-input" placeholder="to（设入口留空）" spellcheck="false">
+              <input id="advEdgeTo" class="rt-input" placeholder="to（END=结束，设入口留空）" spellcheck="false">
             </div>
             <div class="adv-row adv-actions">
               <button class="act primary" id="advApply">应用到编排</button>
@@ -645,7 +645,7 @@ let lastTrace = null;
 function maybeLoadLens(res) {
   if (res.trace && res.trace !== lastTrace) {
     lastTrace = res.trace;
-    document.getElementById("lensTrace").textContent = "trace r_" + res.run_id;
+    document.getElementById("lensTrace").textContent = "trace " + res.run_id;
     lensFrame.src = "/lens?studio=" + encodeURIComponent(res.run_id);
     document.getElementById("right").classList.add("hasTrace");
   }
@@ -942,7 +942,7 @@ document.addEventListener("keydown", function (e) {
     const from = document.getElementById("advEdgeFrom").value.trim();
     const to = document.getElementById("advEdgeTo").value.trim();
     if (eop === "set_entry" && from) lines.push(JSON.stringify({cmd: "set_entry", entry: from}));
-    if (eop === "set_edge" && from && to) lines.push(JSON.stringify({cmd: "set_edge", from: from, to: to}));
+    if (eop === "set_edge" && from && to) lines.push(JSON.stringify({cmd: "set_edge", from: from, to: to === "END" ? "__end__" : to}));
     if (eop === "remove_edge" && from && to) lines.push(JSON.stringify({cmd: "remove_edge", from: from, to: to}));
     if (lines.length) sendRaw(lines);
     else document.getElementById("advNote").textContent = T("advFill");
