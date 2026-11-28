@@ -130,6 +130,32 @@ button:active{transform:scale(.97)}
 
 
   #frame{flex:1;display:flex;min-height:0}
+
+  /* ===== advanced mode panel ===== */
+  details.raw { background: transparent; border: none; margin-top: 6px; }
+  details.raw summary { cursor: pointer; font-size: 12px; color: var(--dsh-label-3); padding: 6px 4px;
+    display: flex; align-items: center; gap: 8px; user-select: none; }
+  details.raw summary:hover { color: var(--ink); }
+  .adv-hint { color: var(--dsh-blue); font-size: 11px; }
+  .adv-body { background: var(--dsh-composer-bg); border: 1px solid var(--dsh-border-l1);
+    border-radius: 14px; padding: 12px; }
+  .adv-tabs { display: flex; gap: 2px; margin-bottom: 10px; background: rgba(15,17,21,.05);
+    border-radius: 8px; padding: 2px; width: fit-content; }
+  .adv-tab { border: none; background: transparent; padding: 5px 14px; font-size: 12px;
+    border-radius: 6px; cursor: pointer; color: var(--dsh-label-3); }
+  .adv-tab.on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(15,17,21,.08); }
+  .adv-pane { display: flex; flex-direction: column; gap: 8px; }
+  .adv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .adv-row label { font-size: 12px; color: var(--dsh-label-3); min-width: 56px; }
+  .adv-row .rt-input { flex: 0 1 auto; }
+  .adv-arrow { color: var(--dsh-label-3); }
+  .adv-actions { margin-top: 2px; }
+  .adv-note { font-size: 11px; color: var(--dsh-label-3); }
+  .adv-cheats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .adv-cheats button { font-size: 11px; padding: 4px 10px; border-radius: 999px;
+    background: #fff; border: 1px solid var(--dsh-border-l1); cursor: pointer; color: var(--ink); }
+  .adv-cheats button:hover { border-color: var(--dsh-blue); color: var(--dsh-blue); }
+
   /* ===== DSH sidebar ===== */
   #sidebar { width: 248px; min-width: 248px; background: var(--dsh-sidebar);
     border-right: 1px solid var(--dsh-border-l1); display: flex; flex-direction: column;
@@ -350,12 +376,60 @@ body.zoomed main{gap:0}
           <button class="act primary" id="quickRun">▶ 运行</button>
         </div>
       </div>
-      <details class="raw">
-        <summary>高级：直接发 JSON 命令（改节点 / 改边 / 删除…）</summary>
-        <form id="f">
-          <textarea id="cmd" placeholder='{"cmd":"add_node","name":"n1","node":{"type":"transform","set":{"out":"hi {x}"}}}' spellcheck="false"></textarea>
-          <button class="run" id="send">发送</button>
-        </form>
+      <details class="raw" id="advPanel">
+        <summary><span id="advTitle">高级模式</span><span class="adv-hint" id="advHint"></span></summary>
+        <div class="adv-body">
+          <div class="adv-tabs">
+            <button class="adv-tab on" data-tab="build" id="advTabBuild">构建</button>
+            <button class="adv-tab" data-tab="json" id="advTabJson">JSON 控制台</button>
+          </div>
+
+          <div class="adv-pane" id="advPaneBuild">
+            <div class="adv-row">
+              <label id="advNodeOp"></label>
+              <select id="advNodeOpSel" class="rt-input">
+                <option value="add_node">+ 添加节点</option>
+                <option value="set_node">改节点</option>
+                <option value="remove_node">删节点</option>
+              </select>
+              <input id="advNodeName" class="rt-input" placeholder="节点名" spellcheck="false">
+            </div>
+            <div class="adv-row" id="advNodeDefRow">
+              <label id="advNodeType"></label>
+              <select id="advNodeTypeSel" class="rt-input">
+                <option value="transform">transform · 数据变换</option>
+                <option value="llm">llm · 模型调用</option>
+                <option value="tool">tool · 工具调用</option>
+                <option value="router">router · 条件路由</option>
+                <option value="interrupt">interrupt · 人工审批</option>
+              </select>
+              <input id="advNodeSet" class="rt-input" placeholder='{"out": "hi {x}"}' spellcheck="false" style="flex:1">
+            </div>
+            <div class="adv-row">
+              <label id="advEdgeOp"></label>
+              <select id="advEdgeOpSel" class="rt-input">
+                <option value="set_edge">+ 连边</option>
+                <option value="remove_edge">删边</option>
+                <option value="set_entry">设入口</option>
+              </select>
+              <input id="advEdgeFrom" class="rt-input" placeholder="from / 入口节点" spellcheck="false">
+              <span class="adv-arrow">→</span>
+              <input id="advEdgeTo" class="rt-input" placeholder="to（设入口留空）" spellcheck="false">
+            </div>
+            <div class="adv-row adv-actions">
+              <button class="act primary" id="advApply">应用到编排</button>
+              <span class="adv-note" id="advNote">改完点「▶ 运行」重跑即可在右侧看到新图</span>
+            </div>
+          </div>
+
+          <div class="adv-pane" id="advPaneJson" style="display:none">
+            <form id="f">
+              <textarea id="cmd" placeholder='{"cmd":"add_node","name":"n1","node":{"type":"transform","set":{"out":"hi {x}"}}}' spellcheck="false"></textarea>
+              <button class="run" id="send">发送</button>
+            </form>
+            <div class="adv-cheats" id="advCheats"></div>
+          </div>
+        </div>
       </details>
     </div>
   </div>
@@ -416,6 +490,11 @@ const I18N = {
     inputPh: "run input (empty = template default)", runBtn: "▶ Run",
     specBtn: "view current spec JSON", helpBtn: "how does this work?",
     adv: "advanced: send raw JSON commands (edit nodes / edges / delete…)",
+    advTitle: "Advanced", advHint: "edit the graph without JSON",
+    advTabBuild: "Builder", advTabJson: "JSON console",
+    advNodeOp: "Node", advNodeType: "Type", advEdgeOp: "Edge",
+    advApply: "Apply to graph", advNote: "then hit ▶ Run to see the new graph on the right",
+    advFill: "Fill in a node name or both edge endpoints",
     send: "Send", invalid: "✗ not valid JSON: ",
     setTitle: "Settings", setModelTitle: "Model",
     setModelHint: "Pick a provider, give the model id, paste the API key. Held in this server process only, never echoed back.",
@@ -449,6 +528,11 @@ Want to edit the orchestration? Expand "advanced" and send JSON commands, e.g.:
     inputPh: "运行输入（可留空用默认）", runBtn: "▶ 运行",
     specBtn: "看当前编排 JSON", helpBtn: "怎么玩？",
     adv: "高级：直接发 JSON 命令（改节点 / 改边 / 删除…）",
+    advTitle: "高级模式", advHint: "不用写 JSON 也能改编排",
+    advTabBuild: "构建", advTabJson: "JSON 控制台",
+    advNodeOp: "节点", advNodeType: "类型", advEdgeOp: "边",
+    advApply: "应用到编排", advNote: "改完点「▶ 运行」重跑即可在右侧看到新图",
+    advFill: "先填节点名或边的两端",
     send: "发送", invalid: "✗ 不是合法 JSON：",
     setTitle: "设置", setModelTitle: "模型",
     setModelHint: "选择厂商、填模型名、粘贴 API key。只保存在服务进程内存中，不会回显。",
@@ -497,6 +581,16 @@ function applyStatic() {
   document.getElementById("fetchModels").textContent = T("fetchModels");
   document.getElementById("fetchModels").title = T("fetchModels");
   document.getElementById("llmClear").textContent = T("useMock");
+  const _advT = id => { const e = document.getElementById(id); if (e) e.textContent = T(id.replace("advT", "advT")); };
+  document.getElementById("advTitle").textContent = T("advTitle");
+  document.getElementById("advHint").textContent = T("advHint");
+  document.getElementById("advTabBuild").textContent = T("advTabBuild");
+  document.getElementById("advTabJson").textContent = T("advTabJson");
+  document.getElementById("advNodeOp").textContent = T("advNodeOp");
+  document.getElementById("advNodeType").textContent = T("advNodeType");
+  document.getElementById("advEdgeOp").textContent = T("advEdgeOp");
+  document.getElementById("advApply").textContent = T("advApply");
+  document.getElementById("advNote").textContent = T("advNote");
   document.getElementById("quickInput").placeholder = T("inputPh");
   document.getElementById("quickRun").textContent = T("runBtn");
   document.getElementById("quickSpec").textContent = T("specBtn");
@@ -806,6 +900,68 @@ document.addEventListener("keydown", function (e) {
   if (_sbLearn) _sbLearn.onclick = () => document.getElementById("learnBtn").click();
   const _sbHelp = document.getElementById("sbHelp");
   if (_sbHelp) _sbHelp.onclick = () => document.getElementById("quickHelp").click();
+
+
+/* ---- advanced panel ---- */
+(function () {
+  const adv = document.getElementById("advPanel");
+  if (!adv) return;
+  // tabs
+  document.querySelectorAll(".adv-tab").forEach(t => {
+    t.addEventListener("click", () => {
+      document.querySelectorAll(".adv-tab").forEach(x => x.classList.remove("on"));
+      t.classList.add("on");
+      document.getElementById("advPaneBuild").style.display = t.dataset.tab === "build" ? "" : "none";
+      document.getElementById("advPaneJson").style.display = t.dataset.tab === "json" ? "" : "none";
+    });
+  });
+  // node op toggle: hide def row for remove
+  const opSel = document.getElementById("advNodeOpSel");
+  opSel.addEventListener("change", () => {
+    document.getElementById("advNodeDefRow").style.display =
+      opSel.value === "remove_node" ? "none" : "";
+  });
+  // apply builder
+  document.getElementById("advApply").addEventListener("click", () => {
+    const lines = [];
+    const op = opSel.value, name = document.getElementById("advNodeName").value.trim();
+    if (name) {
+      if (op === "add_node") {
+        let set = {};
+        try { set = JSON.parse(document.getElementById("advNodeSet").value || "{}"); } catch (e) {}
+        lines.push(JSON.stringify({cmd: "add_node", name: name, node: {type: document.getElementById("advNodeTypeSel").value, set: set}}));
+      } else if (op === "set_node") {
+        let set = {};
+        try { set = JSON.parse(document.getElementById("advNodeSet").value || "{}"); } catch (e) {}
+        lines.push(JSON.stringify({cmd: "set_node", name: name, set: set}));
+      } else if (op === "remove_node") {
+        lines.push(JSON.stringify({cmd: "remove_node", name: name}));
+      }
+    }
+    const eop = document.getElementById("advEdgeOpSel").value;
+    const from = document.getElementById("advEdgeFrom").value.trim();
+    const to = document.getElementById("advEdgeTo").value.trim();
+    if (eop === "set_entry" && from) lines.push(JSON.stringify({cmd: "set_entry", entry: from}));
+    if (eop === "set_edge" && from && to) lines.push(JSON.stringify({cmd: "set_edge", from: from, to: to}));
+    if (eop === "remove_edge" && from && to) lines.push(JSON.stringify({cmd: "remove_edge", from: from, to: to}));
+    if (lines.length) sendRaw(lines);
+    else document.getElementById("advNote").textContent = T("advFill");
+  });
+  // cheatsheet buttons
+  const cheats = [
+    ["add_node", '{"cmd":"add_node","name":"n1","node":{"type":"transform","set":{"out":"hi {x}"}}}'],
+    ["set_edge", '{"cmd":"set_edge","from":"a","to":"n1"}'],
+    ["set_entry", '{"cmd":"set_entry","entry":"n1"}'],
+    ["remove_node", '{"cmd":"remove_node","name":"n1"}'],
+  ];
+  const box = document.getElementById("advCheats");
+  cheats.forEach(([label, json]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => { document.getElementById("cmd").value = json; };
+    box.appendChild(b);
+  });
+})();
 
 /* ---- guided toolbar ---- */
 async function buildTemplateButtons() {
