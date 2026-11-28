@@ -53,6 +53,41 @@ button:active{transform:scale(.97)}
 .msg.assistant.error{border-color:#f0c9c5;background:var(--badbg)}
 .msg pre{margin:6px 0 0;padding:8px;background:#f9f9fb;border:1px solid var(--line);
   border-radius:6px;overflow-x:auto;font:11.5px var(--mono)}
+/* learn drawer */
+#learnBtn{display:inline-flex;align-items:center;gap:5px;background:none;
+          border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer;
+          color:var(--dim);font:inherit;font-size:11.5px;transition:color .2s,border-color .2s}
+#learnBtn:hover{color:var(--ink);border-color:var(--line-2)}
+#learn{position:fixed;inset:0;z-index:60;pointer-events:none}
+#learn .veil{position:absolute;inset:0;background:rgba(28,32,36,.32);opacity:0;
+             transition:opacity .3s ease}
+#learn .sheet{position:absolute;top:0;right:0;bottom:0;width:min(560px,92vw);
+              background:var(--panel);border-left:1px solid var(--line-2);
+              box-shadow:-12px 0 32px rgba(28,32,36,.18);
+              transform:translateX(102%);transition:transform .38s cubic-bezier(.4,0,.2,1);
+              display:flex;flex-direction:column;overflow-y:auto;padding:22px 26px}
+#learn.open{pointer-events:auto}
+#learn.open .veil{opacity:1}
+#learn.open .sheet{transform:translateX(0)}
+#learn h2{margin:0 0 4px;font-size:17px;color:var(--ink);font-family:var(--sans)}
+#learn .lsub{font:12px var(--sans);color:var(--ink-3);margin-bottom:14px}
+#learn h3{margin:18px 0 6px;font-size:13.5px;color:var(--ink);font-family:var(--sans)}
+#learn p,#learn li{font:12.5px/1.65 var(--sans);color:var(--ink-2);margin:4px 0}
+#learn code,#learn .mono{font-family:var(--mono);font-size:11.5px;background:var(--panel-2);
+           border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--ink)}
+#learn pre{font:11.5px/1.55 var(--mono);background:var(--panel-2);border:1px solid var(--line);
+           border-radius:8px;padding:10px 12px;overflow-x:auto;color:var(--ink-2)}
+#learn .close{position:absolute;top:14px;right:16px;background:none;border:none;
+              font-size:16px;color:var(--ink-3);cursor:pointer;padding:4px}
+#learn .close:hover{color:var(--ink)}
+#learn .toc{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+#learn .toc button{font:11px var(--sans);border:1px solid var(--line);background:var(--panel-2);
+                   border-radius:999px;padding:2px 10px;cursor:pointer;color:var(--ink-2)}
+#learn .toc button:hover{color:var(--ink);border-color:var(--line-2)}
+#learn ul{padding-left:18px;margin:4px 0}
+#learn .lesson{display:none}
+#learn .lesson.on{display:block}
+
 /* guided toolbar */
 #toolbar{flex:none;border-top:1px solid var(--line);padding:10px 12px 6px;
   display:flex;flex-direction:column;gap:8px;background:var(--panel2)}
@@ -122,6 +157,7 @@ body.zoomed main{gap:0}
       <div class="trow"><span class="lbl lblRow3">③ 查看</span>
         <button class="act" id="quickSpec">看当前编排 JSON</button>
         <button class="act" id="quickHelp">怎么玩？</button>
+        <button id="learnBtn">🎓 学 LangGraph</button>
       </div>
       <details class="raw">
         <summary>高级：直接发 JSON 命令（改节点 / 改边 / 删除…）</summary>
@@ -131,6 +167,10 @@ body.zoomed main{gap:0}
         </form>
       </details>
     </div>
+  </div>
+  <div id="learn" aria-hidden="true">
+    <div class="veil" id="learnVeil"></div>
+    <aside class="sheet" id="learnSheet"></aside>
   </div>
   <div id="right">
     <div class="bar">
@@ -326,6 +366,145 @@ async function sendRaw(lines) {
     }
   }
 }
+
+
+/* ---- learn LangGraph drawer ---- */
+const LESSONS = {
+  zh: {
+    title: "LangGraph 学习地图",
+    sub: "lens studio 就是 LangGraph 核心概念的可视化重实现——每个模板对应一个概念，跑一遍、看图、看状态，概念就长在脑子里了。",
+    toc: ["图与状态", "条件边与路由", "ReAct 循环", "Supervisor", "反思", "Plan-and-Execute", "中断与人工审批", "Checkpoint"],
+    l0: `<h3>① 图与状态：一切从 StateGraph 开始</h3>
+<p>LangGraph 的核心对象是 <code>StateGraph</code>：一张<b>节点图</b> + 一份<b>共享状态（state）</b>。</p>
+<ul>
+<li>节点（node）就是一个函数：<code>def node(state) -> dict</code>，吃当前状态、吐<b>更新</b>。</li>
+<li>状态（state）存在<b>通道（channel）</b>里——这正是右侧「状态」面板里那些卡片。每个通道有自己的 reducer：<code>overwrite</code> 直接覆盖，<code>add</code> 追加（像聊天记录）。</li>
+<li>节点返回 <code>{"messages": [...]}</code> 只表示「往 messages 通道追加」，不是整体替换。</li>
+</ul>
+<p><b>在 studio 里做</b>：随便跑一个模板，按「放大到全屏」，盯右侧 STATE 面板：每跑一步，哪个卡片亮、哪个通道被写，就是「节点返回更新 → reducer 合并」的全过程。</p>`,
+    l1: `<h3>② 条件边（conditional edges）：图的岔路口</h3>
+<p>固定边只有一条路；真正的控制流靠<b>条件边</b>——节点跑完后由一个 router 函数决定去哪：</p>
+<pre>def route(state):
+    if state["tasks"]: return "work"   # 还有任务 → 干活
+    return "end"                        # 队列空了 → 结束
+
+graph.add_conditional_edges("dispatch", route,
+    {"work": "work", "end": END})</pre>
+<p>图上那条<b>虚线</b>就是条件边（图例「— — 条件边」），边上的标签（work ×2、end ×1）记录了 router 实际走过的次数。</p>
+<p><b>在 studio 里做</b>：跑 supervisor 或 reflection 模板，全屏看图，观察虚线被点亮的方向和次数——那就是 router 在做决策。</p>`,
+    l2: `<h3>③ ReAct 循环：agent ⇄ tools（最经典的圈）</h3>
+<p>llm_tool_loop 模板就是 LangGraph 版的 ReAct：</p>
+<ul>
+<li><code>agent</code>（模型节点）：LLM 看状态，要么给最终答案，要么说「我要用工具」。</li>
+<li>条件边按 <code>tool_call</code> 判断：想用工具 → 去 <code>tools</code>；否则 → 结束。</li>
+<li><code>tools</code> 跑完把结果<b>追加</b>进 messages（add reducer），回到 agent——直到 LLM 不再要工具。</li>
+</ul>
+<p>messages 通道在状态面板里渲染成对话气泡，你能看到完整的「思考 → 调用 → 观察 → 再思考」链条。</p>`,
+    l3: `<h3>④ Supervisor：主管-工人模式</h3>
+<p>多 agent 系统的入门形态：一个主管节点维护任务队列，把活分给工人；工人干完回到主管，主管再分下一个——队列空了才结束。</p>
+<pre>dispatch（路由）⇄ work（工人）   # tasks 队列 overwrite 逐个弹出</pre>
+<p>LangGraph 官方的 multi-agent 示例（supervisor 架构）本质就是这个形状，只是「work」换成了带自己工具集的完整 agent 子图。</p>
+<p><b>在 studio 里做</b>：跑 supervisor，观察 tasks 通道怎么从 3 个任务变空、rounds 怎么递增。</p>`,
+    l4: `<h3>⑤ Reflection：写 → 评 → 改循环</h3>
+<p>LangGraph 的 reflection 模式：生成节点写初稿 → 评审节点打分 → 条件边决定「打回重写」还是「通过结束」。这是让 LLM 自我改进的最简结构，也是 <code>critic</code> 类应用的骨架。</p>
+<p><b>在 studio 里做</b>：跑 reflection，看 verdict 通道的值怎么从 retry 变成 done，rewrite→critic 的回边走了几趟。</p>`,
+    l5: `<h3>⑥ Plan-and-Execute：先规划再执行</h3>
+<p>planner 节点把目标拆成步骤清单（写入 plan 通道），step 节点每次只执行一步并从清单弹出——条件边判断清单是否清空。对应 LangGraph 的 plan-and-execute 示例，是「任务分解」类 agent 的通用骨架。</p>`,
+    l6: `<h3>⑦ Interrupt：人工审批（human-in-the-loop）</h3>
+<p>LangGraph 最有用的生产特性之一：图跑到某节点可以<b>暂停</b>，把问题抛给人，人批准后从断点恢复执行。</p>
+<p>approval 模板演示了这个：<code>gate</code> 节点（人工胶囊）暂停 → 你在聊天里回复批准 → 图从断点继续进 <code>apply</code>。真实 LangGraph 里对应 <code>interrupt()</code> 函数 + <code>Command(resume=...)</code>。</p>`,
+    l7: `<h3>⑧ Checkpoint：状态的持久化与时间旅行</h3>
+<p>LangGraph 每个超步（superstep）结束都把完整状态存进 checkpointer——所以能恢复、能回放、能「时间旅行」。</p>
+<p>lens 同样这么做了：检查点面板（「检查点」标签页）存着每一步的完整状态；底部时间轴每个 ss 芯片就是一个快照，点任意一步可以跳回去——这就是 checkpoint 的可视化。</p>
+<hr style="border:none;border-top:1px solid var(--line);margin:16px 0">
+<p style="color:var(--ink-3)">下一步建议：按 ①→③ 顺序各跑一遍模板，然后在「高级」里用 JSON 命令改图（加节点、改条件边），再跑——图和状态的变化就是你的第一个 LangGraph 实验。</p>`,
+  },
+  en: {
+    title: "LangGraph learning map",
+    sub: "lens studio re-implements LangGraph's core ideas visually — each template maps to one concept. Run it, watch the graph and the state, and the concept sticks.",
+    toc: ["Graph & state", "Conditional edges", "ReAct loop", "Supervisor", "Reflection", "Plan-and-Execute", "Interrupt & human approval", "Checkpoint"],
+    l0: `<h3>① Graph & state: it all starts with StateGraph</h3>
+<p>LangGraph's core object is a <code>StateGraph</code>: a <b>graph of nodes</b> plus one <b>shared state</b>.</p>
+<ul>
+<li>A node is just a function: <code>def node(state) -> dict</code> — it reads the current state and returns an <b>update</b>.</li>
+<li>State lives in <b>channels</b> — exactly the cards in the right-hand STATE pane. Each channel has a reducer: <code>overwrite</code> replaces, <code>add</code> appends (like a chat log).</li>
+<li>When a node returns <code>{"messages": [...]}</code> it only means "append to the messages channel", not replace everything.</li>
+</ul>
+<p><b>Do it in studio</b>: run any template, press "expand", and watch the STATE pane — which card lights up after each step is "node returns update → reducer merges".</p>`,
+    l1: `<h3>② Conditional edges: where the graph branches</h3>
+<p>A plain edge has one target; real control flow comes from <b>conditional edges</b> — after the node runs, a router function decides where to go:</p>
+<pre>def route(state):
+    if state["tasks"]: return "work"   # queue not empty -> work
+    return "end"                        # queue empty -> END
+
+graph.add_conditional_edges("dispatch", route,
+    {"work": "work", "end": END})</pre>
+<p>The <b>dashed</b> line on the graph is a conditional edge; its label (work ×2, end ×1) counts how often the router actually took it.</p>
+<p><b>Do it in studio</b>: run supervisor or reflection, expand, and watch which dashed edge lights up and how many times.</p>`,
+    l2: `<h3>③ The ReAct loop: agent ⇄ tools</h3>
+<p>The llm_tool_loop template is LangGraph's take on ReAct:</p>
+<ul>
+<li><code>agent</code> (LLM node): looks at the state, either answers or asks for a tool.</li>
+<li>A conditional edge checks <code>tool_call</code>: wants a tool → <code>tools</code>; otherwise → END.</li>
+<li><code>tools</code> runs and <b>appends</b> the result to messages (add reducer), back to agent — until the LLM stops asking.</li>
+</ul>
+<p>The messages channel renders as chat bubbles in the state pane — the full think → call → observe → think chain.</p>`,
+    l3: `<h3>④ Supervisor: the manager-worker pattern</h3>
+<p>The entry point of multi-agent systems: a supervisor node keeps a task queue and hands work to a worker; the worker reports back, the supervisor dispatches the next — until the queue is empty.</p>
+<pre>dispatch (route) ⇄ work (worker)   # tasks queue popped via overwrite</pre>
+<p>LangGraph's official multi-agent supervisor example is this exact shape, with "work" replaced by a full agent subgraph that has its own tools.</p>`,
+    l4: `<h3>⑤ Reflection: write → critique → revise</h3>
+<p>The reflection pattern: a generator drafts, a critic scores, a conditional edge sends it back or passes it. The simplest self-improvement loop — the skeleton of every "critic" app.</p>
+<p><b>Do it in studio</b>: run reflection and watch verdict flip from retry to done.</p>`,
+    l5: `<h3>⑥ Plan-and-Execute</h3>
+<p>A planner node splits the goal into a step list (written to the plan channel); the step node executes one step and pops it — a conditional edge checks whether the list is empty. This is LangGraph's plan-and-execute example, the general skeleton for "task decomposition" agents.</p>`,
+    l6: `<h3>⑦ Interrupt: human-in-the-loop</h3>
+<p>One of LangGraph's most valuable production features: a graph can <b>pause</b> at a node, ask a human, and resume from the breakpoint after approval.</p>
+<p>The approval template shows it: the <code>gate</code> node (human chip) pauses → you reply "approve" in the chat → the graph resumes into <code>apply</code>. In real LangGraph this is <code>interrupt()</code> + <code>Command(resume=...)</code>.</p>`,
+    l7: `<h3>⑧ Checkpoint: persistence & time travel</h3>
+<p>LangGraph saves the full state to a checkpointer after every superstep — that's why runs can resume, replay, and time-travel.</p>
+<p>lens does the same: the CHECKPOINTS tab stores the full state of every step; each ss chip on the timeline is a snapshot — click any step to jump back. That's checkpointing made visible.</p>
+<hr style="border:none;border-top:1px solid var(--line);margin:16px 0">
+<p style="color:var(--ink-3)">Suggested path: run the templates for ①→③ in order, then edit the graph with JSON commands under "advanced" (add a node, change a conditional edge) and run again — that's your first LangGraph experiment.</p>`,
+  },
+};
+
+const learnEl = document.getElementById("learn");
+const learnSheet = document.getElementById("learnSheet");
+function renderLearn() {
+  const L = LESSONS[lang()] || LESSONS.zh;
+  const cur = learnSheet.dataset.lesson || "l0";
+  learnSheet.innerHTML =
+    '<button class="close" id="learnClose">✕</button>' +
+    "<h2>" + L.title + "</h2>" +
+    '<div class="lsub">' + L.sub + "</div>" +
+    '<div class="toc">' + L.toc.map(function (t2, i) {
+      return '<button data-l="l' + i + '">' + t2 + "</button>";
+    }).join("") + "</div>" +
+    L.toc.map(function (_t2, i) {
+      return '<div class="lesson' + (cur === "l" + i ? " on" : "") + '" data-id="l' + i + '">' + L["l" + i] + "</div>";
+    }).join("");
+  learnSheet.querySelectorAll(".toc button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      learnSheet.dataset.lesson = b.dataset.l;
+      learnSheet.querySelectorAll(".lesson").forEach(function (x) {
+        x.classList.toggle("on", x.dataset.id === b.dataset.l);
+      });
+      learnSheet.querySelectorAll(".toc button").forEach(function (x) {
+        x.style.color = x === b ? "var(--accent2)" : "";
+        x.style.borderColor = x === b ? "var(--accent2)" : "";
+      });
+    });
+  });
+  document.getElementById("learnClose").addEventListener("click", closeLearn);
+}
+function openLearn() { renderLearn(); learnEl.classList.add("open"); }
+function closeLearn() { learnEl.classList.remove("open"); }
+document.getElementById("learnBtn").addEventListener("click", openLearn);
+document.getElementById("learnVeil").addEventListener("click", closeLearn);
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && learnEl.classList.contains("open")) closeLearn();
+});
 
 /* ---- guided toolbar ---- */
 async function buildTemplateButtons() {
