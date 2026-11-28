@@ -172,7 +172,8 @@
     fill: var(--panel); stroke: var(--line-2); stroke-width: 1.4; rx: 7;
   }
   .node text.nm { fill: var(--ink); font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
-  .node text.tg { fill: var(--ink-3); font-family: var(--sans); font-size: 9.5px; letter-spacing: 0; }
+  .node text.tg { font-family: var(--sans); font-size: 9.5px; letter-spacing: 0; fill: var(--ink-3); }
+  .node text.ndesc { fill: var(--ink-2); font-size: 9.5px; }
   .node .badge circle { fill: var(--panel-2); stroke: var(--line-2); }
   .node .badge text { fill: var(--ink-2); font-family: var(--mono); font-size: 9px; text-anchor: middle; }
   .node.done rect.box { stroke: #83cdc1; }
@@ -673,14 +674,19 @@
 
     /* Vertical padding is asymmetric on purpose: back-edges arc over the top and
        rank-skipping edges arc under the bottom, so both need their own room. */
-    var W = 156, H = 58, GX = 104, GY = 54, PADX = 26, PADTOP = 72, PADBOT = 64;
+    var W = 156, H = 58, GX = 104, GY = 66, PADX = 26, PADTOP = 72, PADBOT = 64;
+    function nodeH(nm) {
+      for (var i = 0; i < (graph.nodes || []).length; i++)
+        if (graph.nodes[i].name === nm && graph.nodes[i].description) return H + 16;
+      return H;
+    }
     var pos = {}, maxX = 0, maxY = 0;
     Object.keys(byRank).forEach(function (rk) {
       var list = byRank[rk];
       list.forEach(function (nm, idx) {
         var x = PADX + Number(rk) * (W + GX);
         var y = PADTOP + idx * (H + GY);
-        pos[nm] = { x: x, y: y, w: W, h: H, rank: Number(rk) };
+        pos[nm] = { x: x, y: y, w: W, h: nodeH(nm), rank: Number(rk) };
         if (x + W > maxX) maxX = x + W;
         if (y + H > maxY) maxY = y + H;
       });
@@ -1037,7 +1043,20 @@
       out.push('<rect x="' + p.x + '" y="' + p.y + '" width="3.5" height="' + p.h + '" rx="1.75" fill="' + tagCol + '"/>');
       out.push('<text class="nm" x="' + (p.x + 14) + '" y="' + (p.y + 25) + '">' + esc(name === TERMINAL ? "END" : name) + '</text>');
       var sub = nc.tag || (name === TERMINAL ? "terminal" : "");
-      if (sub) out.push('<text class="tg" x="' + (p.x + 14) + '" y="' + (p.y + 42) + '">' + esc(sub) + '</text>');
+      if (nc.tag) {
+        var tc = TAG_COLOR[nc.tag] || "#8b8d98";
+        out.push('<rect x="' + (p.x + 12) + '" y="' + (p.y + 32) + '" width="' + Math.max(34, nc.tag.length * 6 + 10) +
+                 '" height="13" rx="6.5" fill="' + tc + '" opacity="0.14"/>');
+        out.push('<text class="tg" x="' + (p.x + 17) + '" y="' + (p.y + 42) + '" fill="' + tc + '">' + esc(nc.tag) + '</text>');
+      } else if (sub) {
+        out.push('<text class="tg" x="' + (p.x + 14) + '" y="' + (p.y + 42) + '">' + esc(sub) + '</text>');
+      }
+      var ndesc = "";
+      if (vm.graph) {
+        for (var di = 0; di < vm.graph.nodes.length; di++)
+          if (vm.graph.nodes[di].name === name) { ndesc = vm.graph.nodes[di].description || ""; break; }
+      }
+      if (ndesc) out.push('<text class="tg ndesc" x="' + (p.x + 14) + '" y="' + (p.y + (nc.tag ? 57 : 42)) + '">' + esc(ndesc) + '</text>');
       out.push('<g class="badge" data-badge="' + esc(name) + '" opacity="0">' +
                '<circle cx="' + (p.x + p.w - 14) + '" cy="' + (p.y + 14) + '" r="9"/>' +
                '<text x="' + (p.x + p.w - 14) + '" y="' + (p.y + 17) + '">0</text></g>');

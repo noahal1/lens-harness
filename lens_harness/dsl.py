@@ -512,13 +512,20 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
         if not isinstance(cfg, dict) or "type" not in cfg:
             raise _err(path, 'each node needs a "type"')
         ntype = cfg["type"]
+        _desc = str(cfg.get("desc", cfg.get("description", "")))
+        _kw: dict[str, Any] = {}
+        if _desc:
+            _kw["description"] = _desc
+        _kind = cfg.get("kind") or cfg.get("tags")
+        if _kind:
+            _kw["tags"] = tuple(_kind) if isinstance(_kind, (list, tuple)) else (_kind,)
         if ntype == "llm":
             system = str(cfg.get("system", ""))
             max_steps = int(cfg.get("max_steps", MAX_STEPS_DEFAULT))
             graph.add_node(node_name, make_llm_node(llm, system=system,
-                                                    max_steps=max_steps))
+                                                    max_steps=max_steps), **_kw)
         elif ntype == "tool_loop":
-            graph.add_node(node_name, make_tool_node(tools))
+            graph.add_node(node_name, make_tool_node(tools), **_kw)
         elif ntype == "interrupt":
             resume_into = cfg.get("resume_into")
             if not resume_into:
@@ -527,13 +534,13 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 question=str(cfg.get("question", "Approve?")),
                 payload=cfg.get("payload"),
                 resume_into=str(resume_into),
-            ))
+            ), **_kw)
         elif ntype == "python":
             ref = cfg.get("fn")
             if not ref:
                 raise _err(f"{path}.fn", "python node needs fn: 'module:func'")
             graph.add_node(node_name, make_python_node(
-                _resolve_ref(str(ref), f"{path}.fn")))
+                _resolve_ref(str(ref), f"{path}.fn")), **_kw)
         elif ntype == "transform":
             writes = cfg.get("set")
             if not isinstance(writes, dict) or not writes:
@@ -543,7 +550,7 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 if ch not in spec.get("state", {}):
                     raise _err(f"{path}.set.{ch}",
                                f"channel {ch!r} is not declared in state")
-            graph.add_node(node_name, make_transform_node(path, dict(writes)))
+            graph.add_node(node_name, make_transform_node(path, dict(writes)), **_kw)
         elif ntype == "map":
             ref = cfg.get("fn")
             over, into = cfg.get("over"), cfg.get("into")
@@ -555,7 +562,7 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 raise _err(path, "over and into must be declared channels")
             graph.add_node(node_name, make_map_node(
                 path, _resolve_ref(str(ref), f"{path}.fn"),
-                over=str(over), into=str(into)))
+                over=str(over), into=str(into)), **_kw)
         elif ntype == "subgraph":
             ref = cfg.get("spec")
             if not ref:
@@ -577,7 +584,7 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
             sub_graph = build_graph(sub_spec, llm_spec=llm_spec, spec_dir=os.path.dirname(sub_spec_path))
             graph.add_node(node_name, make_subgraph_node(
                 path, sub_graph.compile(), inputs=dict(inputs), outputs=dict(outputs),
-                record_run_channel=str(cfg["run_into"]) if cfg.get("run_into") else None))
+                record_run_channel=str(cfg["run_into"]) if cfg.get("run_into") else None), **_kw)
         else:
             raise _err(f"{path}.type",
                        "unknown node type "
