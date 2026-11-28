@@ -127,6 +127,87 @@ button:active{transform:scale(.97)}
 .model-chip .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);
   display:inline-block;margin-right:6px}
 
+
+
+  /* ===== DSH sidebar ===== */
+  #sidebar { width: 248px; min-width: 248px; background: var(--dsh-sidebar);
+    border-right: 1px solid var(--dsh-border-l1); display: flex; flex-direction: column;
+    padding: 14px 10px; gap: 6px; transition: all .45s cubic-bezier(.4,0,.2,1); overflow-y: auto; }
+  body.zoomed #sidebar { width:0; min-width:0; padding:0; opacity:0; overflow:hidden; pointer-events:none; }
+  .sb-head { display:flex; align-items:center; gap:8px; padding: 4px 8px 12px; }
+  .sb-logo { color: var(--dsh-blue); font-size: 18px; }
+  .sb-title { font-weight: 600; font-size: 15px; }
+  .sb-new { width:100%; text-align:left; padding:9px 12px; border-radius:8px; background: var(--dsh-composer-bg);
+    border:1px solid var(--dsh-border-l1); cursor:pointer; font-size:13px; color:var(--ink); }
+  .sb-new:hover { border-color: var(--dsh-border-l3); }
+  .sb-sec { font-size:11px; color:var(--dsh-label-3); padding: 12px 8px 4px; letter-spacing:.4px; }
+  .sb-tpl, .sb-runs { display:flex; flex-direction:column; gap:2px; }
+  .sb-item, .sb-tpl button, .sb-runs button { text-align:left; padding:8px 12px; border-radius:8px; background:transparent;
+    border:none; cursor:pointer; font-size:13px; color:var(--ink); width:100%; }
+  .sb-item:hover, .sb-tpl button:hover, .sb-runs button:hover { background: rgba(15,17,21,.06); }
+  .sb-tpl button.on { background: var(--dsh-bubble-user); color: var(--dsh-blue); font-weight:600;
+    box-shadow: inset 2px 0 0 var(--dsh-blue); border-radius: 0 8px 8px 0; }
+  .sb-runs button .st { color: var(--dsh-label-3); font-size:11px; margin-left:6px; }
+  .sb-runs button.on { background: var(--dsh-bubble-user); }
+  .sb-foot { margin-top:auto; display:flex; flex-direction:column; gap:2px; border-top:1px solid var(--dsh-border-l1); padding-top:8px; }
+
+  /* center column: conversation max 760px like DSH */
+  #left { width: auto; min-width: 0; background: #fff; border-right: none; flex: 1; }
+
+  /* ===== DSH design tokens (from DeepSeek web design spec) ===== */
+  :root {
+    --dsh-sidebar: #F5F6F7;      /* bluish-60 */
+    --dsh-composer-bg: #EBEEF2;  /* bluish-100 */
+    --dsh-bubble-user: #DCE4EE;  /* bluish-200 */
+    --dsh-brand-ink: #0F1115;    /* brand primary (near black) */
+    --dsh-blue: #4176E6;         /* deepseek-500 business */
+    --dsh-label-3: #979DA6;      /* label-tertiary */
+    --dsh-border-l1: rgba(15,17,21,.08);
+    --dsh-border-l3: rgba(15,17,21,.16);
+  }
+
+  /* three-pane AppFrame */
+  main { gap: 0; }
+  #left { width: 260px; min-width: 260px; background: var(--dsh-sidebar); border-right: 1px solid var(--dsh-border-l1); display:flex; flex-direction:column; }
+  body.zoomed #left { width:0; min-width:0; }
+  #chat { padding: 20px 14px 12px; gap: 14px; }
+  #chat > * { width: 100%; }
+  .msg { border-radius: 12px; max-width: 100%; }
+  .msg.user { background: var(--dsh-bubble-user); border: none; border-top-right-radius: 20px; }
+  .msg.assistant { background: transparent; border: 1px solid var(--dsh-border-l1); }
+  .msg.assistant.error { border-color: #ef4444aa; }
+
+  /* composer: DSH 22px card, bluish-100 bg, transparent textarea */
+  #composer { background: var(--dsh-sidebar); border-top: none; padding: 8px 14px 12px; }
+  .composer-box { background: var(--dsh-composer-bg); border: 1px solid var(--dsh-border-l1);
+    border-radius: 22px; padding: 12px 12px 10px; box-shadow: none; }
+  .composer-box:focus-within { border-color: var(--dsh-border-l3); box-shadow: none; }
+  .composer-bar .slim { background: transparent; border: none; box-shadow: none; color: var(--dsh-label-3); }
+  .composer-bar .slim:hover { color: var(--ink); background: rgba(15,17,21,.06); }
+  #quickRun { background: var(--dsh-brand-ink); border: none; border-radius: 10px; height: 34px; padding: 0 16px; }
+  #quickRun:hover { background: #2a2d33; }
+  .model-chip { background: transparent; border: 1px solid var(--dsh-border-l3); }
+  .model-chip .dot { background: var(--dsh-blue); }
+
+  /* header: flat, sidebar-colored blend */
+  header { background: var(--dsh-sidebar); border-bottom: 1px solid var(--dsh-border-l1); }
+
+  /* buttons: DSH primary = near-black */
+  button.act.primary { background: var(--dsh-brand-ink); border-color: var(--dsh-brand-ink); }
+  button.act.primary:hover { background: #2a2d33; }
+  #settingsBtn { background: transparent; border: none; }
+  button.act:focus-visible { outline: 2px solid var(--dsh-blue); outline-offset: 1px; }
+
+  /* settings dialog: 16px radius, blur veil */
+  #settings .veil { background: rgba(15,17,21,.24); backdrop-filter: blur(4px); }
+  #settings .dialog { border-radius: 16px; border: none; background: #fff; }
+  #learn .sheet { background: var(--dsh-sidebar); }
+
+  /* template chips: pill style */
+  .chips button, #tplRow button { border-radius: 999px; background: transparent; }
+  .chips button:hover { background: rgba(15,17,21,.06); }
+  .tpl.on, #tplRow button.on { background: var(--dsh-bubble-user); border-color: var(--dsh-blue); color: var(--dsh-blue); }
+
 /* composer (Codex-style) */
 #composer{flex:none;border-top:1px solid var(--line);padding:10px 14px;
   display:flex;flex-direction:column;gap:8px;background:var(--panel2)}
@@ -247,11 +328,19 @@ body.zoomed main{gap:0}
   <a href="#" id="langLink"></a>
   <button id="settingsBtn" title="设置">⚙</button>
 </header>
+<aside id="sidebar">
+  <div class="sb-head"><span class="sb-logo">◆</span><span class="sb-title">lens studio</span></div>
+  <button class="sb-new" id="sbNew">＋ 新编排</button>
+  <div class="sb-sec" id="sbTplSec">模板</div>
+  <div class="sb-tpl" id="sbTpls"></div>
+  <div class="sb-sec" id="sbRunSec">运行记录</div>
+  <div class="sb-runs" id="sbRuns"></div>
+  <div class="sb-foot"><button class="sb-item" id="sbLearn">🎓 学 LangGraph</button><button class="sb-item" id="sbHelp">? 怎么玩</button></div>
+</aside>
 <main>
   <div id="left">
     <div id="chat"></div>
     <div id="toolbar">
-      <div class="chips" id="tplRow"><span class="lbl lblRow1">① 选模板</span></div>
       <div class="composer-box">
         <textarea id="quickInput" rows="1" placeholder="输入运行数据，或对话式编排…（Enter 运行）" spellcheck="false"></textarea>
         <div class="composer-bar">
@@ -411,7 +500,6 @@ function applyStatic() {
   document.getElementById("fetchModels").textContent = T("fetchModels");
   document.getElementById("fetchModels").title = T("fetchModels");
   document.getElementById("llmClear").textContent = T("useMock");
-  document.querySelector(".lblRow1").textContent = T("step1");
   document.getElementById("quickInput").placeholder = T("inputPh");
   document.getElementById("quickRun").textContent = T("runBtn");
   document.getElementById("quickSpec").textContent = T("specBtn");
@@ -421,6 +509,7 @@ function applyStatic() {
   document.getElementById("lensLabel").textContent = T("lensBar");
   document.getElementById("langLink").textContent = lang() === "zh" ? "English" : "中文";
   document.getElementById("langLink").onclick = () => {
+  const _re=()=>setTimeout(paintSidebar,50); _re();
     try { localStorage.setItem("lens-lang", lang() === "zh" ? "en" : "zh"); } catch (e) {}
     applyStatic();
   };
@@ -458,6 +547,7 @@ function refreshChips(res) {
     res.spec ? res.spec.name + " · " + Object.keys(res.spec.nodes).length + T("nodes") : T("noSpec");
   document.getElementById("chipRuns").textContent =
     (res.runs ? res.runs.length : 0) + T("runs");
+  paintSidebar();
 }
 
 let lastTrace = null;
@@ -667,24 +757,65 @@ document.addEventListener("keydown", function (e) {
   autosize();
 })();
 
+  // ===== DSH sidebar wiring =====
+  let curTplName = null;
+  function paintSidebar() {
+    const zh = lang() === "zh";
+    const sbT = document.getElementById("sbTpls");
+    if (sbT) {
+      sbT.innerHTML = "";
+      (window.__tpls || []).forEach(t => {
+        const b = document.createElement("button");
+        b.textContent = t.name;
+        b.title = (zh ? t.desc : (t.desc_en || t.desc)) + "\n" +
+          (zh ? "默认输入: " : "default input: ") + JSON.stringify(t.input || {});
+        if (curTplName === t.name) b.classList.add("on");
+        b.onclick = () => {
+          document.getElementById("quickInput").value = t.input ? JSON.stringify(t.input) : "";
+          sendRaw([JSON.stringify({cmd: "init", template: t.name})]);
+          curTplName = t.name;
+          paintSidebar();
+        };
+        sbT.appendChild(b);
+      });
+    }
+    const sbR = document.getElementById("sbRuns");
+    if (sbR) {
+      sbR.innerHTML = "";
+      (curRuns || []).slice().reverse().forEach(r => {
+        const b = document.createElement("button");
+        b.innerHTML = "<span>" + (r.run_id || r.id || "").slice(0, 12) + "</span>" +
+          (r.status ? '<span class="st">' + r.status + "</span>" : "");
+        b.onclick = () => {
+          lastTrace = null;  // force iframe reload
+          maybeLoadLens({trace: "x", run_id: r.run_id || r.id});
+        };
+        sbR.appendChild(b);
+      });
+    }
+    const t1 = document.getElementById("sbTplSec"), t2 = document.getElementById("sbRunSec");
+    if (t1) t1.textContent = zh ? "模板" : "Templates";
+    if (t2) t2.textContent = zh ? "运行记录" : "Runs";
+    const nw = document.getElementById("sbNew");
+    if (nw) nw.textContent = zh ? "＋ 新编排" : "＋ New graph";
+    const fl = document.getElementById("sbLearn");
+    if (fl) fl.textContent = zh ? "🎓 学 LangGraph" : "🎓 Learn LangGraph";
+    const fh = document.getElementById("sbHelp");
+    if (fh) fh.textContent = zh ? "? 怎么玩" : "? How to play";
+  }
+  const _sbNew = document.getElementById("sbNew");
+  if (_sbNew) _sbNew.onclick = () => sendRaw([JSON.stringify({cmd: "init", template: "sequential"})]);
+  const _sbLearn = document.getElementById("sbLearn");
+  if (_sbLearn) _sbLearn.onclick = () => document.getElementById("learnBtn").click();
+  const _sbHelp = document.getElementById("sbHelp");
+  if (_sbHelp) _sbHelp.onclick = () => document.getElementById("quickHelp").click();
+
 /* ---- guided toolbar ---- */
 async function buildTemplateButtons() {
   try {
     const res = await api({cmd: "templates"});
-    const row = document.getElementById("tplRow");
-    for (const [name, t] of Object.entries(res.templates || {})) {
-      const b = document.createElement("button");
-      b.className = "act";
-      b.textContent = name;
-      b.title = (lang() === "zh" ? t.desc : (t.desc_en || t.desc))
-        + "\n" + (lang() === "zh" ? "默认输入: " : "default input: ") + JSON.stringify(t.input);
-      b.addEventListener("click", () => {
-        document.getElementById("quickInput").value =
-          t.input ? JSON.stringify(t.input) : "";
-        sendRaw([JSON.stringify({cmd: "init", template: name})]);
-      });
-      row.appendChild(b);
-    }
+    window.__tpls = Object.entries(res.templates || {}).map(([name, t]) => Object.assign({name}, t));
+    paintSidebar();
   } catch (e) { /* toolbar stays raw-only if templates listing fails */ }
 }
 document.getElementById("quickRun").addEventListener("click", () => {
@@ -832,6 +963,7 @@ applyStatic();
 syncModelChip();
 add("assistant", T("welcome") + T("help"));
 buildTemplateButtons();
+(async () => { try { paintSidebar(); const res = await api({cmd: "get_spec"}); refreshChips(res); } catch(e) {} })();
 </script>
 </body>
 </html>
