@@ -223,6 +223,18 @@
   }
   h4:first-child { margin-top: 2px; }
   .kv { display: grid; grid-template-columns: minmax(90px, 32%) minmax(0, 1fr); gap: 2px 10px; }
+  .ch-sub { font-family: var(--sans); font-size: 11px; color: var(--ink-3); margin: 2px 0 10px; }
+  .ch-meta { font-family: var(--sans); font-size: 10.5px; color: var(--ink-3); margin: 3px 0 0; }
+  .ch-meta b { font-weight: 600; }
+  .ch-meta .upt { color: var(--accent); font-weight: 600; }
+  .bubble { border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; margin: 4px 0;
+            font-family: var(--sans); font-size: 11.5px; line-height: 1.45; background: var(--panel-2); }
+  .bubble .who { display: inline-block; font-size: 9.5px; font-weight: 700; padding: 1px 6px;
+                 border-radius: 999px; margin-right: 6px; vertical-align: 1px; }
+  .bubble.user .who { color: var(--info); border: 1px solid #acd8fc; background: #f4faff; }
+  .bubble.assistant .who { color: var(--accent); border: 1px solid #a1ded2; background: #f3fbf9; }
+  .bubble.tool .who { color: var(--warn); border: 1px solid #f4d673; background: #fefbe9; }
+  .bubble .what { color: var(--ink); word-break: break-word; white-space: pre-wrap; }
   .kv .k { font-family: var(--sans); font-size: 12px; font-weight: 600; color: var(--info); overflow: hidden; text-overflow: ellipsis; }
   .kv .k.changed { color: var(--warn); }
   .kv .k.changed::after { content: " ●"; font-size: 8px; vertical-align: 2px; }
@@ -449,7 +461,15 @@
       tabState: "state", tabDiff: "diff", tabWrites: "writes", tabEvents: "events", tabCps: "checkpoints",
       noStateYet: "no state yet",
       noStateYetFull: "no state yet — waiting for run_start / state_merge",
-      channelsAt: function (s) { return "channels at seq " + s; },
+      channelsAt: function (s) { return "state at step " + s; },
+      stateSub: "channels hold the running data; each node reads them and writes updates back",
+      chAdd: "append — new items are added after the existing ones",
+      chOverwrite: "overwrite — the latest value replaces the old one",
+      chAddUnique: "collect unique — like append, but duplicates are kept out",
+      chReducer: "updates by",
+      chUpdatedNow: "updated this step",
+      chUnchangedNow: "unchanged this step",
+      conversation: "conversation",
       fullState: "full state",
       noMergeYet: "no state_merge at or before this point — nothing has been reduced yet",
       changed: "changed", before: "BEFORE", after: "AFTER",
@@ -490,7 +510,15 @@
       tabState: "状态", tabDiff: "差异", tabWrites: "写入", tabEvents: "事件", tabCps: "检查点",
       noStateYet: "暂无状态",
       noStateYetFull: "暂无状态——等待 run_start / state_merge",
-      channelsAt: function (s) { return "序列 " + s + " 处的通道"; },
+      channelsAt: function (s) { return "此刻的状态（第 " + s + " 步）"; },
+      stateSub: "通道（channel）是运行中持续保存的数据；每个节点读取它们、再把更新写回来",
+      chAdd: "追加（add）——新内容接在已有内容后面，像聊天记录越聊越长",
+      chOverwrite: "覆盖（overwrite）——最新值直接替换旧值",
+      chAddUnique: "去重收集（add_unique）——像追加，但重复内容只记一次",
+      chReducer: "更新方式：",
+      chUpdatedNow: "本步被更新",
+      chUnchangedNow: "本步未变",
+      conversation: "对话记录",
       fullState: "完整状态",
       noMergeYet: "此前没有 state_merge——还没有任何归并发生",
       changed: "变更", before: "之前", after: "之后",
@@ -1091,11 +1119,41 @@
        sits on. Those differ: cursor 48 is run_end, while the last state_merge is
        earlier. paneDiff already reports vm.lastMerge.seq, so the two panes agree. */
     var at = vm.lastMerge ? vm.lastMerge.seq : vm.lastSeq;
-    var html = ["<h4>channels at seq " + at + "</h4>", '<div class="kv">'];
+    /* Learning view: every channel gets a plain-language explainer — what the
+       reducer does and whether this step touched it. Conversational message
+       lists render as chat bubbles instead of raw JSON. */
+    var reducerOf = {};
+    (vm.graph && vm.graph.channels || []).forEach(function (c) {
+      reducerOf[c.name] = c.reducer || "overwrite";
+    });
+    var REDUCER_TIP = { add: "chAdd", overwrite: "chOverwrite", add_unique: "chAddUnique" };
+    var html = ["<h4>" + t("channelsAt")(at) + "</h4>",
+                '<div class="ch-sub">' + t("stateSub") + "</div>",
+                '<div class="kv">'];
     keys.forEach(function (k) {
       var ch = vm.changed.indexOf(k) >= 0;
       html.push('<div class="k' + (ch ? " changed" : "") + '">' + esc(k) + "</div>");
-      html.push('<div class="v">' + colorize(compact(vm.state[k], 400)) + "</div>");
+      if (Array.isArray(vm.state[k]) && vm.state[k].length &&
+          vm.state[k][0] && typeof vm.state[k][0] === "object" &&
+          vm.state[k][0].role && typeof vm.state[k][0].content === "string") {
+        /* message list -> conversation bubbles */
+        html.push('<div class="ch-meta"><b>' + t("conversation") + "</b> · " +
+                  vm.state[k].length + "</div>");
+        vm.state[k].forEach(function (m) {
+          html.push('<div class="bubble ' + esc(m.role) + '"><span class="who">' +
+                    esc(m.role) + "</span><span class=\"what\">" + esc(String(m.content)) + "</span></div>");
+        });
+      } else {
+        html.push('<div class="v">' + colorize(compact(vm.state[k], 400)) + "</div>");
+      }
+      var red = reducerOf[k];
+      if (red) {
+        var tip = REDUCER_TIP[red];
+        html.push('<div class="ch-meta">' + t("chReducer") + " <b>" + esc(red) + "</b>" +
+                  (tip ? " — " + t(tip) : "") +
+                  ' · <span class="' + (ch ? "upt" : "") + '">' +
+                  (ch ? t("chUpdatedNow") : t("chUnchangedNow")) + "</span></div>");
+      }
     });
     html.push("</div>");
     html.push("<h4>" + t("fullState") + "</h4><pre class=\"blk\">" + colorize(pretty(vm.state)) + "</pre>");
