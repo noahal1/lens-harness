@@ -263,7 +263,7 @@ function maybeLoadLens(res) {
   if (res.trace && res.trace !== lastTrace) {
     lastTrace = res.trace;
     document.getElementById("lensTrace").textContent = "trace r_" + res.run_id;
-    lensFrame.src = "/?studio=" + encodeURIComponent(res.run_id);
+    lensFrame.src = "/lens?studio=" + encodeURIComponent(res.run_id);
   }
 }
 
