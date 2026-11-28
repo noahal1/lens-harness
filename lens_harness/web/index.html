@@ -470,6 +470,26 @@
     en: {
       connecting: "connecting", noSource: "no EventSource", reconnecting: "reconnecting…",
       replayDone: "replay complete",
+      stComplete: "complete", stRunning: "running", stFailed: "failed",
+      stInterrupted: "interrupted", stWaiting: "waiting",
+      endNode: "END",
+      kind_router: "router", kind_llm: "llm", "kind_side-effect": "side-effect",
+      kind_human: "human", kind_policy: "policy", kind_transform: "transform",
+      "desc_1iqzx29": "think: decide whether to call a tool or answer",
+      "desc_1ws7yzj": "run the requested tool and return its output",
+      "desc_1owpuox": "pop the next task from the queue",
+      "desc_1ilqbga": "do the current task, log it",
+      "desc_nmpg2y": "write the first draft",
+      "desc_ttya8l": "review the draft: pass or send back?",
+      "desc_o08nu6": "revise per the critic’s notes",
+      "desc_o08nu6": "revise per the critic’s notes",
+      "desc_fqdbew": "split the goal into a step list",
+      "desc_1b51cd3": "run one step; repeat until the plan is empty",
+      "desc_1ub3976": "side A argues",
+      "desc_jl8ip": "side B rebuts",
+      "desc_14c1gf1": "pause here until a human approves",
+      "desc_lj3pfi": "carry out the approved action",
+      "desc_1xu8bo": "rewrite x into out — one straight pass",
       waiting: "waiting",
       graph: "graph", inspector: "inspector",
       graphWaiting: "waiting for run_start…",
@@ -522,6 +542,26 @@
     zh: {
       connecting: "连接中", noSource: "不支持 EventSource", reconnecting: "重连中…",
       replayDone: "回放完成",
+      stComplete: "已完成", stRunning: "运行中", stFailed: "失败",
+      stInterrupted: "已中断", stWaiting: "等待中",
+      endNode: "结束",
+      kind_router: "路由", kind_llm: "模型", "kind_side-effect": "执行",
+      kind_human: "人工", kind_policy: "决策", kind_transform: "变换",
+      "desc_1iqzx29": "思考：调工具还是直接作答",
+      "desc_1ws7yzj": "执行请求的工具并返回结果",
+      "desc_1owpuox": "从队列取出下一个任务",
+      "desc_1ilqbga": "执行当前任务并记录",
+      "desc_nmpg2y": "写出初稿",
+      "desc_ttya8l": "评审：通过还是打回？",
+      "desc_o08nu6": "按评审意见修改",
+      "desc_o08nu6": "按评审意见修改",
+      "desc_fqdbew": "把目标拆成步骤清单",
+      "desc_1b51cd3": "执行一步；清单清空即结束",
+      "desc_1ub3976": "A 方立论",
+      "desc_jl8ip": "B 方反驳",
+      "desc_14c1gf1": "暂停，等待人工批准",
+      "desc_lj3pfi": "执行已批准的操作",
+      "desc_1xu8bo": "把 x 改写进 out —— 一次直通",
       waiting: "等待中",
       graph: "图", inspector: "检查器",
       graphWaiting: "等待 run_start…",
@@ -574,6 +614,12 @@
   };
 
   var LANG = null;
+  function hashStr(str) {
+    var h = 5381, i;
+    for (i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+
   function t(key) {
     if (!LANG) {
       try { LANG = localStorage.getItem("lens-lang"); } catch (e) {}
@@ -893,7 +939,9 @@
     $("#gname").textContent = (vm.graph && vm.graph.name) || "—";
     $("#runmeta").textContent = vm.runId ? vm.runId + " · " + (vm.threadId || "default") : "";
     var st = $("#status");
-    st.textContent = vm.status;
+    st.textContent = t(vm.status === "complete" ? "stComplete" : vm.status === "running" ? "stRunning"
+                      : vm.status === "failed" ? "stFailed" : vm.status === "interrupted" ? "stInterrupted"
+                      : "stWaiting");
     st.setAttribute("data-status", vm.status);
     $("#count").textContent = t("events")(vm.nApplied, total);
   }
@@ -1041,13 +1089,14 @@
       out.push('<rect class="box" x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h +
                '" rx="7" style="stroke:' + tagCol + '55"/>');
       out.push('<rect x="' + p.x + '" y="' + p.y + '" width="3.5" height="' + p.h + '" rx="1.75" fill="' + tagCol + '"/>');
-      out.push('<text class="nm" x="' + (p.x + 14) + '" y="' + (p.y + 25) + '">' + esc(name === TERMINAL ? "END" : name) + '</text>');
+      out.push('<text class="nm" x="' + (p.x + 14) + '" y="' + (p.y + 25) + '">' + esc(name === TERMINAL ? t("endNode") : name) + '</text>');
       var sub = nc.tag || (name === TERMINAL ? "terminal" : "");
       if (nc.tag) {
         var tc = TAG_COLOR[nc.tag] || "#8b8d98";
-        out.push('<rect x="' + (p.x + 12) + '" y="' + (p.y + 32) + '" width="' + Math.max(34, nc.tag.length * 6 + 10) +
+        var tagLabel = t("kind_" + nc.tag) || nc.tag;
+        out.push('<rect x="' + (p.x + 12) + '" y="' + (p.y + 32) + '" width="' + Math.max(34, tagLabel.length * 12 + 10) +
                  '" height="13" rx="6.5" fill="' + tc + '" opacity="0.14"/>');
-        out.push('<text class="tg" x="' + (p.x + 17) + '" y="' + (p.y + 42) + '" fill="' + tc + '">' + esc(nc.tag) + '</text>');
+        out.push('<text class="tg" x="' + (p.x + 17) + '" y="' + (p.y + 42) + '" fill="' + tc + '">' + esc(tagLabel) + '</text>');
       } else if (sub) {
         out.push('<text class="tg" x="' + (p.x + 14) + '" y="' + (p.y + 42) + '">' + esc(sub) + '</text>');
       }
@@ -1056,6 +1105,7 @@
         for (var di = 0; di < vm.graph.nodes.length; di++)
           if (vm.graph.nodes[di].name === name) { ndesc = vm.graph.nodes[di].description || ""; break; }
       }
+      if (ndesc) { var dkey = "desc_" + hashStr(ndesc); ndesc = t(dkey) || ndesc; }
       if (ndesc) out.push('<text class="tg ndesc" x="' + (p.x + 14) + '" y="' + (p.y + (nc.tag ? 57 : 42)) + '">' + esc(ndesc) + '</text>');
       out.push('<g class="badge" data-badge="' + esc(name) + '" opacity="0">' +
                '<circle cx="' + (p.x + p.w - 14) + '" cy="' + (p.y + 14) + '" r="9"/>' +
@@ -1067,7 +1117,7 @@
       var tp = lay.pos[TERMINAL];
       out.push('<g class="node terminal" data-node="' + TERMINAL + '">' +
                '<rect class="box" x="' + tp.x + '" y="' + tp.y + '" width="' + tp.w + '" height="' + tp.h + '" rx="7"/>' +
-               '<text class="nm" x="' + (tp.x + tp.w / 2) + '" y="' + (tp.y + 27) + '" text-anchor="middle">END</text></g>');
+               '<text class="nm" x="' + (tp.x + tp.w / 2) + '" y="' + (tp.y + 27) + '" text-anchor="middle">' + esc(t("endNode")) + '</text></g>');
     }
 
     drops.forEach(function (e) {
