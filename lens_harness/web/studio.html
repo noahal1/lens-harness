@@ -160,14 +160,20 @@ body.zoomed main{gap:0}
   .rt-badge--amber { background:#fefbe9; color:#8f6c00; }
   .rt-badge--red { background:#fff7f7; color:#ce2c31; }
   /* Text field: size=2 */
-  .rt-input { height:28px; padding:0 10px; border-radius:var(--rt-radius);
+  .rt-input, #quickInput, #llmProvider, #llmModel, #llmKey, #cmd {
+    height:28px; padding:0 10px; border-radius:var(--rt-radius);
     border:1px solid var(--gray-a5); background:#fff; color:var(--gray-12);
     font:400 12.5px var(--sans); transition:border-color .15s ease,box-shadow .15s ease; }
-  .rt-input::placeholder { color:var(--gray-9); }
-  .rt-input:hover { border-color:var(--gray-6); }
-  .rt-input:focus { outline:none; border-color:var(--accent-9);
+  #cmd { height:auto; min-height:64px; padding:8px 10px; resize:vertical;
+         font:400 12px var(--mono); line-height:1.5; width:100%; }
+  .rt-input::placeholder, #quickInput::placeholder, #llmModel::placeholder,
+  #llmKey::placeholder, #cmd::placeholder { color:var(--gray-9); }
+  .rt-input:hover, #quickInput:hover, #llmProvider:hover,
+  #llmModel:hover, #llmKey:hover, #cmd:hover { border-color:var(--gray-6); }
+  .rt-input:focus, #quickInput:focus, #llmProvider:focus,
+  #llmModel:focus, #llmKey:focus, #cmd:focus { outline:none; border-color:var(--accent-9);
     box-shadow:0 0 0 3px rgba(0,130,109,.15); }
-  select.rt-input { padding-right:22px; }
+  #llmProvider { padding-right:22px; }
   /* Tabs (text style) */
   .rt-tabs { display:flex; gap:14px; align-items:flex-end; }
   .rt-tab { background:none; border:none; padding:7px 1px; cursor:pointer;
