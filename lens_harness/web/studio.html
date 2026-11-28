@@ -94,6 +94,39 @@ button:active{transform:scale(.97)}
 #learn .lesson{display:none}
 #learn .lesson.on{display:block}
 
+/* settings modal */
+#settingsBtn{margin-left:8px;background:none;border:1px solid var(--line);
+  border-radius:6px;padding:3px 9px;cursor:pointer;color:var(--dim);font:14px var(--sans)}
+#settingsBtn:hover{color:var(--ink);border-color:var(--line-2)}
+#settings{position:fixed;inset:0;z-index:70;display:none;align-items:flex-start;
+  justify-content:center}
+#settings.open{display:flex}
+#settings .veil{position:absolute;inset:0;background:rgba(28,32,36,.36)}
+#settings .dialog{position:relative;margin-top:9vh;width:min(460px,92vw);max-height:80vh;
+  overflow-y:auto;background:var(--panel);border:1px solid var(--line-2);
+  border-radius:14px;box-shadow:0 16px 48px rgba(28,32,36,.22);
+  padding:20px 24px;animation:dlgIn .22s cubic-bezier(.4,0,.2,1)}
+@keyframes dlgIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+#settings h2{margin:0 0 4px;font:600 16px var(--sans);color:var(--ink)}
+#settings h3{margin:0 0 2px;font:600 13px var(--sans);color:var(--ink)}
+#settings .hint{font:11.5px var(--sans);color:var(--ink-3);margin:2px 0 10px}
+#settings .grid{display:grid;grid-template-columns:110px 1fr;gap:9px 12px;align-items:center}
+#settings .grid label{font:12px var(--sans);color:var(--ink-2)}
+#settings .row{display:flex;gap:8px;margin-top:14px}
+#settings .status{font:12px var(--sans);color:var(--ink-2);margin-top:10px;min-height:16px}
+#settings .status.ok{color:var(--accent)}
+#settings .close{position:absolute;top:12px;right:14px;background:none;border:none;
+  font-size:15px;color:var(--ink-3);cursor:pointer;padding:4px}
+#settings .close:hover{color:var(--ink)}
+/* model chip in composer */
+.model-chip{display:inline-flex;align-items:center;height:26px;padding:0 11px;
+  border-radius:999px;border:1px solid var(--gray-a5);background:#fff;
+  font:500 12px var(--sans);color:var(--ink-2);cursor:pointer;
+  transition:border-color .15s,color .15s}
+.model-chip:hover{border-color:var(--accent);color:var(--accent)}
+.model-chip .dot{width:6px;height:6px;border-radius:50%;background:var(--accent);
+  display:inline-block;margin-right:6px}
+
 /* composer (Codex-style) */
 #composer{flex:none;border-top:1px solid var(--line);padding:10px 14px;
   display:flex;flex-direction:column;gap:8px;background:var(--panel2)}
@@ -212,6 +245,7 @@ body.zoomed main{gap:0}
   <span class="chip" id="chipSpec"></span>
   <span class="chip" id="chipRuns"></span>
   <a href="#" id="langLink"></a>
+  <button id="settingsBtn" title="设置">⚙</button>
 </header>
 <main>
   <div id="left">
@@ -222,11 +256,7 @@ body.zoomed main{gap:0}
         <textarea id="quickInput" rows="1" placeholder="输入运行数据，或对话式编排…（Enter 运行）" spellcheck="false"></textarea>
         <div class="composer-bar">
           <div class="composer-left">
-            <select id="llmProvider" class="slim" style="max-width:120px"></select>
-            <input id="llmModel" class="slim" placeholder="模型名" spellcheck="false" style="width:110px">
-            <input id="llmKey" class="slim" type="password" placeholder="API key" spellcheck="false" autocomplete="off" style="width:110px">
-            <button class="slim act" id="llmSave" title="保存模型">✓ 保存</button>
-            <button class="slim act" id="llmClear" title="用回模板内置 mock">↺ mock</button>
+            <button class="model-chip" id="modelChip" title="当前模型">mock</button>
             <button class="slim act" id="quickSpec" title="看当前编排 JSON">{ }</button>
             <button class="slim act" id="quickHelp" title="怎么玩？">?</button>
             <button class="slim act" id="learnBtn" title="学 LangGraph">🎓 学</button>
@@ -241,6 +271,30 @@ body.zoomed main{gap:0}
           <button class="run" id="send">发送</button>
         </form>
       </details>
+    </div>
+  </div>
+  <div id="settings" aria-hidden="true">
+    <div class="veil" id="settingsVeil"></div>
+    <div class="dialog" role="dialog" aria-label="settings">
+      <button class="close" id="settingsClose">✕</button>
+      <h2 id="setTitle"></h2>
+      <div class="sec">
+        <h3 id="setModelTitle"></h3>
+        <p class="hint" id="setModelHint"></p>
+        <div class="grid">
+          <label id="setProvLbl"></label>
+          <select id="llmProvider" class="rt-input"></select>
+          <label id="setModelLbl"></label>
+          <input id="llmModel" class="rt-input" placeholder="" spellcheck="false">
+          <label id="setKeyLbl"></label>
+          <input id="llmKey" class="rt-input" type="password" placeholder="" spellcheck="false" autocomplete="off">
+        </div>
+        <div class="row">
+          <button class="act primary" id="llmSave"></button>
+          <button class="act" id="llmClear"></button>
+        </div>
+        <div class="status" id="setStatus"></div>
+      </div>
     </div>
   </div>
   <div id="learn" aria-hidden="true">
@@ -273,10 +327,14 @@ const I18N = {
     specBtn: "view current spec JSON", helpBtn: "how does this work?",
     adv: "advanced: send raw JSON commands (edit nodes / edges / delete…)",
     send: "Send", invalid: "✗ not valid JSON: ",
+    setTitle: "Settings", setModelTitle: "Model",
+    setModelHint: "Pick a provider, give the model id, paste the API key. Held in this server process only, never echoed back.",
+    modelProv: "Provider", setKeyLbl: "API key",
     modelLbl: "model", modelPh: "model id, e.g. deepseek-chat",
     keyPh: "API key (empty for local ollama)", saveModel: "Save model",
     useMock: "back to mock", savedModel: "model saved: ",
     clearedModel: "back to the template\u2019s built-in mock",
+    clearModel: "Use built-in mock",
     mockNow: "mock (template built-in)",
     requestFailed: "✗ request failed: ",
     welcome: "Welcome to lens studio! **Three steps** to your first run — start with a template button below.\n",
@@ -301,10 +359,14 @@ Want to edit the orchestration? Expand "advanced" and send JSON commands, e.g.:
     specBtn: "看当前编排 JSON", helpBtn: "怎么玩？",
     adv: "高级：直接发 JSON 命令（改节点 / 改边 / 删除…）",
     send: "发送", invalid: "✗ 不是合法 JSON：",
+    setTitle: "设置", setModelTitle: "模型",
+    setModelHint: "选择厂商、填模型名、粘贴 API key。只保存在服务进程内存中，不会回显。",
+    modelProv: "厂商", setKeyLbl: "API key",
     modelLbl: "模型", modelPh: "模型名，如 deepseek-chat",
     keyPh: "API key（本地 ollama 留空）", saveModel: "保存模型",
     useMock: "用回 mock", savedModel: "模型已切换：",
     clearedModel: "已切回模板内置 mock 模型",
+    clearModel: "用回内置 mock",
     mockNow: "mock（模板内置）",
     requestFailed: "✗ 请求失败：",
     welcome: "欢迎来到 lens studio！**三步**就能跑起来，点下面的模板按钮开始。\n",
@@ -332,6 +394,14 @@ function applyStatic() {
   document.getElementById("llmModel").placeholder = T("modelPh");
   document.getElementById("llmKey").placeholder = T("keyPh");
   document.getElementById("llmSave").textContent = T("saveModel");
+  const clearBtn = document.getElementById("llmClear");
+  if (clearBtn) clearBtn.textContent = T("clearModel");
+  document.getElementById("setTitle").textContent = T("setTitle");
+  document.getElementById("setModelTitle").textContent = T("setModelTitle");
+  document.getElementById("setModelHint").textContent = T("setModelHint");
+  document.getElementById("setProvLbl").textContent = T("modelProv");
+  document.getElementById("setModelLbl").textContent = T("modelLbl");
+  document.getElementById("setKeyLbl").textContent = T("setKeyLbl");
   document.getElementById("llmClear").textContent = T("useMock");
   document.querySelector(".lblRow1").textContent = T("step1");
   document.getElementById("quickInput").placeholder = T("inputPh");
@@ -632,7 +702,38 @@ document.getElementById("f").addEventListener("submit", e => {
   sendRaw(lines);
 });
 
-/* ---- model settings row ---- */
+/* ---- settings modal + model config ---- */
+const settingsEl = document.getElementById("settings");
+const modelChip = document.getElementById("modelChip");
+function esc(x) { const d = document.createElement("div"); d.textContent = x == null ? "" : String(x); return d.innerHTML; }
+let curProvider = "mock", curModel = "";
+function chipLabel() {
+  modelChip.innerHTML = '<span class="dot"></span>' +
+    esc(curProvider === "mock" ? T("mockNow") : curProvider + ":" + curModel);
+}
+async function syncModelChip() {
+  try {
+    const st = await api({cmd: "llm_status"});
+    if (st.llm) { curProvider = st.llm.provider; curModel = st.llm.model; }
+    else { curProvider = "mock"; curModel = ""; }
+  } catch (e) {}
+  chipLabel();
+}
+function openSettings() {
+  settingsEl.classList.add("open");
+  const status = document.getElementById("setStatus");
+  status.textContent = ""; status.className = "status";
+  initModelRow();
+}
+function closeSettings() { settingsEl.classList.remove("open"); }
+document.getElementById("settingsBtn").addEventListener("click", openSettings);
+document.getElementById("settingsClose").addEventListener("click", closeSettings);
+document.getElementById("settingsVeil").addEventListener("click", closeSettings);
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape" && settingsEl.classList.contains("open")) closeSettings();
+});
+modelChip.addEventListener("click", openSettings);
+
 async function initModelRow() {
   const sel = document.getElementById("llmProvider");
   try {
@@ -646,7 +747,10 @@ async function initModelRow() {
       sel.value = st.llm.provider;
       document.getElementById("llmModel").value = st.llm.model;
       document.getElementById("llmKey").placeholder =
-        T("keyPh") + (st.llm.key_set ? " (●●●●●)" : "");
+        T("keyPh") + (st.llm.key_set ? " (\u25cf\u25cf\u25cf\u25cf\u25cf)" : "");
+      const status = document.getElementById("setStatus");
+      status.textContent = "\u2713 " + st.llm.provider + ":" + st.llm.model;
+      status.className = "status ok";
     } else {
       const o = document.createElement("option");
       o.value = "mock"; o.textContent = T("mockNow");
@@ -659,16 +763,29 @@ document.getElementById("llmSave").addEventListener("click", () => {
   const provider = document.getElementById("llmProvider").value;
   const model = document.getElementById("llmModel").value.trim();
   const key = document.getElementById("llmKey").value.trim();
-  if (provider === "mock") { add("assistant", T("mockNow")); return; }
+  const status = document.getElementById("setStatus");
+  if (provider === "mock") { status.textContent = T("mockNow"); status.className = "status"; return; }
+  if (!model) { status.textContent = T("modelPh"); status.className = "status"; return; }
+  status.textContent = "...";
   sendRaw([JSON.stringify({cmd: "set_llm", provider, model, key})])
-    .then(() => { document.getElementById("llmKey").value = ""; });
+    .then(() => {
+      document.getElementById("llmKey").value = "";
+      status.textContent = "\u2713 " + provider + ":" + model;
+      status.className = "status ok";
+      curProvider = provider; curModel = model; chipLabel();
+    });
 });
 document.getElementById("llmClear").addEventListener("click", () => {
-  sendRaw([JSON.stringify({cmd: "set_llm", clear: true})]);
+  const status = document.getElementById("setStatus");
+  sendRaw([JSON.stringify({cmd: "set_llm", clear: true})])
+    .then(() => {
+      curProvider = "mock"; curModel = ""; chipLabel();
+      status.textContent = T("clearedModel"); status.className = "status";
+    });
 });
 
 applyStatic();
-initModelRow();
+syncModelChip();
 add("assistant", T("welcome") + T("help"));
 buildTemplateButtons();
 </script>
