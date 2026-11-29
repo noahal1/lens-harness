@@ -575,6 +575,7 @@
       chUpdatedNow: "updated this step",
       chUnchangedNow: "unchanged this step",
       conversation: "conversation",
+      role_user: "user", role_assistant: "assistant", role_tool: "tool", role_system: "system",
       fullState: "full state",
       noMergeYet: "no state_merge at or before this point — nothing has been reduced yet",
       changed: "changed", before: "BEFORE", after: "AFTER",
@@ -584,6 +585,7 @@
       moreChunks: function (n) { return "…(" + n + " more chunks)"; },
       more: function (n) { return "…(" + n + " more)"; },
       noCpsYet: "no checkpoints yet",
+      cpNext: "next", cpParent: "parent",
       interruptedAt: "interrupted", atNode: "at node",
       approveWith: "resume payload (checkpoint id)",
       nodeFailed: "failed:",
@@ -592,6 +594,7 @@
       waitingSuperstep: "waiting for a superstep",
       events: function (n, m) { return n + " / " + m + " events"; },
       seq: "seq", live: "live",
+      evStatus: function (st) { return st; },
       step: "step", play: "play", followTip: "follow tip",
       pureNote: "everything below is a pure function of the event prefix",
       waitingHuman: " · waiting for a human",
@@ -647,6 +650,7 @@
       chUpdatedNow: "本步被更新",
       chUnchangedNow: "本步未变",
       conversation: "对话记录",
+      role_user: "用户", role_assistant: "助手", role_tool: "工具", role_system: "系统",
       fullState: "完整状态",
       noMergeYet: "此前没有 state_merge——还没有任何归并发生",
       changed: "变更", before: "之前", after: "之后",
@@ -656,6 +660,7 @@
       moreChunks: function (n) { return "…(还有 " + n + " 个分块)"; },
       more: function (n) { return "…(还有 " + n + " 字符)"; },
       noCpsYet: "暂无检查点",
+      cpNext: "下一步", cpParent: "父检查点",
       interruptedAt: "已中断", atNode: "于节点",
       approveWith: "恢复载荷（checkpoint id）",
       nodeFailed: "失败：",
@@ -664,6 +669,7 @@
       waitingSuperstep: "等待一个 superstep",
       events: function (n, m) { return "事件 " + n + " / " + m; },
       seq: "序列", live: "实时",
+      evStatus: function (st) { return ({complete: "完成", running: "运行中", failed: "失败", interrupted: "已中断", waiting: "等待中"})[st] || st; },
       step: "步进", play: "播放", followTip: "跟随最新",
       pureNote: "以下一切内容都是事件前缀的纯函数",
       waitingHuman: " · 等待人工处理",
@@ -1307,7 +1313,7 @@
                   vm.state[k].length + "</div>");
         vm.state[k].forEach(function (m) {
           html.push('<div class="bubble ' + esc(m.role) + '"><span class="who">' +
-                    esc(m.role) + "</span><span class=\"what\">" + esc(String(m.content)) + "</span></div>");
+                    t("role_" + m.role) + "</span><span class=\"what\">" + esc(String(m.content)) + "</span></div>");
         });
       } else {
         html.push('<div class="ch-val">' + colorize(compact(vm.state[k], 400)) + "</div>");
@@ -1394,10 +1400,10 @@
       case "route_decision":
         return d.source + " → " + (Array.isArray(d.returned) ? d.returned.join("|") : d.returned) +
                (d.condition ? " (" + d.condition + ")" : t("staticEdge"));
-      case "checkpoint_created": return d.checkpoint_id + " · " + d.status;
+      case "checkpoint_created": return d.checkpoint_id + " · " + t("evStatus")(d.status);
       case "interrupt": return d.node + t("waitingHuman");
       case "node_error": return d.node + ": " + d.error;
-      case "run_end": return d.status + " · " + d.supersteps + t("supersteps");
+      case "run_end": return t("evStatus")(d.status) + " · " + d.supersteps + t("supersteps");
       default: return "";
     }
   }
@@ -1431,9 +1437,9 @@
       var c = vm.cpById[id];
       html.push('<div class="cp" data-status="' + esc(c.status) + '">' +
                 '<div class="cid">' + esc(c.id) + "</div>" +
-                '<div class="cmeta">ss ' + c.superstep + " · " + esc(c.status) +
-                " · next " + esc((c.next || []).join(", ") || "—") +
-                (c.parent ? "<br>parent " + esc(c.parent) : "") + "</div></div>");
+                '<div class="cmeta">ss ' + c.superstep + " · " + t("evStatus")(c.status) +
+                " · " + t("cpNext") + " " + esc((c.next || []).join(", ") || "—") +
+                (c.parent ? "<br>" + t("cpParent") + " " + esc(c.parent) : "") + "</div></div>");
     });
     host.innerHTML = html.join("");
   }
