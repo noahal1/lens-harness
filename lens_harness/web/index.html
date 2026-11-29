@@ -264,7 +264,12 @@
   .chcard.changed .ch-upt { color: var(--accent); }
   .chcard .ch-val { font-family: var(--mono); font-size: 12px; color: var(--ink-2);
                     word-break: break-word; white-space: pre-wrap; }
-  .chcard .ch-tip { font-family: var(--sans); font-size: 10.5px; color: var(--ink-3); margin-top: 5px; }
+  .chcard .ch-old { font-family: var(--mono); font-size: 10px; color: var(--ink-3);
+    background: var(--panel-2); border-radius: 6px; padding: 4px 6px; margin: 4px 0 0;
+    white-space: pre-wrap; word-break: break-all; }
+  .ch-what { font-size: 11px; color: var(--accent); margin-top: 5px; }
+
+  .ch-tip { font-family: var(--sans); font-size: 10.5px; color: var(--ink-3); margin-top: 5px; }
   .ch-sub { font-family: var(--sans); font-size: 11px; color: var(--ink-3); margin: 2px 0 10px; }
   .ch-meta { font-family: var(--sans); font-size: 10.5px; color: var(--ink-3); margin: 3px 0 0; }
   .ch-meta b { font-weight: 600; }
@@ -590,6 +595,7 @@
       chAddUnique: "collect unique — like append, but duplicates are kept out",
       chReducer: "updates by",
       chUpdatedNow: "updated this step",
+      chBefore: "before:",
       chUnchangedNow: "unchanged this step",
       conversation: "conversation",
       role_user: "user", role_assistant: "assistant", role_tool: "tool", role_system: "system",
@@ -666,6 +672,7 @@
       chAddUnique: "去重收集（add_unique）——像追加，但重复内容只记一次",
       chReducer: "更新方式：",
       chUpdatedNow: "本步被更新",
+      chBefore: "之前：",
       chUnchangedNow: "本步未变",
       conversation: "对话记录",
       role_user: "用户", role_assistant: "助手", role_tool: "工具", role_system: "系统",
@@ -1341,6 +1348,59 @@
        sits on. Those differ: cursor 48 is run_end, while the last state_merge is
        earlier. paneDiff already reports vm.lastMerge.seq, so the two panes agree. */
     var at = vm.lastMerge ? vm.lastMerge.seq : vm.lastSeq;
+    /* concrete explainers: what changed in this channel, in plain words */
+    var lastPatches = (vm.lastMerge && vm.lastMerge.data && vm.lastMerge.data.patches) || {};
+    var prevState = null;
+    if (vm.lastMerge) {
+      for (var pi = 0; pi < S.events.length; pi++) {
+        var pe = S.events[pi];
+        if (pe.kind === "state_merge" && pe.seq === vm.lastMerge.seq) {
+          for (var pj = pi - 1; pj >= 0; pj--) {
+            if (S.events[pj].kind === "state_merge") { prevState = S.events[pj].data && S.events[pj].data.state; break; }
+          }
+          break;
+        }
+      }
+    }
+    /* which node wrote each channel in the latest superstep */
+    var writerOf = {};
+    for (var wi = 0; wi < S.events.length; wi++) {
+      var we = S.events[wi];
+      if (we.kind === "node_end" && we.seq < (vm.lastMerge ? vm.lastMerge.seq : Infinity) &&
+          we.seq > (vm.lastMerge ? vm.lastMerge.seq - 99 : 0)) {
+        var ww = we.data && we.data.writes || {};
+        Object.keys(ww).forEach(function (ck) { writerOf[ck] = we.data.node; });
+      }
+    }
+    function deltaSentence(k, red) {
+      var zh = (function () { try { return localStorage.getItem("lens-lang") !== "en"; } catch (e) { return true; } })();
+      if (vm.changed.indexOf(k) < 0) return null;
+      var cur = vm.state[k], oldv = prevState ? prevState[k] : undefined;
+      var node = writerOf[k];
+      var who = node ? (zh ? "节点 " + node + " 写入" : "written by node " + node) : "";
+      if (red === "overwrite") {
+        if (Array.isArray(cur)) {
+          return who + " · " + (zh
+            ? "替换为 " + cur.length + " 项" + (Array.isArray(oldv) ? "（原来是 " + oldv.length + " 项）" : "")
+            : "replaced with " + cur.length + " items" + (Array.isArray(oldv) ? " (was " + oldv.length + ")" : ""));
+        }
+        return who + " · " + (zh
+          ? "「" + String(oldv === undefined ? "（无）" : oldv) + "」→「" + String(cur) + "」"
+          : '"' + (oldv === undefined ? "(none)" : oldv) + '" -> "' + cur + '"');
+      }
+      if (red === "add" && Array.isArray(cur)) {
+        var added = Array.isArray(oldv) ? cur.length - oldv.length : cur.length;
+        return who + " · " + (zh
+          ? "追加了 " + added + " 条（共 " + cur.length + " 条）"
+          : "appended " + added + " (now " + cur.length + ")");
+      }
+      if (red === "add_unique" && Array.isArray(cur)) {
+        return who + " · " + (zh
+          ? "去重收集，现共 " + cur.length + " 条"
+          : "collected unique, now " + cur.length);
+      }
+      return who;
+    }
     /* Learning view: every channel gets a plain-language explainer — what the
        reducer does and whether this step touched it. Conversational message
        lists render as chat bubbles instead of raw JSON. */
@@ -1373,8 +1433,13 @@
                     t("role_" + m.role) + "</span><span class=\"what\">" + esc(String(m.content)) + "</span></div>");
         });
       } else {
+        if (ch && prevState && JSON.stringify(prevState[k]) !== JSON.stringify(vm.state[k])) {
+          html.push('<div class="ch-old">' + t("chBefore") + " " + colorize(compact(prevState[k], 200)) + "</div>");
+        }
         html.push('<div class="ch-val">' + colorize(compact(vm.state[k], 400)) + "</div>");
       }
+      var ds = deltaSentence(k, red);
+      if (ds) html.push('<div class="ch-what">' + esc(ds) + "</div>");
       if (tip) html.push('<div class="ch-tip">' + t(tip) + "</div>");
       html.push("</div>");
     });
