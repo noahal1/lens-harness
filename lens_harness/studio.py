@@ -49,6 +49,23 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "entry": "a",
         "edges": {"a": "__end__"},
     },
+    "graph_state": {
+        "desc": "图与状态的第一课：两个节点各写一个通道，亲眼看 reducer 合并",
+        "desc_en": "Lesson one for graphs & state: two nodes each write a channel — watch the reducers merge.",
+        "input": {"x": "hello"},
+        "name": "studio-graph-state",
+        "state": {"x": "str", "out": "str", "log": ["list[str]", "add"]},
+        "nodes": {
+            "split": {"type": "transform", "desc": "把 x 改写成 out（overwrite reducer）",
+                      "desc_en": "rewrite x into out (overwrite reducer)",
+                      "kind": "transform", "set": {"out": "got: {x}"}},
+            "logit": {"type": "transform", "desc": "往 log 追加一条记录（add reducer）",
+                      "desc_en": "append one entry to log (add reducer)",
+                      "kind": "side-effect", "set": {"log": ["out={out}"]}},
+        },
+        "entry": "split",
+        "edges": {"split": "logit", "logit": "__end__"},
+    },
     "llm_tool_loop": {
         "desc": "会算数的 agent：模型想用计算器就调工具，拿到结果继续想，直到给出最终答案",
         "desc_en": "A computing agent: the model calls the calculator tool when it wants, keeps reasoning, then gives a final answer.",
