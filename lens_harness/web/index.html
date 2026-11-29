@@ -201,6 +201,23 @@
   .node.terminal rect.box { fill: var(--panel-2); stroke-dasharray: 3 3; }
   .node.terminal text.nm { fill: var(--ink-3); }
   .node.errored rect.box { stroke: var(--bad); stroke-width: 2; }
+
+  /* node IO bubble: input -> output demo */
+  #ioBubble { position: absolute; max-width: 300px; background: var(--panel);
+    border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px;
+    font-size: 11px; box-shadow: 0 4px 14px rgba(0,0,0,.12); z-index: 30;
+    pointer-events: none; animation: bubIn .18s ease-out; }
+  @keyframes bubIn { from { opacity: 0; transform: translateY(4px);} to { opacity: 1; transform: none;} }
+  @media (prefers-reduced-motion: reduce) { #ioBubble { animation: none; } }
+  #ioBubble .io-title { font-weight: 600; margin-bottom: 4px; color: var(--ink); }
+  #ioBubble .io-row { margin: 3px 0; }
+  #ioBubble .io-k { color: var(--ink-3); margin-right: 4px; }
+  #ioBubble pre { margin: 2px 0 0; font-family: var(--mono); font-size: 10px; white-space: pre-wrap; word-break: break-all; color: var(--ink-2); }
+  #ioBubble .io-out { color: var(--accent); }
+  #ioBubble::after { content: ""; position: absolute; left: var(--arw, 24px); bottom: -6px;
+    width: 10px; height: 10px; background: var(--panel); border-right: 1px solid var(--accent);
+    border-bottom: 1px solid var(--accent); transform: rotate(45deg); }
+
   #legend {
     flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 12px;
     padding: 7px 14px; border-top: 1px solid var(--line);
@@ -479,7 +496,7 @@
       <span id="lblGraph">graph</span>
       <span class="right" id="graphNote"></span>
     </div>
-    <div id="graphWrap"><svg id="graph" preserveAspectRatio="xMidYMid meet"></svg></div>
+    <div id="graphWrap"><svg id="graph" preserveAspectRatio="xMidYMid meet"></svg><div id="ioBubble" hidden></div></div>
     <div id="legend"></div>
   </section>
 
@@ -604,6 +621,7 @@
       staticEdge: " (static)",
       supersteps: " supersteps",
       condEdge: "— — conditional edge",
+      ioIn: "read (state before this node)", ioOut: "wrote (patch)",
       langLabel: "EN",
       studioLink: "orchestrate →",
       runsMenu: "runs", runsMenuTip: "runs from your studio session",
@@ -679,6 +697,7 @@
       staticEdge: "（静态边）",
       supersteps: " 个 superstep",
       condEdge: "— — 条件边",
+      ioIn: "读取（跑之前的状态）", ioOut: "写入（补丁）",
       studioLink: "编排模式 →",
       runsMenu: "运行记录", runsMenuTip: "你在 studio 编排的运行",
       noRuns: "还没有 studio 运行——去编排一个，就会出现在这里",
@@ -1209,9 +1228,46 @@
               '<span class="lg-taken">' + t("condEdge") + "</span>"];
     $("#legend").innerHTML = lg.join("");
     $("#graphNote").textContent = t("nodesChannels")((g.nodes || []).length, (g.channels || []).length);
+    paintIoBubble(vm);
   }
 
   var HOT_EDGES = {};
+
+  function paintIoBubble(vm) {
+    var host = $("#ioBubble");
+    /* find the newest node_end at or before the cursor */
+    var ev = null;
+    for (var i = Math.min(S.upto, S.events.length - 1); i >= 0; i--) {
+      if (S.events[i].kind === "node_end") { ev = S.events[i]; break; }
+    }
+    if (!ev || S.upto < 0) { host.hidden = true; return; }
+    var d = ev.data || {}, node = d.node;
+    if (node === "__end__" || node === TERMINAL) { host.hidden = true; return; }
+    var svgNode = document.querySelector('g.node[data-node="' + node + '"]');
+    if (!svgNode) { host.hidden = true; return; }
+    var wrap = $("#graphWrap").getBoundingClientRect();
+    var nb = svgNode.getBoundingClientRect();
+    /* input = current state of the channels this node's type reads (approx: the channels it wrote to minus, pre-value from previous merge); simplest honest demo: show the state BEFORE this node ran (last state_merge before the node_end) vs the node's writes */
+    var before = null;
+    for (var j = i; j >= 0; j--) {
+      if (S.events[j].kind === "state_merge") { before = S.events[j].data && S.events[j].data.state; break; }
+    }
+    var lines = '<div class="io-title">' + esc(node) + "</div>";
+    var w = d.writes || {};
+    var wkeys = Object.keys(w);
+    if (!wkeys.length) { host.hidden = true; return; }
+    lines += '<div class="io-row"><span class="io-k">' + t("ioIn") + "</span>" +
+      (before ? '<pre>' + esc(JSON.stringify(before)) + "</pre>" : "<pre>—</pre>") + "</div>";
+    lines += '<div class="io-row"><span class="io-k">' + t("ioOut") + '</span><pre class="io-out">' +
+      esc(JSON.stringify(w)) + "</pre></div>";
+    host.innerHTML = lines;
+    host.hidden = false;
+    /* position above the node, arrow toward it */
+    var left = Math.max(8, Math.min(nb.left - wrap.left + nb.width / 2 - 120, wrap.width - 320));
+    host.style.left = left + "px";
+    host.style.top = Math.max(4, nb.top - wrap.top - host.offsetHeight - 10) + "px";
+    host.style.setProperty("--arw", (nb.left - wrap.left + nb.width / 2 - left - 5) + "px");
+  }
 
   function updateGraph(vm) {
     var svg = $("#graph");
@@ -1250,6 +1306,7 @@
       lt.setAttribute("class", "elabel" + (lcls ? " " + lcls : ""));
       lt.textContent = uses ? (base ? base + " ×" + uses : "×" + uses) : base;
     }
+    paintIoBubble(vm);
   }
 
   /* ---- timeline ---- */
@@ -1701,11 +1758,18 @@
     if (S.playing) {
       S.wantTip = false;
       if (S.upto >= S.events.length - 1) S.upto = -1;
-      S.timer = setInterval(function () {
+      var stepOnce = function () {
         if (S.upto >= S.events.length - 1) { S.playing = false; clearInterval(S.timer); S.timer = null; paint(); return; }
         S.upto += 1;
         paint();
-      }, 90);
+        /* beat: dwell longer on meaningful events so the learner can read them */
+        var ev = S.events[S.upto];
+        var k = ev && ev.kind;
+        clearInterval(S.timer);
+        var delay = (k === "node_end" || k === "state_merge" || k === "route_decision") ? 700 : 260;
+        if (S.playing) S.timer = setInterval(stepOnce, delay);
+      };
+      S.timer = setInterval(stepOnce, 260);
     }
     paint();
   }
