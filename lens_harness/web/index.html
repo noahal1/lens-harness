@@ -219,6 +219,13 @@
   #ioBubble .io-k { color: var(--ink-3); margin-right: 4px; }
   #ioBubble pre { margin: 2px 0 0; font-family: var(--mono); font-size: 10px; white-space: pre-wrap; word-break: break-all; color: var(--ink-2); }
   #ioBubble .io-out { color: var(--accent); }
+  /* superstep badge: which superstep is executing and which nodes are running */
+  #ssBadge { position: absolute; left: 12px; top: 8px; background: var(--panel);
+    border: 1px solid var(--accent); border-radius: 8px; padding: 4px 10px; font-size: 11px;
+    color: var(--ink-2); z-index: 5; pointer-events: none; box-shadow: 0 2px 8px rgba(15,17,21,.10); }
+  #ssBadge .ssn { color: var(--accent); font-weight: 600; margin-right: 6px; }
+  #ssBadge .ssrun { color: var(--warn, #b8860b); }
+
   /* checkpoint badge on the graph: which checkpoint is current and where it resumes */
   #cpBadge { position: absolute; background: var(--panel); border: 1px dashed var(--violet, #7a5cd6);
     border-radius: 8px; padding: 4px 9px; font-size: 10.5px; color: var(--ink-2);
@@ -539,7 +546,7 @@
         <button id="zoomReset" title="1:1">1:1</button>
       </span>
     </div>
-    <div id="graphWrap"><svg id="graph" preserveAspectRatio="xMidYMid meet"></svg><div id="ioBubble" hidden></div><div id="tokBubble" hidden></div><div id="cpBadge" hidden></div></div>
+    <div id="graphWrap"><svg id="graph" preserveAspectRatio="xMidYMid meet"></svg><div id="ioBubble" hidden></div><div id="tokBubble" hidden></div><div id="cpBadge" hidden></div><div id="ssBadge" hidden></div></div>
     <div id="legend"></div>
   </section>
 
@@ -664,6 +671,7 @@
       changedColon: "changed ",
       staticEdge: " (static)",
       supersteps: " supersteps",
+      superstepLabel: function (n) { return "superstep " + n; },
       condEdge: "— — conditional edge",
       ioIn: "read (state before this node)", ioOut: "wrote (patch)",
       langLabel: "EN",
@@ -718,6 +726,7 @@
       changed: "变更", before: "之前", after: "之后",
       rawPatches: "本 superstep 的原始补丁",
       noSuperstep: "还没有 superstep",
+      superstepLabel: function (n) { return "superstep " + n; },
       noNodeFinished: "本 superstep 还没有节点执行完成",
       moreChunks: function (n) { return "…(还有 " + n + " 个分块)"; },
       more: function (n) { return "…(还有 " + n + " 字符)"; },
@@ -1226,7 +1235,11 @@
       out.push('<rect class="box" x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h +
                '" rx="7" style="stroke:' + tagCol + '55"/>');
       out.push('<rect x="' + p.x + '" y="' + p.y + '" width="3.5" height="' + p.h + '" rx="1.75" fill="' + tagCol + '"/>');
-      out.push('<text class="nm" x="' + (p.x + 14) + '" y="' + (p.y + 25) + '">' + esc(name === TERMINAL ? t("endNode") : name) + '</text>');
+      function fit(text, px, width) {  /* clip text to the card: ~0.62*px per char for mono-ish, leave 24px padding */
+        var max = Math.max(3, Math.floor((width - 26) / (px * 0.62)));
+        return text.length > max ? text.slice(0, max - 1) + "…" : text;
+      }
+      out.push('<text class="nm" x="' + (p.x + 14) + '" y="' + (p.y + 25) + '">' + esc(fit(name === TERMINAL ? t("endNode") : name, 12.5, p.w)) + '</text>');
       var sub = nc.tag || (name === TERMINAL ? "terminal" : "");
       if (nc.tag) {
         var tc = TAG_COLOR[nc.tag] || "#8b8d98";
@@ -1243,7 +1256,10 @@
           if (vm.graph.nodes[di].name === name) { ndesc = vm.graph.nodes[di].description || ""; break; }
       }
       if (ndesc) { var dkey = "desc_" + hashStr(ndesc); ndesc = t(dkey) || ndesc; }
-      if (ndesc) out.push('<text class="tg ndesc" x="' + (p.x + 14) + '" y="' + (p.y + (nc.tag ? 57 : 42)) + '">' + esc(ndesc) + '</text>');
+      if (ndesc) {
+        var dlines = fit(ndesc, 9.5, p.w);
+        out.push('<text class="tg ndesc" x="' + (p.x + 14) + '" y="' + (p.y + (nc.tag ? 57 : 42)) + '">' + esc(dlines) + '</text>');
+      }
       out.push('<g class="badge" data-badge="' + esc(name) + '" opacity="0">' +
                '<circle cx="' + (p.x + p.w - 14) + '" cy="' + (p.y + 14) + '" r="9"/>' +
                '<text x="' + (p.x + p.w - 14) + '" y="' + (p.y + 17) + '">0</text></g>');
@@ -1312,6 +1328,19 @@
     host.style.setProperty("--arw", (nb.left - wrap.left + nb.width / 2 - left - 5) + "px");
   }
 
+  function paintSsBadge(vm) {
+    var host = $("#ssBadge");
+    if (S.upto < 0 || vm.currentSuperstep < 0) { host.hidden = true; return; }
+    var zh = (function () { try { return localStorage.getItem("lens-lang") !== "en"; } catch (e) { return true; } })();
+    var running = Object.keys(vm.running || {});
+    var html = '<span class="ssn">' + t("superstepLabel")(vm.currentSuperstep) + '</span>';
+    if (running.length) {
+      html += '<span class="ssrun">⚡ ' + (zh ? "节点执行中 " : "running ") + esc(running.join(", ")) + '</span>';
+    }
+    host.innerHTML = html;
+    host.hidden = false;
+  }
+
   function paintCpBadge(vm) {
     var host = $("#cpBadge");
     var cp = vm.latestCp;
@@ -1357,6 +1386,7 @@
   }
 
   function updateGraph(vm) {
+    paintSsBadge(vm);
     paintCpBadge(vm);
     paintTokBubble(vm);
     var svg = $("#graph");
