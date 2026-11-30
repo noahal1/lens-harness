@@ -248,6 +248,23 @@ PROVIDERS: dict[str, dict[str, str]] = {
 }
 
 
+#: Custom providers registered at runtime (studio settings), name -> base_url.
+#: Session-scoped by design; not persisted to disk.
+CUSTOM_PROVIDERS: dict[str, dict[str, str]] = {}
+
+
+def register_provider(name: str, base_url: str, api_key: str | None = None) -> None:
+    """Register a custom OpenAI-compatible provider at runtime."""
+    name = name.strip().lower().replace(" ", "-")
+    if not name or not base_url:
+        raise ValueError("register_provider 需要 name 和 base_url")
+    CUSTOM_PROVIDERS[name] = {"base_url": base_url.rstrip("/"), **({"api_key": api_key} if api_key else {})}
+
+
+def all_providers() -> dict[str, dict[str, str]]:
+    return dict(PROVIDERS, **CUSTOM_PROVIDERS)
+
+
 def load_llm(spec: str | None = None, **kwargs: Any) -> LLM:
     """Build an LLM from a short spec.
 
@@ -271,8 +288,8 @@ def load_llm(spec: str | None = None, **kwargs: Any) -> LLM:
     if spec.startswith("openai:"):
         return OpenAICompatibleLLM(model=spec.split(":", 1)[1], **kwargs)
     provider, sep, model = spec.partition(":")
-    if sep and provider in PROVIDERS:
-        entry = PROVIDERS[provider]
+    if sep and provider in all_providers():
+        entry = all_providers()[provider]
         key_env = f"{provider.upper()}_API_KEY"
         kwargs.setdefault("base_url", entry["base_url"])
         # provider-specific key first, then the generic ones the adapter reads
@@ -290,7 +307,7 @@ def load_llm(spec: str | None = None, **kwargs: Any) -> LLM:
             except RuntimeError:
                 pass
         return MockLLM(**kwargs)
-    known = " | ".join(sorted(PROVIDERS)) 
+    known = " | ".join(sorted(all_providers())) 
     raise ValueError(
         f"unknown LLM spec {spec!r}; use mock | auto | openai:<model> "
         f"| <provider>:<model> with provider in: {known}"

@@ -189,10 +189,11 @@ def _tool_table(spec: dict[str, Any]) -> dict[str, Callable[[str], str]]:
     table: dict[str, Callable[[str], str]] = {}
     for name, ref in (spec.get("tools") or {}).items():
         if ref.startswith("builtin:"):
-            fn = BUILTIN_TOOLS.get(ref[len("builtin:"):])
+            from .plugins import registry
+            fn = dict(BUILTIN_TOOLS, **registry().tools()).get(ref[len("builtin:"):])
             if fn is None:
                 raise _err(f"tools.{name}", f"unknown builtin tool {ref!r}; "
-                           f"have {sorted(BUILTIN_TOOLS)}")
+                           f"have {sorted(dict(BUILTIN_TOOLS, **registry().tools()))}")
         elif ref.startswith("python:"):
             fn = _resolve_ref(ref[len("python:"):], f"tools.{name}")
         else:

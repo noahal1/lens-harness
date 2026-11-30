@@ -1,0 +1,10 @@
+{
+  "name": "web-search",
+  "kind": "capability",
+  "version": "1.0.0",
+  "desc": "给 agent 加联网搜索工具（示例实现，返回提示文本）",
+  "desc_en": "adds a web-search tool to the agent (demo implementation)",
+  "tools": {
+    "web_search": "python:web_search.py:search"
+  }
+}

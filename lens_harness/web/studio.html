@@ -208,6 +208,24 @@ button:active{transform:scale(.97)}
   button.act.primary { background: var(--dsh-brand-ink); border-color: var(--dsh-brand-ink); }
   button.act.primary:hover { background: #2a2d33; }
   #settingsBtn { background: transparent; border: none; text-align: left; width: 100%; }
+  #pluginsBtn { background: transparent; border: none; text-align: left; width: 100%; }
+  #pluginPanel { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; }
+  #pluginPanel.open { display: flex; }
+  #pluginPanel .veil { position: absolute; inset: 0; background: rgba(15,17,21,.35); backdrop-filter: blur(2px); }
+  #pluginPanel .sheet { position: relative; width: min(460px, 92vw); max-height: 70vh; overflow: auto;
+    background: #fff; border-radius: 16px; box-shadow: 0 18px 50px rgba(15,17,21,.22); padding: 18px; }
+  #pluginPanel h3 { margin: 0 0 10px; font-size: 15px; }
+  .plugrow { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 10px; }
+  .plugrow:hover { background: var(--dsh-sidebar, #F5F6F7); }
+  .plugrow .pi { flex: 1; min-width: 0; }
+  .plugrow .pname { font-size: 13px; font-weight: 600; }
+  .plugrow .pdesc { font-size: 12px; color: var(--dsh-label-3, #979DA6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .plugrow .pkind { font-size: 10px; background: var(--dsh-sidebar, #F5F6F7); border-radius: 6px; padding: 2px 7px; color: #8b8d98; }
+  .plugswitch { width: 34px; height: 20px; border-radius: 10px; border: none; position: relative; cursor: pointer; background: #d9dbe3; transition: background .2s; }
+  .plugswitch.on { background: var(--dsh-brand-ink, #0F1115); }
+  .plugswitch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .2s; }
+  .plugswitch.on::after { left: 16px; }
+  .ui-widget-host { margin-top: 6px; }
   #sbCollapse { background: none; border: none; cursor: pointer; color: var(--dsh-label-3);
     font-size: 15px; padding: 3px 9px; border-radius: 6px; flex: none; }
   #sbCollapse:hover { color: var(--ink); background: rgba(15,17,21,.06); }
@@ -353,7 +371,7 @@ body.zoomed main{gap:0}
   <div class="sb-tpl" id="sbTpls"></div>
   <div class="sb-sec" id="sbRunSec">运行记录</div>
   <div class="sb-runs" id="sbRuns"></div>
-  <div class="sb-foot"><button class="sb-item" id="settingsBtn" title="设置">⚙ 设置</button></div>
+  <div class="sb-foot"><button class="sb-item" id="pluginsBtn" title="插件">🧩 插件</button>\n<button class="sb-item" id="settingsBtn" title="设置">⚙ 设置</button></div>
 </aside>
 <main>
   <div id="left">
@@ -426,7 +444,15 @@ body.zoomed main{gap:0}
       </details>
     </div>
   </div>
-  <div id="settings" aria-hidden="true">
+  <div id="pluginPanel">
+  <div class="veil" data-close></div>
+  <div class="sheet">
+    <h3>🧩 插件</h3>
+    <div id="plugList"></div>
+    <div id="uiWidgets" class="ui-widget-host"></div>
+  </div>
+</div>
+<div id="settings" aria-hidden="true">
     <div class="veil" id="settingsVeil"></div>
     <div class="dialog" role="dialog" aria-label="settings">
       <button class="close" id="settingsClose">✕</button>
@@ -437,6 +463,7 @@ body.zoomed main{gap:0}
         <div class="grid">
           <label id="setProvLbl"></label>
           <select id="llmProvider" class="rt-input"></select>
+          <input id="llmBaseUrl" class="rt-input" placeholder="" spellcheck="false" style="display:none;margin-top:6px;width:100%">
           <label id="setModelLbl"></label>
           <div style="display:flex;gap:6px">
             <input id="llmModel" class="rt-input" placeholder="" spellcheck="false" style="flex:1" list="modelList">
@@ -921,6 +948,50 @@ function openSettings() {
 }
 function closeSettings() { settingsEl.classList.remove("open"); }
 document.getElementById("settingsBtn").addEventListener("click", openSettings);
+
+/* ---- plugins (DSH-style capability packs) ---- */
+function openPlugins() {
+  document.getElementById("pluginPanel").classList.add("open");
+  api({cmd: "plugins"}).then(res => {
+    const host = document.getElementById("plugList");
+    host.innerHTML = "";
+    (res.plugins || []).forEach(pl => {
+      const row = document.createElement("div");
+      row.className = "plugrow";
+      row.innerHTML = '<div class="pi"><div class="pname">' + esc(pl.name) +
+        ' <span class="pkind">' + esc(pl.kind) + '</span></div>' +
+        '<div class="pdesc">' + esc(lang() === "zh" ? (pl.desc || "") : (pl.desc_en || pl.desc || "")) + '</div></div>';
+      const sw = document.createElement("button");
+      sw.className = "plugswitch" + (pl.enabled ? " on" : "");
+      sw.addEventListener("click", async () => {
+        try {
+          const res2 = await api({cmd: "plugin_toggle", name: pl.name, enabled: !pl.enabled});
+          for (const m of res2.messages || []) add(m.role === "user" ? "user" : "assistant", m.text, m);
+          sw.classList.toggle("on", !pl.enabled);
+          pl.enabled = !pl.enabled;
+        } catch (e) { add("assistant", T("requestFailed") + e.message, {error: true}); }
+      });
+      row.appendChild(sw);
+      host.appendChild(row);
+    });
+    injectWidgets(res);
+  }).catch(() => {});
+}
+function injectWidgets(res) {
+  const host = document.getElementById("uiWidgets");
+  host.innerHTML = "";
+  // ui widgets come from the same plugins listing if backend includes them; fallback: fetch again per plugin later
+  (res.widgets || []).forEach(w => {
+    const box = document.createElement("div");
+    box.innerHTML = w.html || "";
+    host.appendChild(box);
+    const el = box.firstElementChild;
+    if (w.js) { try { (new Function("el", w.js))(el); } catch (e) {} }
+  });
+}
+document.getElementById("pluginsBtn").addEventListener("click", openPlugins);
+document.querySelector('#pluginPanel [data-close]').addEventListener("click",
+  () => document.getElementById("pluginPanel").classList.remove("open"));
 document.getElementById("settingsClose").addEventListener("click", closeSettings);
 document.getElementById("settingsVeil").addEventListener("click", closeSettings);
 document.addEventListener("keydown", function (e) {
@@ -951,17 +1022,41 @@ async function initModelRow() {
       sel.insertBefore(o, sel.firstChild);
       sel.value = "mock";
     }
+    const cu = document.createElement("option");
+    cu.value = "__custom"; cu.textContent = lang() === "zh" ? "自定义厂商…" : "Custom provider…";
+    sel.appendChild(cu);
+    syncBaseUrlField();
   } catch (e) { /* row stays empty if the backend is unreachable */ }
 }
+function syncBaseUrlField() {
+  const sel = document.getElementById("llmProvider");
+  const f = document.getElementById("llmBaseUrl");
+  const custom = sel.value === "__custom";
+  f.style.display = custom ? "block" : "none";
+  f.placeholder = lang() === "zh"
+    ? "自定义 OpenAI 兼容 base_url，如 https://api.siliconflow.cn/v1"
+    : "OpenAI-compatible base_url, e.g. https://api.siliconflow.cn/v1";
+}
+document.getElementById("llmProvider").addEventListener("change", syncBaseUrlField);
 document.getElementById("llmSave").addEventListener("click", () => {
-  const provider = document.getElementById("llmProvider").value;
+  let provider = document.getElementById("llmProvider").value;
   const model = document.getElementById("llmModel").value.trim();
   const key = document.getElementById("llmKey").value.trim();
+  const baseUrl = document.getElementById("llmBaseUrl").value.trim();
   const status = document.getElementById("setStatus");
   if (provider === "mock") { status.textContent = T("mockNow"); status.className = "status"; return; }
+  let name = provider;
+  if (provider === "__custom") {
+    name = (baseUrl.match(/:\/\/([^\.]+)/) || [])[1] || "custom";
+    name = name.replace(/[^a-z0-9-]/gi, "-").toLowerCase();
+    if (!baseUrl) { status.textContent = lang() === "zh" ? "请填写自定义厂商的 base_url" : "base_url required"; status.className = "status"; return; }
+  }
   if (!model) { status.textContent = T("modelPh"); status.className = "status"; return; }
+  const payload = {cmd: "set_llm", provider: name, model, key};
+  if (provider === "__custom") payload.base_url = baseUrl;
+  provider = name;
   status.textContent = "...";
-  sendRaw([JSON.stringify({cmd: "set_llm", provider, model, key})])
+  sendRaw([JSON.stringify(payload)])
     .then(() => {
       document.getElementById("llmKey").value = "";
       status.textContent = "\u2713 " + provider + ":" + model;
@@ -986,9 +1081,13 @@ document.getElementById("fetchModels").addEventListener("click", async () => {
   const dl = document.getElementById("modelList");
   const provider = document.getElementById("llmProvider").value;
   if (provider === "mock") { status.textContent = T("mockNow"); status.className = "status"; return; }
-  const payload = {cmd: "llm_models", provider};
+  const payload = {cmd: "llm_models", provider: provider === "__custom" ? "custom" : provider};
   const typed = document.getElementById("llmKey").value.trim();
   if (typed) payload.key = typed;  // request-scoped, backend never stores it
+  if (provider === "__custom") {
+    payload.base_url = document.getElementById("llmBaseUrl").value.trim();
+    if (!payload.base_url) { status.textContent = lang() === "zh" ? "请填写自定义厂商的 base_url" : "base_url required"; status.className = "status"; return; }
+  }
   btn.disabled = true;
   try {
     const res = await api(payload);

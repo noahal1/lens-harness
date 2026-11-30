@@ -283,10 +283,14 @@ class StudioSession:
         provider = str(payload.get("provider") or "").strip()
         model = str(payload.get("model") or "").strip()
         key = str(payload.get("key") or "").strip()
-        from .llm import PROVIDERS
-        if provider not in PROVIDERS:
+        from .llm import all_providers, register_provider
+        custom_base = str(payload.get("base_url") or "").strip()
+        if provider not in all_providers() and custom_base:
+            register_provider(provider, custom_base)  # user-defined provider
+        if provider not in all_providers():
             raise ValueError(
-                f"未知厂商 {provider!r}；可用：{', '.join(sorted(PROVIDERS))}")
+                f"未知厂商 {provider!r}；可用：{', '.join(sorted(all_providers()))}"
+                "；也可以带 base_url 自定义新厂商")
         if not model:
             raise ValueError("缺 model，如 deepseek-chat / gpt-4o-mini / kimi-k2")
         if provider != "ollama" and not key:
@@ -296,6 +300,14 @@ class StudioSession:
         return self._ok(
             f"✓ 模型已切换：**{provider}:{model}**（key 已保存于本进程内存，"
             "不会回显；下次「▶ 运行」起效）")
+
+    def _cmd_providers(self, payload: dict) -> dict:
+        """List built-in + user-defined providers (base URLs only, no keys)."""
+        from .llm import all_providers, CUSTOM_PROVIDERS
+        provs = [{"name": n, "base_url": v["base_url"],
+                  "custom": n in CUSTOM_PROVIDERS}
+                 for n, v in sorted(all_providers().items())]
+        return {"ok": True, "providers": provs, "spec": self.spec, "runs": self.runs}
 
     def _cmd_llm_models(self, payload: dict) -> dict:
         """Fetch the provider's live model list via GET <base>/models.
@@ -307,17 +319,21 @@ class StudioSession:
         import json as _json
         import urllib.request
 
-        from .llm import PROVIDERS
+        from .llm import all_providers, register_provider
 
         provider = str(payload.get("provider") or self.llm_provider or "").strip()
-        if provider not in PROVIDERS:
+        base_url = str(payload.get("base_url") or "").strip()
+        if provider not in all_providers() and base_url:
+            register_provider(provider or "custom", base_url)
+        if provider not in all_providers():
             raise ValueError(
-                f"未知厂商 {provider!r}；可用：{', '.join(sorted(PROVIDERS))}")
+                f"未知厂商 {provider!r}；可用：{', '.join(sorted(all_providers()))}"
+                "；自定义厂商请先填 base_url")
         key = str(payload.get("key") or "").strip() or self.llm_key
         if provider != "ollama" and not key:
             raise ValueError(
                 "先在设置里保存该厂商的 API key，才能拉取模型列表")
-        base = PROVIDERS[provider]["base_url"].rstrip("/")
+        base = all_providers()[provider]["base_url"].rstrip("/")
         req = urllib.request.Request(
             base + "/models",
             headers={"Authorization": "Bearer " + (key or "ollama")})
@@ -339,13 +355,13 @@ class StudioSession:
 
     def _cmd_llm_status(self, payload: dict) -> dict:
         """What model will the next run use? Key never returned."""
-        from .llm import PROVIDERS
+        from .llm import all_providers
         if self.llm_provider:
             return {"ok": True,
                     "llm": {"provider": self.llm_provider,
                             "model": self.llm_model, "key_set": True},
-                    "providers": sorted(PROVIDERS)}
-        return {"ok": True, "llm": None, "providers": sorted(PROVIDERS)}
+                    "providers": sorted(all_providers())}
+        return {"ok": True, "llm": None, "providers": sorted(all_providers())}
 
     def _cmd_get_spec(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -546,6 +562,29 @@ class StudioSession:
             reply["decision"] = True
         return reply
 
+
+
+    def _cmd_plugins(self, payload: dict) -> dict:
+        """List installed plugins (DSH-style capability packs)."""
+        from .plugins import registry
+        return {"ok": True, "plugins": registry().listing(),
+                "spec": self.spec, "runs": self.runs}
+
+    def _cmd_plugin_toggle(self, payload: dict) -> dict:
+        name = str(payload.get("name") or "")
+        enabled = bool(payload.get("enabled"))
+        from .plugins import registry
+        try:
+            registry().set_enabled(name, enabled)
+        except KeyError:
+            raise ValueError(f"未知插件 {name!r}；可用："
+                             f"{[p['name'] for p in registry().listing()]}")
+        self.say("user", f"plugin_toggle {name}={enabled}")
+        plug = registry().plugins[name]
+        note = (f"✓ 插件已{'启用' if enabled else '停用'}：**{name}**"
+                f"\n{plug.desc}" if enabled else
+                f"✓ 插件已停用：**{name}**（其工具在下次「▶ 运行」时不再可用）")
+        return self._ok(note)
 
 def create_session(trace_dir: str | None = None) -> StudioSession:
     return StudioSession(trace_dir or TRACE_DIR)

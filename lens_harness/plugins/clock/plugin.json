@@ -1,0 +1,16 @@
+{
+  "name": "studio-clock",
+  "kind": "ui",
+  "version": "1.0.0",
+  "desc": "侧栏小时钟小部件",
+  "desc_en": "sidebar clock widget",
+  "ui": [
+    {
+      "slot": "sidebar",
+      "title": "时钟",
+      "title_en": "Clock",
+      "html": "<div class='ui-clock' style='font-family:var(--mono,monospace);font-size:12px;padding:4px 12px;color:#8b8d98'>--:--:--</div>",
+      "js": "function(el){ setInterval(function(){ el.textContent=new Date().toLocaleTimeString(); },1000); }"
+    }
+  ]
+}
