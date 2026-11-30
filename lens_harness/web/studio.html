@@ -128,10 +128,6 @@ button:active{transform:scale(.97)}
 
   /* collapsible sidebar */
   #sidebar { position: relative; }
-  .sb-top { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 10px; }
-  .sb-top button { background: none; border: none; cursor: pointer; color: var(--dsh-label-3);
-    font-size: 16px; padding: 4px 8px; border-radius: 6px; }
-  .sb-top button:hover { color: var(--ink); background: rgba(15,17,21,.06); }
   body.sbcollapsed #sidebar { width: 0; min-width: 0; padding: 0; opacity: 0; overflow: hidden; pointer-events: none; }
   #sbExpand { position: fixed; left: 0; top: 54px; z-index: 25; display: none;
     background: var(--dsh-sidebar); border: 1px solid var(--dsh-border-l1); border-left: none;
@@ -204,7 +200,10 @@ button:active{transform:scale(.97)}
   /* buttons: DSH primary = near-black */
   button.act.primary { background: var(--dsh-brand-ink); border-color: var(--dsh-brand-ink); }
   button.act.primary:hover { background: #2a2d33; }
-  #settingsBtn { background: transparent; border: none; }
+  #settingsBtn { background: transparent; border: none; text-align: left; width: 100%; }
+  #sbCollapse { background: none; border: none; cursor: pointer; color: var(--dsh-label-3);
+    font-size: 15px; padding: 3px 8px; border-radius: 6px; margin-left: auto; }
+  #sbCollapse:hover { color: var(--ink); background: rgba(15,17,21,.06); }
   button.act:focus-visible { outline: 2px solid var(--dsh-blue); outline-offset: 1px; }
 
   /* settings dialog: 16px radius, blur veil */
@@ -337,16 +336,16 @@ body.zoomed main{gap:0}
   <h1>lens studio</h1>
   <span class="chip" id="chipSpec"></span>
   <span class="chip" id="chipRuns"></span>
+  <button id="sbCollapse" title="收起边栏">‹</button>
   <a href="#" id="langLink"></a>
 </header>
 <div id="frame"><aside id="sidebar">
-  <div class="sb-top"><button id="settingsBtn" title="设置">⚙</button><button id="sbCollapse" title="收起边栏">‹</button></div>
   <button class="sb-new" id="sbNew">＋ 新编排</button>
   <div class="sb-sec" id="sbTplSec">模板</div>
   <div class="sb-tpl" id="sbTpls"></div>
   <div class="sb-sec" id="sbRunSec">运行记录</div>
   <div class="sb-runs" id="sbRuns"></div>
-  <div class="sb-foot"><button class="sb-item" id="sbHelp">? 怎么玩</button></div>
+  <div class="sb-foot"><button class="sb-item" id="settingsBtn" title="设置">⚙ 设置</button><button class="sb-item" id="sbHelp">? 怎么玩</button></div>
 </aside>
 <main>
   <div id="left">
