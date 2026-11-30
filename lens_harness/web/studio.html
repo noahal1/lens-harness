@@ -592,7 +592,7 @@ function applyStatic() {
 
 function add(role, text, extra) {
   const div = document.createElement("div");
-  div.className = "msg " + role + (extra && extra.error ? " error" : "");
+  div.className = "msg " + role + (extra && extra.error ? " error" : "") + (extra && extra.quiet ? " quiet" : "");
   const escaped = String(text)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;")
     .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
@@ -662,7 +662,18 @@ async function api(payload) {
   return r.json();
 }
 
-async function sendRaw(lines) {
+function friendlyCmd(p) {
+  if (!p || typeof p !== "object" || !p.cmd) return null;
+  switch (p.cmd) {
+    case "init": return (T("fInit") || "") + (p.template || "");
+    case "run": return T("runBtn");
+    case "get_spec": return T("fSpec") || "get_spec";
+    case "set_llm": return p.clear ? "mock" : (p.provider || "") + ":" + (p.model || "");
+    default: return null;  // unknown → show raw JSON (advanced usage)
+  }
+}
+async function sendRaw(lines, opts) {
+  const quiet = opts && opts.quiet;
   for (const line of lines) {
     let payload;
     try { payload = JSON.parse(line); }
@@ -670,7 +681,9 @@ async function sendRaw(lines) {
       add("assistant", T("invalid") + e.message + "\n" + T("help"), {error: true});
       continue;
     }
-    add("user", line);
+    const label = friendlyCmd(payload);
+    if (label) add("user", label, {quiet: true});
+    else if (!quiet) add("user", line);
     try {
       const res = await api(payload);
       for (const m of res.messages || []) add(m.role === "user" ? "user" : "assistant", m.text, m);
@@ -830,7 +843,8 @@ document.getElementById("quickRun").addEventListener("click", () => {
     try { payload.input = JSON.parse(raw); }
     catch (e) { payload.input = {"question": raw}; }  // bare text → question
   }
-  sendRaw([JSON.stringify(payload)]);
+  sendRaw([JSON.stringify(payload)], {quiet: true});
+  if (raw && !/^\{[\s\S]*\}$/.test(raw)) add("user", raw);  // echo only human words, not JSON input
 });
 document.getElementById("quickSpec").addEventListener("click",
   () => sendRaw(['{"cmd":"get_spec"}']));
