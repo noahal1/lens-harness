@@ -331,5 +331,20 @@ class TestCliEntry(unittest.TestCase):
             self.assertTrue(any(t.endswith(".jsonl") for t in traces))
 
 
+    def test_multi_out_edges(self):
+        spec = {
+            "name": "fan-out", "state": {"x": "str"},
+            "nodes": {
+                "a": {"type": "transform", "set": {"x": "a"}},
+                "b": {"type": "transform", "set": {"x": "b {x}"}},
+                "c": {"type": "transform", "set": {"x": "c {x}"}},
+            },
+            "entry": "a",
+            "edges": {"a": ["b", "c"], "b": "__end__", "c": "__end__"},
+        }
+        graph = build_graph(spec)  # must not raise
+        self.assertTrue(graph.nodes)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

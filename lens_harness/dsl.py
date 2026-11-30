@@ -594,10 +594,21 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
     # -- edges ---------------------------------------------------------------
     edges = spec.get("edges")
     if not isinstance(edges, dict):
-        raise _err("edges", 'declare edges: {"node": "target" or {"condition": ...}}')
+        raise _err("edges", 'declare edges: {"node": "target", ["t1","t2"] or {"condition": ...}}')
 
     for source, target_spec in edges.items():
         path = f"edges.{source}"
+        if isinstance(target_spec, list):
+            # multiple plain outgoing edges from one node: ["a", "b", ...]
+            targets = [t if isinstance(t, str) else None for t in target_spec]
+            if any(t is None for t in targets):
+                raise _err(path, "edge list items must be node names or \"__end__\"")
+            for t in targets:
+                real = END if t == "__end__" else t
+                if real != END and real not in nodes:
+                    raise _err(path, f"target node {t!r} is not declared")
+                graph.add_edge(source, real)
+            continue
         if isinstance(target_spec, str):
             if source == "entry":
                 continue  # handled below
