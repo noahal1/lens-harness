@@ -631,6 +631,7 @@ function maybeLoadLens(res) {
     document.getElementById("lensTrace").textContent = "trace " + res.run_id;
     lensFrame.src = "/lens?studio=" + encodeURIComponent(res.run_id);
     document.getElementById("right").classList.add("hasTrace");
+    document.body.classList.add("sbcollapsed");  /* lens appeared: tuck the sidebar away */
   }
 }
 
