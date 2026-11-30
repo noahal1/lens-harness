@@ -227,7 +227,8 @@ class StudioSession:
                     return self._fail(ValueError(f"未知命令 {cmd!r}；可用："
                         "init/add_node/set_node/remove_node/set_entry/"
                         "set_edge/remove_edge/run/get_spec/reset/"
-                        "set_llm/llm_status"), cmd or "?")
+                        "set_llm/llm_status/save_orchestration/"
+                        "list_orchestrations/delete_orchestration"), cmd or "?")
                 return handler(payload)
             except Exception as exc:  # noqa: BLE001 - errors go to the chat
                 return self._fail(exc, cmd or "?")
@@ -239,6 +240,20 @@ class StudioSession:
 
     def _cmd_init(self, payload: dict) -> dict:
         name = payload.get("template", "sequential")
+        saved_path = os.path.join(self._saved_dir(), f"{self._safe_name(name)}.json") \
+            if name else ""
+        if name and os.path.isfile(saved_path):
+            import copy
+            with open(saved_path, encoding="utf-8") as fh:
+                rec = json.load(fh)
+            spec = copy.deepcopy(rec["spec"])
+            spec.pop("desc", None); spec.pop("input", {}); spec.pop("desc_en", None)
+            self.default_input = rec.get("input") or {}
+            self.spec = spec
+            self.runs = []
+            self.say("user", f"init template={name}")
+            return self._ok(f"✓ 已载入保存的编排：**{name}**\n{rec.get('desc', '')}"
+                            f"\n（{len(spec.get('nodes') or {})} 个节点，入口 {spec.get('entry')}）")
         if name not in _TEMPLATES:
             raise ValueError(f"未知模板 {name!r}；可用：{sorted(_TEMPLATES)}")
         import copy
@@ -257,8 +272,19 @@ class StudioSession:
     def _cmd_templates(self, payload: dict) -> dict:
         """List the built-in templates with descriptions — for the UI buttons."""
         listing = {name: {"desc": t.get("desc", ""), "desc_en": t.get("desc_en", ""),
-                          "input": t.get("input", {})}
+                          "input": t.get("input", {}), "saved": False}
                    for name, t in _TEMPLATES.items()}
+        d = self._saved_dir()
+        for fn in sorted(os.listdir(d)):
+            if fn.endswith(".json"):
+                try:
+                    with open(os.path.join(d, fn), encoding="utf-8") as fh:
+                        r = json.load(fh)
+                    listing[r["name"]] = {"desc": r.get("desc", ""),
+                                          "desc_en": r.get("desc", ""),
+                                          "input": r.get("input", {}), "saved": True}
+                except Exception:  # noqa: BLE001
+                    continue
         return {"ok": True, "templates": listing, "spec": self.spec,
                 "runs": self.runs}
 
@@ -563,6 +589,61 @@ class StudioSession:
         return reply
 
 
+
+    # -- saved orchestrations -------------------------------------------
+    def _saved_dir(self) -> str:
+        d = os.path.join(self.trace_dir, "saved")
+        os.makedirs(d, exist_ok=True)
+        return d
+
+    def _safe_name(self, name: str) -> str:
+        import re as _re
+        n = _re.sub(r"[^\w\u4e00-\u9fff-]+", "-", str(name).strip()).strip("-")
+        if not n:
+            raise ValueError("编排名只能用中文/字母/数字/连字符")
+        return n[:40]
+
+    def _cmd_save_orchestration(self, payload: dict) -> dict:
+        """Save the current spec (plus its default input) as a named,
+        user-created orchestration. Shows up in the sidebar as a runnable
+        template alongside the built-ins."""
+        spec = self._require_spec()
+        name = self._safe_name(payload.get("name") or "")
+        desc = str(payload.get("desc") or "自定义编排").strip() or "自定义编排"
+        record = {"name": name, "desc": desc, "desc_en": desc,
+                  "template": "saved", "spec": spec,
+                  "input": self.default_input or {}, "ts": time.time()}
+        path = os.path.join(self._saved_dir(), f"{name}.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(record, fh, ensure_ascii=False, indent=2)
+        self.say("user", f"save_orchestration {name}")
+        n_nodes = len(spec.get("nodes") or {})
+        return self._ok(f"✓ 已保存编排 **{name}**（{n_nodes} 个节点）\n"
+                        "侧栏「我的编排」里可以随时再次运行。")
+
+    def _cmd_list_orchestrations(self, payload: dict) -> dict:
+        d = self._saved_dir()
+        out = []
+        for fn in sorted(os.listdir(d)):
+            if fn.endswith(".json"):
+                try:
+                    with open(os.path.join(d, fn), encoding="utf-8") as fh:
+                        r = json.load(fh)
+                    out.append({"name": r.get("name"), "desc": r.get("desc", ""),
+                                "input": r.get("input", {}), "ts": r.get("ts")})
+                except Exception:  # noqa: BLE001
+                    continue
+        return {"ok": True, "orchestrations": out, "spec": self.spec,
+                "runs": self.runs}
+
+    def _cmd_delete_orchestration(self, payload: dict) -> dict:
+        name = self._safe_name(payload.get("name") or "")
+        path = os.path.join(self._saved_dir(), f"{name}.json")
+        if not os.path.isfile(path):
+            raise FileNotFoundError(f"没有名为 {name} 的已保存编排")
+        os.remove(path)
+        self.say("user", f"delete_orchestration {name}")
+        return self._ok(f"✓ 已删除编排 **{name}**。")
 
     def _cmd_plugins(self, payload: dict) -> dict:
         """List installed plugins (DSH-style capability packs)."""

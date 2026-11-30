@@ -140,6 +140,7 @@ button:active{transform:scale(.97)}
     border-right: 1px solid var(--dsh-border-l1); display: flex; flex-direction: column;
     padding: 14px 10px; gap: 6px; transition: all .45s cubic-bezier(.4,0,.2,1); overflow-y: auto; }
   body.zoomed #sidebar { width:0; min-width:0; padding:0; opacity:0; overflow:hidden; pointer-events:none; }
+  .sb-h { font-size:11px; color:var(--dsh-text-3); padding:10px 8px 4px; text-transform:uppercase; letter-spacing:.04em; }
   .sb-head { display:flex; align-items:center; gap:8px; padding: 4px 8px 12px; }
   .sb-logo { color: var(--dsh-blue); font-size: 18px; }
   .sb-title { font-weight: 600; font-size: 15px; }
@@ -208,13 +209,7 @@ button:active{transform:scale(.97)}
   button.act.primary { background: var(--dsh-brand-ink); border-color: var(--dsh-brand-ink); }
   button.act.primary:hover { background: #2a2d33; }
   #settingsBtn { background: transparent; border: none; text-align: left; width: 100%; }
-  #pluginsBtn { background: transparent; border: none; text-align: left; width: 100%; }
-  #pluginPanel { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; }
-  #pluginPanel.open { display: flex; }
-  #pluginPanel .veil { position: absolute; inset: 0; background: rgba(15,17,21,.35); backdrop-filter: blur(2px); }
-  #pluginPanel .sheet { position: relative; width: min(460px, 92vw); max-height: 70vh; overflow: auto;
     background: #fff; border-radius: 16px; box-shadow: 0 18px 50px rgba(15,17,21,.22); padding: 18px; }
-  #pluginPanel h3 { margin: 0 0 10px; font-size: 15px; }
   .plugrow { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 10px; }
   .plugrow:hover { background: var(--dsh-sidebar, #F5F6F7); }
   .plugrow .pi { flex: 1; min-width: 0; }
@@ -370,8 +365,9 @@ body.zoomed main{gap:0}
   <div class="sb-sec" id="sbTplSec">模板</div>
   <div class="sb-tpl" id="sbTpls"></div>
   <div class="sb-sec" id="sbRunSec">运行记录</div>
+  <div class="sb-my" id="sbMy"></div>
   <div class="sb-runs" id="sbRuns"></div>
-  <div class="sb-foot"><button class="sb-item" id="pluginsBtn" title="插件">🧩 插件</button>\n<button class="sb-item" id="settingsBtn" title="设置">⚙ 设置</button></div>
+  <div class="sb-foot"><button class="sb-item" id="settingsBtn" title="设置">⚙ 设置</button></div>
 </aside>
 <main>
   <div id="left">
@@ -382,7 +378,7 @@ body.zoomed main{gap:0}
         <div class="composer-bar">
           <div class="composer-left">
             <button class="model-chip" id="modelChip" title="当前模型">mock</button>
-            <button class="slim act" id="quickSpec" title="看当前编排 JSON">{ }</button>
+            <button class="slim act" id="quickSave" title="💾 保存当前编排名为可复用模板">💾</button><button class="slim act" id="quickSpec" title="看当前编排 JSON">{ }</button>
           </div>
           <button class="act primary" id="quickRun">▶ 运行</button>
         </div>
@@ -444,14 +440,6 @@ body.zoomed main{gap:0}
       </details>
     </div>
   </div>
-  <div id="pluginPanel">
-  <div class="veil" data-close></div>
-  <div class="sheet">
-    <h3>🧩 插件</h3>
-    <div id="plugList"></div>
-    <div id="uiWidgets" class="ui-widget-host"></div>
-  </div>
-</div>
 <div id="settings" aria-hidden="true">
     <div class="veil" id="settingsVeil"></div>
     <div class="dialog" role="dialog" aria-label="settings">
@@ -478,6 +466,11 @@ body.zoomed main{gap:0}
           <button class="act" id="llmClear"></button>
         </div>
         <div class="status" id="setStatus"></div>
+      </div>
+      <div class="sec">
+        <h3>🧩 插件</h3>
+        <div id="plugList"></div>
+        <div id="uiWidgets" class="ui-widget-host"></div>
       </div>
     </div>
   </div>
@@ -794,6 +787,35 @@ function paintDecision(msg) {
         sbT.appendChild(b);
       });
     }
+    const sbMy = document.getElementById("sbMy");
+    if (sbMy) {
+      sbMy.innerHTML = "";
+      const saved = (window.__tpls || []).filter(t => t.saved);
+      if (saved.length) {
+        const h = document.createElement("div");
+        h.className = "sb-h";
+        h.textContent = zh ? "我的编排" : "My orchestrations";
+        sbMy.appendChild(h);
+        saved.forEach(t => {
+          const b = document.createElement("button");
+          b.className = "sb-item";
+          b.textContent = "🧬 " + t.name;
+          b.title = t.desc + "\n" + (zh ? "点击载入；Shift+点击删除" : "click to load; Shift+click to delete");
+          b.onclick = (ev) => {
+            if (ev.shiftKey) {
+              sendRaw([JSON.stringify({cmd: "delete_orchestration", name: t.name})], {quiet: true});
+              setTimeout(buildTemplateButtons, 400);
+              return;
+            }
+            document.getElementById("quickInput").value = t.input ? JSON.stringify(t.input) : "";
+            sendRaw([JSON.stringify({cmd: "init", template: t.name})]);
+            curTplName = t.name;
+            paintSidebar();
+          };
+          sbMy.appendChild(b);
+        });
+      }
+    }
     const sbR = document.getElementById("sbRuns");
     if (sbR) {
       sbR.innerHTML = "";
@@ -914,6 +936,14 @@ document.getElementById("quickRun").addEventListener("click", () => {
 document.getElementById("quickSpec").addEventListener("click",
   () => sendRaw(['{"cmd":"get_spec"}']));
 
+document.getElementById("quickSave").addEventListener("click", () => {
+  const name = (window.prompt(lang() === "zh" ? "给这个编排起个名字（中文/字母/数字）：" : "Name this orchestration:") || "").trim();
+  if (!name) return;
+  const desc = (window.prompt(lang() === "zh" ? "一句话描述（可选）：" : "Short description (optional):") || "").trim();
+  sendRaw([JSON.stringify({cmd: "save_orchestration", name, desc})], {quiet: true});
+  setTimeout(buildTemplateButtons, 400);
+});
+
 /* ---- raw form ---- */
 document.getElementById("f").addEventListener("submit", e => {
   e.preventDefault();
@@ -945,13 +975,13 @@ function openSettings() {
   const status = document.getElementById("setStatus");
   status.textContent = ""; status.className = "status";
   initModelRow();
+  openPlugins();
 }
 function closeSettings() { settingsEl.classList.remove("open"); }
 document.getElementById("settingsBtn").addEventListener("click", openSettings);
 
 /* ---- plugins (DSH-style capability packs) ---- */
 function openPlugins() {
-  document.getElementById("pluginPanel").classList.add("open");
   api({cmd: "plugins"}).then(res => {
     const host = document.getElementById("plugList");
     host.innerHTML = "";
@@ -989,9 +1019,6 @@ function injectWidgets(res) {
     if (w.js) { try { (new Function("el", w.js))(el); } catch (e) {} }
   });
 }
-document.getElementById("pluginsBtn").addEventListener("click", openPlugins);
-document.querySelector('#pluginPanel [data-close]').addEventListener("click",
-  () => document.getElementById("pluginPanel").classList.remove("open"));
 document.getElementById("settingsClose").addEventListener("click", closeSettings);
 document.getElementById("settingsVeil").addEventListener("click", closeSettings);
 document.addEventListener("keydown", function (e) {

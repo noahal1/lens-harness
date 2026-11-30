@@ -21,6 +21,7 @@ from lens_harness.studio import StudioSession  # noqa: E402
 class StudioTestCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="studio-test-")
+        self.shared = os.path.join(self.tmp, "studio_traces")
         self.s = StudioSession(os.path.join(self.tmp, "studio_traces"))
 
     def run_cmd(self, **payload):
@@ -163,6 +164,32 @@ class StudioTestCase(unittest.TestCase):
         out = self.run_cmd(cmd="resume", checkpoint_id=ck, decision="maybe")
         self.assertFalse(out["ok"])
         self.assertIn("approve", out["messages"][-1]["text"])
+
+
+    def test_save_and_reload_orchestration(self):
+        s = StudioSession(self.shared)
+        s.handle({"cmd": "init", "template": "sequential"})
+        r = s.handle({"cmd": "save_orchestration",
+                      "name": "我的顺序", "desc": "自建测试"})
+        self.assertTrue(r["ok"])
+        # appears in templates listing as saved
+        t = s.handle({"cmd": "templates"})
+        self.assertTrue(t["templates"]["我的顺序"]["saved"])
+        # reload into a fresh session
+        s2 = StudioSession(self.shared)
+        r2 = s2.handle({"cmd": "init", "template": "我的顺序"})
+        self.assertTrue(r2["ok"])
+        self.assertIn("已载入保存的编排", r2["messages"][-1]["text"])
+        # delete
+        r3 = s.handle({"cmd": "delete_orchestration", "name": "我的顺序"})
+        self.assertTrue(r3["ok"])
+        t2 = s.handle({"cmd": "templates"})
+        self.assertNotIn("我的顺序", t2["templates"])
+
+    def test_bad_orchestration_name(self):
+        s = StudioSession(self.shared)
+        r = s.handle({"cmd": "save_orchestration", "name": "bad name!!"})
+        self.assertFalse(r["ok"])
 
 
 if __name__ == "__main__":
