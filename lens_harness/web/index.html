@@ -233,16 +233,16 @@
   #prismIntro .fog { position: absolute; inset: 0;
     background: linear-gradient(180deg, #eef3f6 0%, #f7fafb 60%, #ffffff 100%); }
   body.prisming #prismIntro .fog { animation: fogFade .7s ease .1s forwards; }
-  #prismIntro .beam { position: absolute; left: -20%; top: 50%; width: 55%; height: 4px;
-    background: linear-gradient(90deg, rgba(255,255,255,0), #0f1115 55%, rgba(255,255,255,.9));
-    transform-origin: left center; transform: translateY(-50%) rotate(-16deg);
+  #prismIntro .beam { position: absolute; left: 4%; top: 50%; width: 38%; height: 4px;
+    background: linear-gradient(90deg, rgba(255,255,255,0), #0f1115 60%, rgba(255,255,255,.9));
+    transform: translateY(-50%);
     filter: blur(1.2px); opacity: 0;
     box-shadow: 0 0 12px rgba(18,165,148,.8), 0 0 30px rgba(18,165,148,.35); }
   body.prisming #prismIntro .beam { animation: beamIn .45s cubic-bezier(.2,.8,.3,1) both; }
   #prismIntro .prism { position: absolute; left: 42%; top: 50%; width: 64px; height: 58px;
     transform: translate(-50%, -50%); opacity: 0; }
   body.prisming #prismIntro .prism { opacity: 1; }
-  #prismIntro .spectrum { position: absolute; left: 47%; top: 50%; height: 4px; width: 0;
+  #prismIntro .spectrum { position: absolute; left: 44%; top: 50%; height: 5px; width: 0;
     border-radius: 2px; transform: translateY(-50%);
     background: linear-gradient(90deg,
       rgba(18,165,148,.95) 0%, rgba(83,185,171,.85) 18%, rgba(65,118,230,.8) 38%,
@@ -251,8 +251,8 @@
     opacity: 0; }
   body.prisming #prismIntro .spectrum { animation: spectrumGrow .55s cubic-bezier(.3,.7,.3,1) .22s forwards;
     box-shadow: 0 0 18px rgba(18,165,148,.5); }
-  @keyframes beamIn { from { width: 0; opacity: 0; } to { width: 55%; opacity: 1; } }
-  @keyframes spectrumGrow { to { width: 52%; } }
+  @keyframes beamIn { from { width: 0; opacity: 0; } to { width: 38%; opacity: 1; } }
+  @keyframes spectrumGrow { to { width: 50%; } }
   @keyframes fogFade { to { opacity: 0; } }
   @keyframes prismOut { to { opacity: 0; visibility: hidden; } }
   /* content refracts into place: tiny blur + colour fringing settling to sharp */
