@@ -305,8 +305,8 @@
 
 
   /* ---------- drag-drop orchestration builder ---------- */
-  #builderBtn { display:none; }
-  body.canEdit #builderBtn { display:inline-block; }
+  #zoomCtl #builderBtn { width: auto; height: auto; padding: 2px 8px; white-space: nowrap;
+    display: inline-flex; align-items: center; gap: 4px; }
   #builder { position:fixed; inset:0; z-index:70; display:none; background:var(--bg); }
   #builder.open { display:flex; flex-direction:column; }
   #builder .bbar { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel); }
@@ -1620,7 +1620,17 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     /* position above the node, arrow toward it */
     var left = Math.max(8, Math.min(nb.left - wrap.left + nb.width / 2 - 120, wrap.width - 320));
     host.style.left = left + "px";
-    host.style.top = (nb.bottom - wrap.top + 10) + "px";
+    /* keep the bubble inside the panel: flip above the node when there is no
+       room below (measured after render) */
+    var gwEl = $("#graphWrap");
+    var below = nb.bottom - wrap.top + 10;
+    host.style.top = below + "px";
+    var bh = host.offsetHeight, room = gwEl.clientHeight - below;
+    if (bh > room && nb.top - wrap.top > bh + 14) {
+      host.style.top = Math.max(4, nb.top - wrap.top - bh - 12) + "px";
+    } else if (bh > room) {
+      host.style.top = Math.max(4, gwEl.clientHeight - bh - 6) + "px";
+    }
     host.style.setProperty("--arw", (nb.left - wrap.left + nb.width / 2 - left - 5) + "px");
   }
 
