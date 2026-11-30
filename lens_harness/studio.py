@@ -392,9 +392,11 @@ class StudioSession:
     def _cmd_get_spec(self, payload: dict) -> dict:
         spec = self._require_spec()
         self.say("user", "get_spec")
-        return self._ok("当前 spec：\n```json\n"
+        result = self._ok("当前 spec：\n```json\n"
                         + json.dumps(spec, ensure_ascii=False, indent=2)
                         + "\n```")
+        result["input"] = self.default_input or {}
+        return result
 
     def _cmd_add_node(self, payload: dict) -> dict:
         spec = self._require_spec()

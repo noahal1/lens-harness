@@ -656,7 +656,7 @@ function maybeLoadLens(res) {
   if (res.trace && res.trace !== lastTrace) {
     lastTrace = res.trace;
     document.getElementById("lensTrace").textContent = "trace " + res.run_id;
-    lensFrame.src = "/lens?studio=" + encodeURIComponent(res.run_id);
+    lensFrame.src = "/lens?studio=" + encodeURIComponent(res.run_id) + "&nocache=" + Date.now();
     document.getElementById("right").classList.add("hasTrace");
     document.body.classList.add("sbcollapsed");  /* lens appeared: tuck the sidebar away */
   }
@@ -961,6 +961,18 @@ document.getElementById("quickSpec").addEventListener("click",
 
 window.addEventListener("message", function (ev) {
   var d = ev.data || {};
+  if (d.type === "lens:needSpec") {
+    api({cmd: "get_spec"}).then(function (res) {
+      const fr = document.getElementById("lens");
+      if (fr && fr.contentWindow && res.spec && Object.keys(res.spec.nodes || {}).length) {
+        fr.contentWindow.postMessage({ type: "lens:specData",
+          spec: {nodes: res.spec.nodes, edges: res.spec.edges || {},
+                 entry: res.spec.entry, input: res.input || {}},
+        }, "*");
+      }
+    });
+    return;
+  }
   if (d.type === "lens:spec" && d.spec) {
     sendRaw([JSON.stringify({cmd: "load_spec", spec: d.spec, input: d.input || {}})], {quiet: true})
       .then(function (res) {

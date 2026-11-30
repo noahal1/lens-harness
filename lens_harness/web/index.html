@@ -1235,23 +1235,72 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
 
   /* ---------- drag-drop orchestration builder (low-code spec editor) ---------- */
   var B = { nodes: [], edges: [], sel: null, drag: null, linking: null, input: {} };
+  function bSeedFromSpec(spec) {
+    /* seed the canvas from a studio spec object (nodes dict / edges dict) */
+    B.nodes = []; B.edges = []; B.sel = null; B.input = spec.input || {};
+    var i = 0;
+    Object.keys(spec.nodes || {}).forEach(function (name) {
+      var n = spec.nodes[name];
+      B.nodes.push({ name: name, type: n.type || n.kind || "transform",
+                     desc: n.desc || n.description || "", set: n.set || {},
+                     x: 60 + (i % 4) * 230, y: 60 + Math.floor(i / 4) * 130 });
+      i++;
+    });
+    Object.keys(spec.edges || {}).forEach(function (src) {
+      var t = spec.edges[src];
+      if (src === "entry") return;
+      var list = Array.isArray(t) ? t : [t];
+      list.forEach(function (tgt) {
+        if (tgt !== "__end__") B.edges.push([src, tgt]);
+      });
+    });
+    if (!B.nodes.length) return false;
+    bPaint();
+    return true;
+  }
   function bOpen() {
-    // seed from the currently displayed graph (event-derived) — names/kinds/edges
+    /* seed from the currently displayed graph (event-derived) — names/kinds/edges */
     B.nodes = []; B.edges = []; B.sel = null;
     var vm = S.lastVm || { graph: null };
-    var g = vm.graph || { nodes: [], edges: [] };
-    (g.nodes || []).forEach(function (n, i) {
-      if (n.name === "__start__" || n.name === "__end__") return;
-      B.nodes.push({ name: n.name, type: (n.tags && n.tags[0]) || "transform",
-                     desc: n.description || "", x: 60 + (i % 4) * 230, y: 60 + Math.floor(i / 4) * 130 });
-    });
-    (g.edges || []).forEach(function (e) {
-      if (e.source === "__start__" || e.target === "__end__") return;
-      B.edges.push([e.source, e.target]);
-    });
+    var g = vm.graph || null;
+    if (g) {
+      (g.nodes || []).forEach(function (n, i) {
+        if (n.name === "__start__" || n.name === "__end__") return;
+        B.nodes.push({ name: n.name, type: (n.tags && n.tags[0]) || "transform",
+                       desc: n.description || "", x: 60 + (i % 4) * 230, y: 60 + Math.floor(i / 4) * 130 });
+      });
+      (g.edges || []).forEach(function (e) {
+        if (e.source === "__start__" || e.target === "__end__") return;
+        B.edges.push([e.source, e.target]);
+      });
+    }
+    /* prefer the studio's LIVE spec (chat edits may be newer than the drawn
+       trace); fall back to the trace graph if the studio does not answer */
+    if (window.parent !== window) {
+      B._waiting = true;
+      window.parent.postMessage({ type: "lens:needSpec" }, "*");
+      document.getElementById("builder").classList.add("open");
+      bPaint();
+      setTimeout(function () {   /* 600ms grace: no answer → use trace graph */
+        if (B._waiting) {
+          B._waiting = false;
+          if (B.nodes.length) { bPaint(); }
+          else if (!g) { bToast(false, "还没有编排：先创建或运行一个模板"); }
+        }
+      }, 600);
+      return;
+    }
+    B._waiting = false;
     bPaint();
     document.getElementById("builder").classList.add("open");
   }
+  window.addEventListener("message", function (ev) {
+    var d = ev.data || {};
+    if (d.type === "lens:specData" && d.spec && B._waiting) {
+      B._waiting = false;
+      bSeedFromSpec(d.spec);
+    }
+  });
   function bPaint() {
     var c = document.getElementById("bcanvas");
     [].slice.call(c.querySelectorAll(".bnode")).forEach(function (el) { el.remove(); });
