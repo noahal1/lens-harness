@@ -1227,11 +1227,14 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
   };
-  function icon(name, size) {
+  function setBuilderTitle() {
     var el = document.getElementById("bTitle"); if (el && !el.innerHTML) el.innerHTML = icon("puzzle") + " 拖拽编排";
+  }
+  function icon(name, size) {
     size = size || 14;
     return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || "") + '</svg>';
   }
+  setBuilderTitle();
 
 
   /* ---------- drag-drop orchestration builder (low-code spec editor) ---------- */
