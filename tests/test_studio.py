@@ -191,6 +191,42 @@ class StudioTestCase(unittest.TestCase):
         r = s.handle({"cmd": "save_orchestration", "name": "bad name!!"})
         self.assertFalse(r["ok"])
 
+    def test_kb_plugin_tools_registered(self):
+        """local-kb plugin: kb_* tools resolve from the builtin table (DESIGN §10 plugin seam)."""
+        from lens_harness.plugins import registry
+        tools = registry().tools()
+        for name in ("kb_write", "kb_search", "kb_graph"):
+            self.assertIn(name, tools)
+
+    def test_kb_rag_template_runs_end_to_end(self):
+        """kb_rag template: agent -> kb tool_loop -> agent -> end, mock replies, no network."""
+        os.environ["LENS_KB_PATH"] = os.path.join(self.tmp, "kb.json")
+        try:
+            self.assertTrue(self.run_cmd(cmd="init", template="kb_rag")["ok"])
+            out = self.run_cmd(cmd="run")
+            self.assertTrue(out["ok"], out.get("messages"))
+            events = [json.loads(l) for l in open(out["trace"], encoding="utf-8")]
+            writes = [e["data"]["writes"] for e in events
+                      if e["kind"] == "node_end" and e["data"].get("node") == "kb"]
+            self.assertTrue(writes, "kb tool_loop node never ran")
+            self.assertTrue(any("kb_search" in w.get("tools_used", []) for w in writes))
+        finally:
+            os.environ.pop("LENS_KB_PATH", None)
+
+    def test_kb_write_search_graph_roundtrip(self):
+        """kb tool contract: write -> search finds it -> graph derives [[link]] edges."""
+        os.environ["LENS_KB_PATH"] = os.path.join(self.tmp, "kb.json")
+        try:
+            from lens_harness.plugins import registry
+            t = registry().tools()
+            self.assertIn("stored", t["kb_write"]("测试 | 这是一条 [[关联]] 记录"))
+            self.assertIn("测试", t["kb_search"]("关联"))
+            g = t["kb_graph"]("")
+            self.assertIn("测试 -> 关联", g)
+            self.assertIn("unresolved", g)
+        finally:
+            os.environ.pop("LENS_KB_PATH", None)
+
 
 if __name__ == "__main__":
     import os as _os

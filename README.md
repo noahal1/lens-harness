@@ -278,6 +278,7 @@ lens-harness/
 │   ├── serve.py           # 把同一份 trace 用 SSE 推给浏览器（第 12 节）；双 trace 时加 /compare + /api/diff；另有 /studio + POST /api/studio
 │   ├── dsl.py             # ★ M4 JSON 编排 DSL：spec → StateGraph，错误报 JSON 路径
 │   ├── plugins.py         # 插件注册表：能力工具 / UI 小部件 / 自定义节点类型
+│   ├── plugins/           # 内置插件：clock（UI）、web_search、kb（本地知识库 + 派生知识图谱）
 │   ├── web/
 │   │   ├── index.html     # ★ 浏览器渲染器：单文件、零依赖、零构建
 │   │   ├── compare.html   # ★ M3 对比页：吃 /api/diff 的 JSON，同样零依赖
@@ -297,7 +298,7 @@ lens-harness/
 │   ├── test_serve.py      # 31 项，SSE 传输 + 页面纯度
 │   └── test_compare.py    # 8 项，M3 trace 对比契约
 │   └── test_dsl.py        # 21 项，JSON 编排 DSL 契约
-│   └── test_studio.py     # 17 项，Studio 会话契约（命令→内核，错误进聊天，key 不回显，审批续跑）
+│   ├── test_studio.py     # 20 项，Studio 会话契约（命令→内核，错误进聊天，key 不回显，审批续跑，kb 插件）
 ├── traces/                # 运行时产物
 │   ├── r_XXXXXXXX.jsonl   # 一份 trace（run_id = "r_" + uuid4 hex[:8]）
 │   └── checkpoints/       # <thread_id>_<superstep:04d>_<hex6>.json
@@ -836,22 +837,39 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 {"cmd":"reset"}
 ```
 
-### 模板（8 个）
+### 模板（9 个）
 
 `templates` 命令可列出；`init` 时模板元数据里的 `desc` / `desc_en` / `input` 会被剥掉
-（它们是 studio 信息，不是 spec 字段）。前 4 个纯 DSL，后 4 个是 LangGraph 经典模式，
-由现有节点类型 + `examples/studio_routers.py` 里的 Python 路由组装，所有循环都有轮数上限：
+（它们是 studio 信息，不是 spec 字段）。前 4 个纯 DSL，中间 4 个是 LangGraph 经典模式，
+由现有节点类型 + `examples/studio_routers.py` 里的 Python 路由组装，所有循环都有轮数上限；
+最后一个 `kb_rag` 演示本地知识库插件（见下节）：
 
 | 模板 | 教什么 |
 | --- | --- |
-| `studio-flow` | 流水线：transform 一路改写（最简入门） |
-| `studio-graph-state` | 图与状态第一课：两节点各写一个通道，亲眼看 reducer 合并 |
-| `studio-agent` | tool-calling loop：agent ⇄ tools |
-| `studio-approval` | 人工审批：interrupt → 界面批准 → resume |
-| `studio-supervisor` | 主管把任务队列逐个分派给工人 |
-| `studio-reflection` | 写初稿 → 评审打回 → 修改重写 |
-| `studio-plan` | 先拆步骤清单，再逐步执行 |
-| `studio-debate` | 两个 agent 交替辩论几轮 |
+| `sequential` | 流水线：transform 一路改写（最简入门） |
+| `graph_state` | 图与状态第一课：两节点各写一个通道，亲眼看 reducer 合并 |
+| `llm_tool_loop` | tool-calling loop：agent ⇄ tools |
+| `approval` | 人工审批：interrupt → 界面批准 → resume |
+| `supervisor` | 主管把任务队列逐个分派给工人 |
+| `reflection` | 写初稿 → 评审打回 → 修改重写 |
+| `plan_execute` | 先拆步骤清单，再逐步执行 |
+| `kb_rag` | 本地知识库问答：agent 先 kb_search 查资料再回答（最小可跑 RAG） |
+| `debate` | 两个 agent 交替辩论几轮 |
+
+### 本地知识库（local-kb 插件）与知识图谱
+
+内置插件 `lens_harness/plugins/kb/` 提供三个工具（设置 → 插件里可开关），零依赖：
+知识库就是一个 JSON 文件（默认 `~/.lens-kb/kb.json`，`LENS_KB_PATH` 可改路径）：
+
+| 工具 | 用法 | 说明 |
+| --- | --- | --- |
+| `kb_write` | `TOOL: kb_write \| 标题 \| 正文` | 存一个文档片段 |
+| `kb_search` | `TOOL: kb_search \| 关键词` | 关键词检索，按命中数排序返回前 5 条 |
+| `kb_graph` | `TOOL: kb_graph \| [标题]` | 输出知识图谱：所有 `[[目标]]` wiki 链接派生的 `A -> B` 边，并列出未落笔的悬空节点 |
+
+知识图谱是**派生的、不存储的**：文档正文里的每个 `[[Target]]` 就是一条有向边——
+写文档时用双链标记，图谱自动生长；`kb_graph` 会提示「unresolved（先写这些）」引导你补全。
+配一个 agent（`tool_loop`）即可在编排里读写知识库，`kb_rag` 模板就是最小范例。
 
 ### 界面
 
