@@ -71,7 +71,7 @@ button:active{transform:scale(.97)}
   justify-content:center}
 #settings.open{display:flex}
 #settings .veil{position:absolute;inset:0;background:rgba(28,32,36,.36)}
-#settings .dialog{position:relative;margin-top:9vh;width:min(460px,92vw);max-height:80vh;
+#settings .dialog{position:relative;margin-top:4vh;width:min(1080px,96vw);max-height:92vh;
   overflow-y:auto;background:var(--panel);border:1px solid var(--line-2);
   border-radius:14px;box-shadow:0 16px 48px rgba(28,32,36,.22);
   padding:20px 24px;animation:dlgIn .22s cubic-bezier(.4,0,.2,1)}
@@ -79,11 +79,24 @@ button:active{transform:scale(.97)}
 #settings h2{margin:0 0 4px;font:600 16px var(--sans);color:var(--ink)}
 #settings h3{margin:0 0 2px;font:600 13px var(--sans);color:var(--ink)}
 #settings .hint{font:11.5px var(--sans);color:var(--ink-3);margin:2px 0 10px}
+#settings .body{display:flex;gap:0;min-height:520px}
+#settings .tabs{flex:0 0 148px;border-right:1px solid var(--line);padding:14px 0}
+#settings .tabs button{display:flex;align-items:center;gap:8px;width:100%;background:none;
+  border:none;border-left:2px solid transparent;padding:9px 16px;font:13px var(--sans);
+  color:var(--ink-2);cursor:pointer;text-align:left}
+#settings .tabs button:hover{color:var(--ink);background:var(--bg-2,rgba(0,0,0,.03))}
+#settings .tabs button.active{color:var(--ink);font-weight:600;border-left-color:var(--accent)}
+#settings .pane{flex:1;padding:18px 22px;overflow:auto;display:none}
+#settings .pane.active{display:block}
 #settings .grid{display:grid;grid-template-columns:110px 1fr;gap:9px 12px;align-items:center}
 #settings .grid label{font:12px var(--sans);color:var(--ink-2)}
 #settings .row{display:flex;gap:8px;margin-top:14px}
 #settings .status{font:12px var(--sans);color:var(--ink-2);margin-top:10px;min-height:16px}
 #settings .status.ok{color:var(--accent)}
+#settings .panehead{margin:0 0 10px}
+#settings .langrow{display:flex;gap:8px;margin-top:8px}
+#settings .langrow .act.on{border-color:var(--accent);color:var(--accent);font-weight:600}
+#settings .aboutline{font:12px var(--sans);color:var(--ink-2);margin:6px 0}
 #settings .close{position:absolute;top:12px;right:14px;background:none;border:none;
   font-size:15px;color:var(--ink-3);cursor:pointer;padding:4px}
 #settings .close:hover{color:var(--ink)}
@@ -452,32 +465,50 @@ body.zoomed main{gap:0}
     <div class="dialog" role="dialog" aria-label="settings">
       <button class="close" id="settingsClose">✕</button>
       <h2 id="setTitle"></h2>
-      <div class="sec">
-        <h3 id="setModelTitle"></h3>
-        <p class="hint" id="setModelHint"></p>
-        <div class="grid">
-          <label id="setProvLbl"></label>
-          <select id="llmProvider" class="rt-input"></select>
-          <input id="llmBaseUrl" class="rt-input" placeholder="" spellcheck="false" style="display:none;margin-top:6px;width:100%">
-          <label id="setModelLbl"></label>
-          <div style="display:flex;gap:6px">
-            <input id="llmModel" class="rt-input" placeholder="" spellcheck="false" style="flex:1" list="modelList">
-            <button class="act" id="fetchModels" title=""></button>
-            <datalist id="modelList"></datalist>
+      <div class="body">
+        <nav class="tabs" id="settingsTabs">
+          <button data-pane="paneModel" id="tabModel"></button>
+          <button data-pane="panePlugins" id="tabPlugins"></button>
+          <button data-pane="paneGeneral" id="tabGeneral"></button>
+        </nav>
+        <div class="pane active" id="paneModel">
+          <h3 id="setModelTitle" class="panehead"></h3>
+          <p class="hint" id="setModelHint"></p>
+          <div class="grid">
+            <label id="setProvLbl"></label>
+            <select id="llmProvider" class="rt-input"></select>
+            <input id="llmBaseUrl" class="rt-input" placeholder="" spellcheck="false" style="display:none;margin-top:6px;width:100%">
+            <label id="setModelLbl"></label>
+            <div style="display:flex;gap:6px">
+              <input id="llmModel" class="rt-input" placeholder="" spellcheck="false" style="flex:1" list="modelList">
+              <button class="act" id="fetchModels" title=""></button>
+              <datalist id="modelList"></datalist>
+            </div>
+            <label id="setKeyLbl"></label>
+            <input id="llmKey" class="rt-input" type="password" placeholder="" spellcheck="false" autocomplete="off">
           </div>
-          <label id="setKeyLbl"></label>
-          <input id="llmKey" class="rt-input" type="password" placeholder="" spellcheck="false" autocomplete="off">
+          <div class="row">
+            <button class="act primary" id="llmSave"></button>
+            <button class="act" id="llmClear"></button>
+          </div>
+          <div class="status" id="setStatus"></div>
         </div>
-        <div class="row">
-          <button class="act primary" id="llmSave"></button>
-          <button class="act" id="llmClear"></button>
+        <div class="pane" id="panePlugins">
+          <h3 id="plugTitle" class="panehead"></h3>
+          <div id="plugList"></div>
+          <div id="uiWidgets" class="ui-widget-host"></div>
         </div>
-        <div class="status" id="setStatus"></div>
-      </div>
-      <div class="sec">
-        <h3 id="plugTitle"></h3>
-        <div id="plugList"></div>
-        <div id="uiWidgets" class="ui-widget-host"></div>
+        <div class="pane" id="paneGeneral">
+          <h3 id="genLangTitle" class="panehead"></h3>
+          <p class="hint" id="genLangHint"></p>
+          <div class="langrow">
+            <button class="act" id="langZh"></button>
+            <button class="act" id="langEn"></button>
+          </div>
+          <h3 id="genAboutTitle" class="panehead" style="margin-top:22px"></h3>
+          <div class="aboutline">lens-harness — <span id="genAboutDesc"></span></div>
+          <div class="aboutline" id="genSession"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -513,6 +544,11 @@ const I18N = {
     advFill: "Fill in a node name or both edge endpoints",
     send: "Send", invalid: "✗ not valid JSON: ",
     setTitle: "Settings", setModelTitle: "Model",
+    tabModel: "Model", tabPlugins: "Plugins", tabGeneral: "General",
+    genLangTitle: "Language", genLangHint: "Interface language; the choice follows you across the studio and the lens pages.",
+    genAboutTitle: "About", genAboutDesc: "a readable, LangGraph-style orchestration kernel with a replayable trace.",
+    genSession: "Session: settings live in this server process' memory and reset on restart.",
+    langBtnZh: "中文", langBtnEn: "English",
     setModelHint: "Pick a provider, give the model id, paste the API key. Held in this server process only, never echoed back.",
     modelProv: "Provider", setKeyLbl: "API key",
     fetchModels: "\u21bb Fetch list", fetchFail: "fetch failed", fetchNone: "no models returned",
@@ -547,6 +583,11 @@ Advanced — expand the panel under the input for JSON commands
     advFill: "先填节点名或边的两端",
     send: "发送", invalid: "✗ 不是合法 JSON：",
     setTitle: "设置", setModelTitle: "模型",
+    tabModel: "模型", tabPlugins: "插件", tabGeneral: "通用",
+    genLangTitle: "界面语言", genLangHint: "界面语言选择会同步到 lens 页（共用同一个偏好）。",
+    genAboutTitle: "关于", genAboutDesc: "一个可读的、LangGraph 风格的编排内核，配一份能被回放的 trace。",
+    genSession: "会话说明：配置只保存在服务进程内存中，服务重启即清空。",
+    langBtnZh: "中文", langBtnEn: "English",
     setModelHint: "选择厂商、填模型名、粘贴 API key。只保存在服务进程内存中，不会回显。",
     modelProv: "厂商", setKeyLbl: "API key",
     fetchModels: "\u21bb 拉取列表", fetchFail: "拉取失败", fetchNone: "厂商没有返回模型",
@@ -591,7 +632,17 @@ function applyStatic() {
   document.getElementById("llmClear").textContent = T("useMock");
   const _advT = id => { const e = document.getElementById(id); if (e) e.textContent = T(id.replace("advT", "advT")); };
   document.getElementById("advTitle").textContent = T("advTitle");
-  document.getElementById("plugTitle").innerHTML = icon("plug") + " " + (lang()==="zh" ? "插件" : "Plugins");
+  document.getElementById("plugTitle").innerHTML = icon("plug") + " " + T("tabPlugins");
+  document.getElementById("tabModel").innerHTML = icon("settings") + " " + T("tabModel");
+  document.getElementById("tabPlugins").innerHTML = icon("plug") + " " + T("tabPlugins");
+  document.getElementById("tabGeneral").innerHTML = icon("compass") + " " + T("tabGeneral");
+  document.getElementById("genLangTitle").textContent = T("genLangTitle");
+  document.getElementById("genLangHint").textContent = T("genLangHint");
+  document.getElementById("langZh").textContent = T("langBtnZh");
+  document.getElementById("langEn").textContent = T("langBtnEn");
+  document.getElementById("genAboutTitle").textContent = T("genAboutTitle");
+  document.getElementById("genAboutDesc").textContent = T("genAboutDesc");
+  document.getElementById("genSession").textContent = T("genSession");
   document.getElementById("advHint").textContent = T("advHint");
   document.getElementById("advTabBuild").textContent = T("advTabBuild");
   document.getElementById("advTabJson").textContent = T("advTabJson");
@@ -1036,13 +1087,37 @@ async function syncModelChip() {
   } catch (e) {}
   chipLabel();
 }
+function showSettingsPane(pid) {
+  document.querySelectorAll("#settingsTabs button").forEach(b =>
+    b.classList.toggle("active", b.getAttribute("data-pane") === pid));
+  document.querySelectorAll("#settings .pane").forEach(pn =>
+    pn.classList.toggle("active", pn.id === pid));
+  if (pid === "panePlugins") openPlugins();
+  if (pid === "paneGeneral") paintGeneralPane();
+}
+function paintGeneralPane() {
+  const cur = lang();
+  document.getElementById("langZh").classList.toggle("on", cur === "zh");
+  document.getElementById("langEn").classList.toggle("on", cur !== "zh");
+}
 function openSettings() {
   settingsEl.classList.add("open");
   const status = document.getElementById("setStatus");
   status.textContent = ""; status.className = "status";
   initModelRow();
-  openPlugins();
+  showSettingsPane("paneModel");
 }
+document.querySelectorAll("#settingsTabs button").forEach(b =>
+  b.addEventListener("click", () => showSettingsPane(b.getAttribute("data-pane"))));
+function setLangChoice(lg) {
+  try { localStorage.setItem("lens-lang", lg); } catch (e) {}
+  applyStaticTexts();
+  paintSidebar();
+  paintGeneralPane();
+  if (_sbSet) _sbSet.innerHTML = icon("settings") + " <span>" + (lg === "zh" ? "设置" : "Settings") + "</span>";
+}
+document.getElementById("langZh").addEventListener("click", () => setLangChoice("zh"));
+document.getElementById("langEn").addEventListener("click", () => setLangChoice("en"));
 function closeSettings() { settingsEl.classList.remove("open"); }
 var _sbSet = document.getElementById("settingsBtn");
 if (_sbSet) _sbSet.innerHTML = icon("settings") + " <span>" + (lang() === "zh" ? "设置" : "Settings") + "</span>";
