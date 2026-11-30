@@ -962,7 +962,17 @@ document.getElementById("quickSpec").addEventListener("click",
 window.addEventListener("message", function (ev) {
   var d = ev.data || {};
   if (d.type === "lens:spec" && d.spec) {
-    sendRaw([JSON.stringify({cmd: "load_spec", spec: d.spec, input: d.input || {}})], {quiet: true});
+    sendRaw([JSON.stringify({cmd: "load_spec", spec: d.spec, input: d.input || {}})], {quiet: true})
+      .then(function (res) {
+        const fr = document.getElementById("lens");
+        if (fr && fr.contentWindow) {
+          const nodes = Object.keys((d.spec || {}).nodes || {}).length;
+          fr.contentWindow.postMessage({ type: "lens:applied",
+            summary: nodes + " 个节点" }, "*");
+        }
+        if (res && res.ok === false) return res;  // error already shown in chat
+        return res;
+      });
   }
 });
 document.getElementById("quickSave").innerHTML = icon("save");

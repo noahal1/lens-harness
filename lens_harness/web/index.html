@@ -1378,13 +1378,32 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   document.getElementById("bjson").addEventListener("click", function () {
     window.prompt("编排 JSON（复制保存）：", JSON.stringify(bSpec(), null, 2));
   });
+  function bToast(ok, text) {
+    var t = document.createElement("div");
+    t.style.cssText = "position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99;" +
+      "padding:8px 14px;border-radius:10px;font:12.5px var(--sans);color:#fff;" +
+      "background:" + (ok ? "var(--accent-solid)" : "var(--bad)") + ";box-shadow:0 4px 14px rgba(0,0,0,.2)";
+    t.textContent = text;
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 2600);
+  }
   document.getElementById("bapply").addEventListener("click", function () {
+    if (!B.nodes.length) {
+      bToast(false, "画布是空的：先运行一次编排再编辑，或用「＋ 添加节点」从零开始");
+      return;
+    }
     var spec = bSpec();
     if (window.parent !== window) {
       window.parent.postMessage({ type: "lens:spec", spec: spec, input: B.input || {} }, "*");
+      bToast(true, "已发送到工作台 ✓ 稍候可在左侧对话看到确认");
     } else {
-      alert(JSON.stringify(spec, null, 2));  // standalone: no studio to apply to
+      window.prompt("编排 JSON（复制到工作台使用）：", JSON.stringify(spec, null, 2));
     }
+  });
+  /* studio acknowledges the applied spec */
+  window.addEventListener("message", function (ev) {
+    var d = ev.data || {};
+    if (d.type === "lens:applied") bToast(true, "✓ 工作台已载入：" + (d.summary || ""));
   });
   document.getElementById("bclose").addEventListener("click", function () {
     document.getElementById("builder").classList.remove("open");
