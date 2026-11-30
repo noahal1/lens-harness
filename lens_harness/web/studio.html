@@ -202,8 +202,9 @@ button:active{transform:scale(.97)}
   button.act.primary:hover { background: #2a2d33; }
   #settingsBtn { background: transparent; border: none; text-align: left; width: 100%; }
   #sbCollapse { background: none; border: none; cursor: pointer; color: var(--dsh-label-3);
-    font-size: 15px; padding: 3px 8px; border-radius: 6px; margin-left: auto; }
+    font-size: 15px; padding: 3px 9px; border-radius: 6px; flex: none; }
   #sbCollapse:hover { color: var(--ink); background: rgba(15,17,21,.06); }
+  #sbExpand { top: 50%; transform: translateY(-50%); font-size: 14px; padding: 10px 5px; }
   button.act:focus-visible { outline: 2px solid var(--dsh-blue); outline-offset: 1px; }
 
   /* settings dialog: 16px radius, blur veil */
@@ -332,11 +333,11 @@ body.zoomed main{gap:0}
 </head>
 <body>
 <header>
+  <button id="sbCollapse" title="收起边栏">☰</button>
   <div class="dot"></div>
   <h1>lens studio</h1>
   <span class="chip" id="chipSpec"></span>
   <span class="chip" id="chipRuns"></span>
-  <button id="sbCollapse" title="收起边栏">‹</button>
   <a href="#" id="langLink"></a>
 </header>
 <div id="frame"><aside id="sidebar">
@@ -345,7 +346,7 @@ body.zoomed main{gap:0}
   <div class="sb-tpl" id="sbTpls"></div>
   <div class="sb-sec" id="sbRunSec">运行记录</div>
   <div class="sb-runs" id="sbRuns"></div>
-  <div class="sb-foot"><button class="sb-item" id="settingsBtn" title="设置">⚙ 设置</button><button class="sb-item" id="sbHelp">? 怎么玩</button></div>
+  <div class="sb-foot"><button class="sb-item" id="settingsBtn" title="设置">⚙ 设置</button></div>
 </aside>
 <main>
   <div id="left">
@@ -357,7 +358,6 @@ body.zoomed main{gap:0}
           <div class="composer-left">
             <button class="model-chip" id="modelChip" title="当前模型">mock</button>
             <button class="slim act" id="quickSpec" title="看当前编排 JSON">{ }</button>
-            <button class="slim act" id="quickHelp" title="怎么玩？">?</button>
           </div>
           <button class="act primary" id="quickRun">▶ 运行</button>
         </div>
@@ -733,13 +733,9 @@ async function sendRaw(lines) {
     if (t2) t2.textContent = zh ? "运行记录" : "Runs";
     const nw = document.getElementById("sbNew");
     if (nw) nw.textContent = zh ? "＋ 新编排" : "＋ New graph";
-    const fh = document.getElementById("sbHelp");
-    if (fh) fh.textContent = zh ? "? 怎么玩" : "? How to play";
   }
   const _sbNew = document.getElementById("sbNew");
   if (_sbNew) _sbNew.onclick = () => sendRaw([JSON.stringify({cmd: "init", template: "sequential"})]);
-  const _sbHelp = document.getElementById("sbHelp");
-  if (_sbHelp) _sbHelp.onclick = () => document.getElementById("quickHelp").click();
 
 
 /* ---- advanced panel ---- */
@@ -808,7 +804,7 @@ async function sendRaw(lines) {
 (function () {
   var col = document.getElementById("sbCollapse");
   var exp = document.createElement("button");
-  exp.id = "sbExpand"; exp.textContent = "›"; exp.title = "展开边栏";
+  exp.id = "sbExpand"; exp.textContent = "›"; exp.title = "展开边栏"; exp.type = "button";
   document.body.appendChild(exp);
   if (col) col.addEventListener("click", function () { document.body.classList.add("sbcollapsed"); });
   exp.addEventListener("click", function () { document.body.classList.remove("sbcollapsed"); });
@@ -833,8 +829,6 @@ document.getElementById("quickRun").addEventListener("click", () => {
 });
 document.getElementById("quickSpec").addEventListener("click",
   () => sendRaw(['{"cmd":"get_spec"}']));
-document.getElementById("quickHelp").addEventListener("click",
-  () => add("assistant", T("help")));
 
 /* ---- raw form ---- */
 document.getElementById("f").addEventListener("submit", e => {
