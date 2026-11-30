@@ -150,7 +150,9 @@
     background: var(--panel);
     flex: 0 0 auto;
   }
-  .panel-head .right { margin-left: auto; letter-spacing: 0; text-transform: none; }
+  .panel-head .right { margin-left: auto; letter-spacing: 0; text-transform: none;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+  .panel-head #zoomCtl { flex: 0 0 auto; }
 
   /* ---------- graph ---------- */
   /* The diagram scales down to fit the panel, but only to a legibility floor
