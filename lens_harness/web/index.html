@@ -271,15 +271,15 @@
 
   /* state flows in from the graph: changed cards pop once, values fade up */
   .chcard { transition: box-shadow .3s ease, border-color .3s ease; }
-  .chcard.changed { animation: chin .45s ease-out 1; }
+  .chcard.fresh { animation: chin .45s ease-out 1; }
   @keyframes chin {
     0%   { transform: translateX(-14px); opacity: 0; box-shadow: 0 0 0 3px rgba(18,165,148,.35); }
     60%  { transform: none; opacity: 1; }
     100% { box-shadow: 0 0 0 0 rgba(18,165,148,0); }
   }
-  .chcard.changed .ch-val { animation: valin .45s ease-out 1; }
+  .chcard.fresh .ch-val { animation: valin .45s ease-out 1; }
   @keyframes valin { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; } }
-  @media (prefers-reduced-motion: reduce) { .chcard, .chcard.changed, .chcard.changed .ch-val { animation: none !important; transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .chcard, .chcard.fresh, .chcard.fresh .ch-val { animation: none !important; transition: none !important; } }
 
   .ch-tip { font-family: var(--sans); font-size: 10.5px; color: var(--ink-3); margin-top: 5px; }
   .ch-sub { font-family: var(--sans); font-size: 11px; color: var(--ink-3); margin: 2px 0 10px; }
@@ -1420,11 +1420,20 @@
     var html = ["<h4>" + t("channelsAt")(at) + "</h4>",
                 '<div class="ch-sub">' + t("stateSub") + "</div>",
                 '<div class="kv">'];
+    /* flash only channels that JUST became changed (compare with previous
+       paint): rebuilding innerHTML each step would otherwise restart the
+       animation on every already-changed card forever. */
+    var prevChanged = S.prevChangedKeys || [];
+    var fresh = keys.filter(function (k) {
+      return vm.changed.indexOf(k) >= 0 && prevChanged.indexOf(k) < 0;
+    });
+    S.prevChangedKeys = vm.changed.slice();
     keys.forEach(function (k) {
       var ch = vm.changed.indexOf(k) >= 0;
+      var isFresh = fresh.indexOf(k) >= 0;
       var red = reducerOf[k];
       var tip = red ? REDUCER_TIP[red] : null;
-      html.push('<div class="chcard' + (ch ? " changed" : "") + '">');
+      html.push('<div class="chcard' + (ch ? " changed" : "") + (isFresh ? " fresh" : "") + '">');
       html.push('<div class="ch-head">' +
                 '<span class="ch-name">' + esc(k) + "</span>" +
                 (red ? '<span class="ch-reducer">' + esc(red) + "</span>" : "") +
