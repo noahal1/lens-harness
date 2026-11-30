@@ -214,6 +214,16 @@
   #ioBubble .io-k { color: var(--ink-3); margin-right: 4px; }
   #ioBubble pre { margin: 2px 0 0; font-family: var(--mono); font-size: 10px; white-space: pre-wrap; word-break: break-all; color: var(--ink-2); }
   #ioBubble .io-out { color: var(--accent); }
+  /* streaming-token bubble: typed text appears right on the graph above the running node */
+  #tokBubble { position: absolute; max-width: 320px; background: var(--panel);
+    border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px;
+    box-shadow: 0 4px 14px rgba(15,17,21,.12); font-size: 11px; z-index: 6; pointer-events: none; }
+  #tokBubble .tk-title { font-weight: 600; color: var(--accent); margin-bottom: 3px; }
+  #tokBubble .tk-text { font-family: var(--mono); font-size: 10.5px; white-space: pre-wrap; word-break: break-word;
+    color: var(--ink-2); max-height: 110px; overflow: hidden; }
+  #tokBubble .tk-text::after { content: "▋"; color: var(--accent); animation: caret 1s steps(1) infinite; }
+  @keyframes caret { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { #tokBubble .tk-text::after { animation: none; } }
   #ioBubble::after { content: ""; position: absolute; left: var(--arw, 24px); bottom: -6px;
     width: 10px; height: 10px; background: var(--panel); border-right: 1px solid var(--accent);
     border-bottom: 1px solid var(--accent); transform: rotate(45deg); }
@@ -512,7 +522,7 @@
       <span id="lblGraph">graph</span>
       <span class="right" id="graphNote"></span>
     </div>
-    <div id="graphWrap"><svg id="graph" preserveAspectRatio="xMidYMid meet"></svg><div id="ioBubble" hidden></div></div>
+    <div id="graphWrap"><svg id="graph" preserveAspectRatio="xMidYMid meet"></svg><div id="ioBubble" hidden></div><div id="tokBubble" hidden></div></div>
     <div id="legend"></div>
   </section>
 
@@ -1284,7 +1294,29 @@
     host.style.setProperty("--arw", (nb.left - wrap.left + nb.width / 2 - left - 5) + "px");
   }
 
+  function paintTokBubble(vm) {
+    var host = $("#tokBubble");
+    var running = Object.keys(vm.running || {});
+    if (!running.length || S.upto < 0) { host.hidden = true; return; }
+    var node = running[0];
+    var toks = vm.tokens[node] || [];
+    if (!toks.length) { host.hidden = true; return; }
+    var svgNode = document.querySelector('g.node[data-node="' + node + '"]');
+    if (!svgNode) { host.hidden = true; return; }
+    var wrap = $("#graphWrap").getBoundingClientRect();
+    var nb = svgNode.getBoundingClientRect();
+    var zh = (function () { try { return localStorage.getItem("lens-lang") !== "en"; } catch (e) { return true; } })();
+    var txt = toks.join("");
+    host.innerHTML = '<div class="tk-title">' + esc(node) + (zh ? " 正在生成" : " streaming") + '</div>' +
+      '<div class="tk-text">' + esc(txt.length > 400 ? "…" + txt.slice(-400) : txt) + '</div>';
+    host.hidden = false;
+    var left = Math.max(8, Math.min(nb.left - wrap.left + nb.width / 2 - 140, wrap.width - 340));
+    host.style.left = left + "px";
+    host.style.top = Math.max(4, nb.top - wrap.top - host.offsetHeight - 10) + "px";
+  }
+
   function updateGraph(vm) {
+    paintTokBubble(vm);
     var svg = $("#graph");
     var nodes = svg.querySelectorAll("g.node");
     for (var i = 0; i < nodes.length; i++) {
