@@ -694,7 +694,7 @@
 
 <div id="builder">
   <div class="bbar">
-    <b style="font-size:13px">🧩 拖拽编排</b>
+    <b style="font-size:13px" id="bTitle"></b>
     <select id="baddType">
       <option value="transform">transform · 改写</option>
       <option value="llm">llm · 模型</option>
@@ -1228,6 +1228,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
   };
   function icon(name, size) {
+    var el = document.getElementById("bTitle"); if (el && !el.innerHTML) el.innerHTML = icon("puzzle") + " 拖拽编排";
     size = size || 14;
     return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || "") + '</svg>';
   }

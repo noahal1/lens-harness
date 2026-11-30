@@ -475,7 +475,7 @@ body.zoomed main{gap:0}
         <div class="status" id="setStatus"></div>
       </div>
       <div class="sec">
-        <h3>🧩 插件</h3>
+        <h3 id="plugTitle"></h3>
         <div id="plugList"></div>
         <div id="uiWidgets" class="ui-widget-host"></div>
       </div>
@@ -523,11 +523,11 @@ const I18N = {
     clearModel: "Use built-in mock",
     mockNow: "mock (template built-in)",
     requestFailed: "✗ request failed: ",
-    welcome: "Welcome to lens-harness 👋 Click any **template** on the left to create an orchestration, fill the input, press ▶ Run — the lens on the right replays it live: lit nodes = executing.\n",
+    welcome: "Welcome to lens-harness. Click any **template** on the left to create an orchestration, fill the input, press ▶ Run — the lens on the right replays it live: lit nodes = executing.\n",
     help: `Three ways to build your own:
-🧬 Drag — after a run, open "✎ Edit" in the lens: drag cards, wire ports, apply back
-💬 Chat — just say "add a node n2 that doubles the result"
-⌨️ Advanced — expand the panel under the input for JSON commands
+Drag — after a run, open "✎ Edit" in the lens: drag cards, wire ports, apply back
+Chat — just say "add a node n2 that doubles the result"
+Advanced — expand the panel under the input for JSON commands
 
 7 node types: llm (model call) · tool_loop (tool loop) · interrupt (human approval)
 · python (custom function) · transform (template rewrite) · map (per-item list) · subgraph (nested spec)`,
@@ -557,11 +557,11 @@ const I18N = {
     clearModel: "用回内置 mock",
     mockNow: "mock（模板内置）",
     requestFailed: "✗ 请求失败：",
-    welcome: "欢迎来到 lens-harness 👋 点左侧任一**模板**创建编排，输入后按「▶ 运行」，右侧 lens 实时播放：节点亮起 = 正在执行。\n",
+    welcome: "欢迎来到 lens-harness。点左侧任一**模板**创建编排，输入后按「▶ 运行」，右侧 lens 实时播放：节点亮起 = 正在执行。\n",
     help: `自己搭编排有三种方式：
-🧬 拖拽 — 运行后在右侧 lens 点「✎ 编排」，拖卡片、连线、一键应用
-💬 对话 — 直接说「加一个节点 n2，把结果翻倍」
-⌨️ 高级 — 展开输入框下的「高级」面板写 JSON 命令
+拖拽 — 运行后在右侧 lens 点「✎ 编排」，拖卡片、连线、一键应用
+对话 — 直接说「加一个节点 n2，把结果翻倍」
+高级 — 展开输入框下的「高级」面板写 JSON 命令
 
 节点类型 7 种：llm（模型调用）· tool_loop（工具循环）· interrupt（人工审批）
 · python（自定义函数）· transform（模板改写）· map（逐项处理列表）· subgraph（嵌套子编排）`,
@@ -591,6 +591,7 @@ function applyStatic() {
   document.getElementById("llmClear").textContent = T("useMock");
   const _advT = id => { const e = document.getElementById(id); if (e) e.textContent = T(id.replace("advT", "advT")); };
   document.getElementById("advTitle").textContent = T("advTitle");
+  document.getElementById("plugTitle").innerHTML = icon("plug") + " " + (lang()==="zh" ? "插件" : "Plugins");
   document.getElementById("advHint").textContent = T("advHint");
   document.getElementById("advTabBuild").textContent = T("advTabBuild");
   document.getElementById("advTabJson").textContent = T("advTabJson");
@@ -777,6 +778,17 @@ function paintDecision(msg) {
     wand: '<path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/>',
     layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
     chevron: '<path d="m9 18 6-6-6-6"/>',
+    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    split: '<path d="M16 3h5v5"/><path d="M8 3H3v5"/><path d="M12 22v8.5"/>',
+    bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+    compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+    mirror: '<path d="M12 3v18"/><path d="M5 7l7-4 7 4v10l-7 4-7-4z"/>',
+    map: '<path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.559-2.28a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/>',
+    scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+    message: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
+    keyboard: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.001"/><path d="M10 8h.001"/><path d="M14 8h.001"/><path d="M18 8h.001"/><path d="M8 12h.001"/><path d="M12 12h.001"/><path d="M16 12h.001"/><path d="M7 16h10"/>',
+    dna: '<path d="m10 16 1.5 1.5"/><path d="m14 8-1.5-1.5"/><path d="M15 2c-1.798 1.998-2.518 3.995-2.807 5.993"/><path d="m14.5 12.5 1 1"/><path d="M17 6h-5"/><path d="m16.192 4.808 1.5 1.5"/><path d="M19 10h-7"/><path d="m21.176 8.824 1.5 1.5"/><path d="M22 14c-1.798 1.998-2.518 3.995-2.807 5.993"/><path d="m8 22c1.798-1.998 2.518-3.995 2.807-5.993"/><path d="m9 18h5"/><path d="M9.5 11.5 8.5 10.5"/><path d="m11.5 15.5 1 1"/>',
     plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
   };
   window.icon = function (name, size) {
@@ -791,12 +803,12 @@ function paintDecision(msg) {
     const sbT = document.getElementById("sbTpls");
     if (sbT) {
       sbT.innerHTML = "";
-      const TPL_ICON = {"sequential": "⛓️", "graph_state": "🔀", "llm_tool_loop": "🤖",
-        "approval": "🛡️", "supervisor": "🧭", "reflection": "🪞", "plan_execute": "🗺️",
-        "debate": "⚖️"};
+      const TPL_ICON = {"sequential": "link", "graph_state": "split", "llm_tool_loop": "bot",
+        "approval": "shield", "supervisor": "compass", "reflection": "mirror", "plan_execute": "map",
+        "debate": "scale"};
       (window.__tpls || []).forEach(t => {
         const b = document.createElement("button");
-        b.innerHTML = '<span class="tpl-name">' + (TPL_ICON[t.name] || "🧩") + " " + t.name +
+        b.innerHTML = '<span class="tpl-name">' + (TPL_ICON[t.name] ? icon(TPL_ICON[t.name]) : icon("puzzle")) + " " + t.name +
           '</span><span class="tpl-desc">' + (zh ? t.desc : (t.desc_en || t.desc)).slice(0, 30) + '</span>';
         b.title = (zh ? t.desc : (t.desc_en || t.desc)) + "\n" +
           (zh ? "默认输入: " : "default input: ") + JSON.stringify(t.input || {});
@@ -822,7 +834,7 @@ function paintDecision(msg) {
         saved.forEach(t => {
           const b = document.createElement("button");
           b.className = "sb-item";
-          b.textContent = "🧬 " + t.name;
+          b.innerHTML = icon("dna") + " " + t.name;
           b.title = t.desc + "\n" + (zh ? "点击载入；Shift+点击删除" : "click to load; Shift+click to delete");
           b.onclick = (ev) => {
             if (ev.shiftKey) {
