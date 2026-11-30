@@ -226,6 +226,41 @@
   #ssBadge .ssn { color: var(--accent); font-weight: 600; margin-right: 6px; }
   #ssBadge .ssrun { color: var(--warn, #b8860b); }
 
+  /* ---- prism intro: white light enters the lens and disperses into spectrum ---- */
+  #prismIntro { position: fixed; inset: 0; z-index: 90; pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+    animation: prismOut .5s ease .75s forwards; }
+  #prismIntro .fog { position: absolute; inset: 0; background: #ffffff;
+    animation: fogFade .7s ease .1s forwards; }
+  #prismIntro .beam { position: absolute; left: -20%; top: 50%; width: 55%; height: 3px;
+    background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.95));
+    transform-origin: left center; transform: translateY(-50%) rotate(-16deg);
+    filter: blur(1px); animation: beamIn .45s cubic-bezier(.2,.8,.3,1) both; }
+  #prismIntro .prism { position: absolute; left: 42%; top: 50%; width: 64px; height: 58px;
+    transform: translate(-50%, -50%); }
+  #prismIntro .spectrum { position: absolute; left: 47%; top: 50%; height: 4px; width: 0;
+    border-radius: 2px; transform: translateY(-50%);
+    background: linear-gradient(90deg,
+      rgba(18,165,148,.95) 0%, rgba(83,185,171,.85) 18%, rgba(65,118,230,.8) 38%,
+      rgba(122,92,214,.75) 55%, rgba(214,92,152,.7) 72%, rgba(240,150,80,.6) 100%);
+    filter: blur(2px);
+    animation: spectrumGrow .55s cubic-bezier(.3,.7,.3,1) .28s forwards; }
+  @keyframes beamIn { from { width: 0; opacity: 0; } to { width: 55%; opacity: 1; } }
+  @keyframes spectrumGrow { to { width: 52%; } }
+  @keyframes fogFade { to { opacity: 0; } }
+  @keyframes prismOut { to { opacity: 0; visibility: hidden; } }
+  /* content refracts into place: tiny blur + colour fringing settling to sharp */
+  body.prisming main { animation: refract .8s cubic-bezier(.2,.8,.3,1) both; }
+  @keyframes refract {
+    0% { filter: blur(7px) url(#prismDisp); opacity: 0; transform: scale(.985); }
+    55% { filter: blur(2px) url(#prismDisp); opacity: 1; }
+    100% { filter: none; transform: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #prismIntro, body.prisming main { animation: none !important; }
+    #prismIntro { display: none; }
+  }
+
   /* checkpoint badge on the graph: which checkpoint is current and where it resumes */
   #cpBadge { position: absolute; background: var(--panel); border: 1px dashed var(--violet, #7a5cd6);
     border-radius: 8px; padding: 4px 9px; font-size: 10.5px; color: var(--ink-2);
@@ -547,6 +582,18 @@
       </span>
     </div>
     <div id="graphWrap"><svg id="graph" preserveAspectRatio="xMidYMid meet"></svg><div id="ioBubble" hidden></div><div id="tokBubble" hidden></div><div id="cpBadge" hidden></div><div id="ssBadge" hidden></div></div>
+  <div id="prismIntro" aria-hidden="true">
+    <div class="fog"></div>
+    <div class="beam"></div>
+    <svg class="prism" viewBox="0 0 64 58">
+      <defs><linearGradient id="prismG" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="rgba(255,255,255,.9)"/>
+        <stop offset="1" stop-color="rgba(18,165,148,.35)"/>
+      </linearGradient></defs>
+      <polygon points="32,4 58,52 6,52" fill="url(#prismG)" stroke="rgba(18,165,148,.6)" stroke-width="1.5"/>
+    </svg>
+    <div class="spectrum"></div>
+  </div>
     <div id="legend"></div>
   </section>
 
@@ -2032,5 +2079,21 @@
   wire();
   paint();
   connect(-1);
+
+  /* ---- prism intro: play when *entering* the lens (first trace in this tab
+     session). sessionStorage guard keeps refresh/replay from re-triggering. */
+  (function () {
+    var intro = $("#prismIntro");
+    if (!intro) return;
+    var seen = false;
+    try { seen = sessionStorage.getItem("prismSeen") === "1"; } catch (e) {}
+    if (seen) { intro.remove(); return; }
+    try { sessionStorage.setItem("prismSeen", "1"); } catch (e) {}
+    document.body.classList.add("prisming");
+    setTimeout(function () {
+      intro.remove();
+      document.body.classList.remove("prisming");
+    }, 1400);
+  })();
 })();
 </script>
