@@ -209,7 +209,7 @@
   .node.errored rect.box { stroke: var(--bad); stroke-width: 2; }
 
   /* node IO bubble: input -> output demo */
-  #ioBubble { position: absolute; max-width: 300px; background: var(--panel);
+  #ioBubble { position: absolute; max-width: 300px; max-height: calc(100% - 16px); overflow: auto; background: var(--panel);
     border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px;
     font-size: 11px; box-shadow: 0 4px 14px rgba(0,0,0,.12); z-index: 30;
     pointer-events: none; animation: bubIn .18s ease-out; }
@@ -1623,14 +1623,31 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     /* keep the bubble inside the panel: flip above the node when there is no
        room below (measured after render) */
     var gwEl = $("#graphWrap");
-    var below = nb.bottom - wrap.top + 10;
+    /* work in scroll-content coordinates so clamping survives panel scrolling */
+    var scTop = gwEl.scrollTop;
+    var nodeTop = nb.top - wrap.top + scTop;
+    var below = nodeTop + nb.height + 10;
     host.style.top = below + "px";
-    var bh = host.offsetHeight, room = gwEl.clientHeight - below;
-    if (bh > room && nb.top - wrap.top > bh + 14) {
-      host.style.top = Math.max(4, nb.top - wrap.top - bh - 12) + "px";
-    } else if (bh > room) {
-      host.style.top = Math.max(4, gwEl.clientHeight - bh - 6) + "px";
+    var bh = host.offsetHeight;
+    var visTop = Math.max(scTop, 0);                 /* first visible content y */
+    var visBottom = scTop + gwEl.clientHeight;       /* last visible content y  */
+    if (below + bh > visBottom) {
+      /* no room below: pin the bubble inside the visible window (flip above
+         the node when possible); max-height keeps bh within the viewport */
+      var flipped = nodeTop - bh - 12;
+      host.style.top = (flipped >= visTop + 4 &&
+                        flipped + bh <= visBottom)
+        ? flipped + "px"
+        : Math.max(visTop + 4, visBottom - bh - 6) + "px";
     }
+    /* re-clamp once the browser has laid the final content out */
+    requestAnimationFrame(function () {
+      var bh2 = host.offsetHeight;
+      var top2 = parseFloat(host.style.top) || 0;
+      if (top2 + bh2 > scTop + gwEl.clientHeight) {
+        host.style.top = Math.max(scTop + 4, scTop + gwEl.clientHeight - bh2 - 6) + "px";
+      }
+    });
     host.style.setProperty("--arw", (nb.left - wrap.left + nb.width / 2 - left - 5) + "px");
   }
 
