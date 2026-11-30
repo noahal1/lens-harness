@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>lens studio — 可视化编排工作台</title>
+<title>lens-harness — 可视化编排工作台</title>
 <!--
   The studio workbench: a conversational panel on the left, the read-only
   lens on the right (in an iframe — the lens stays a pure function of the
@@ -336,7 +336,7 @@ body.zoomed main{gap:0}
 <header>
   <button id="sbCollapse" title="收起边栏">☰</button>
   <div class="dot"></div>
-  <h1>lens studio</h1>
+  <h1>lens-harness</h1>
   <span class="chip" id="chipSpec"></span>
   <span class="chip" id="chipRuns"></span>
   <a href="#" id="langLink"></a>
@@ -490,7 +490,7 @@ const I18N = {
     clearModel: "Use built-in mock",
     mockNow: "mock (template built-in)",
     requestFailed: "✗ request failed: ",
-    welcome: "Welcome to lens studio! **Three steps** to your first run — start with a template button below.\n",
+    welcome: "Welcome to lens-harness! **Three steps** to your first run — start with a template button below.\n",
     help: `Three steps:
 ① Click a template button under "pick template" (hover for a description)
 ② Fill the run input (leave empty for the default), press "▶ Run"
@@ -528,7 +528,7 @@ Want to edit the orchestration? Expand "advanced" and send JSON commands, e.g.:
     clearModel: "用回内置 mock",
     mockNow: "mock（模板内置）",
     requestFailed: "✗ 请求失败：",
-    welcome: "欢迎来到 lens studio！**三步**就能跑起来，点下面的模板按钮开始。\n",
+    welcome: "欢迎来到 lens-harness！**三步**就能跑起来，点下面的模板按钮开始。\n",
     help: `三步上手：
 ① 点「选模板」里的一个按钮创建编排（鼠标停在按钮上有说明）
 ② 输入框填运行输入（留空就用模板默认值），点「▶ 运行」
@@ -549,7 +549,7 @@ function T(key) { return I18N[lang()][key]; }
 let LANG_BTN = null;  // set by applyStatic, re-created on toggle
 function applyStatic() {
   document.documentElement.lang = lang() === "zh" ? "zh" : "en";
-  document.title = lang() === "zh" ? "lens studio — 可视化编排工作台" : "lens studio — visual orchestration workbench";
+  document.title = lang() === "zh" ? "lens-harness — 可视化编排工作台" : "lens-harness — visual orchestration workbench";
   document.getElementById("llmModel").placeholder = T("modelPh");
   document.getElementById("llmKey").placeholder = T("keyPh");
   document.getElementById("llmSave").textContent = T("saveModel");
