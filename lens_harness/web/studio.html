@@ -93,6 +93,15 @@ button:active{transform:scale(.97)}
 #settings .row{display:flex;gap:8px;margin-top:14px}
 #settings .status{font:12px var(--sans);color:var(--ink-2);margin-top:10px;min-height:16px}
 #settings .status.ok{color:var(--accent)}
+#settings .freewrap{margin-top:16px;border-top:1px dashed var(--line);padding-top:12px}
+#settings .freewrap .ftitle{font:600 12.5px var(--sans);color:var(--ink);margin-bottom:6px}
+#settings .freewrap .fhint{font:11.5px var(--sans);color:var(--ink-3);margin-bottom:8px}
+#settings .freechip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);
+  border-radius:6px;padding:5px 10px;margin:0 8px 8px 0;background:none;cursor:pointer;
+  font:12px var(--sans);color:var(--ink-2)}
+#settings .freechip:hover{border-color:var(--accent-9);color:var(--ink)}
+#settings .freechip b{font-weight:600;color:var(--ink)}
+#settings .freewhere{font:11px var(--sans);color:var(--ink-3);margin-top:2px}
 #settings .panehead{margin:0 0 10px}
 #settings .langrow{display:flex;gap:8px;margin-top:8px}
 #settings .langrow .act.on{border-color:var(--accent);color:var(--accent);font-weight:600}
@@ -492,6 +501,12 @@ body.zoomed main{gap:0}
             <button class="act" id="llmClear"></button>
           </div>
           <div class="status" id="setStatus"></div>
+          <div class="freewrap" id="freeGuide">
+            <div class="ftitle" id="freeTitle"></div>
+            <div class="fhint" id="freeHint"></div>
+            <div id="freeChips"></div>
+            <div class="freewhere" id="freeWhere"></div>
+          </div>
         </div>
         <div class="pane" id="panePlugins">
           <h3 id="plugTitle" class="panehead"></h3>
@@ -549,6 +564,14 @@ const I18N = {
     genAboutTitle: "About", genAboutDesc: "a readable, LangGraph-style orchestration kernel with a replayable trace.",
     genSession: "Session: settings live in this server process' memory and reset on restart.",
     langBtnZh: "中文", langBtnEn: "English",
+    freeTitle: "Free tiers \u2014 start without spending anything",
+    freeHint: "Click a card to fill in provider + model. Grab a free API key at the provider console, paste it above, save.",
+    freeWhere: "Get keys at: openrouter.ai/keys \u00b7 bigmodel.cn (zhipu console) \u00b7 bailian.console.aliyun.com \u00b7 siliconflow.cn \u2014 ollama runs locally, no key.",
+    freeOr: "models with :free suffix, e.g. deepseek/deepseek-chat-v3:free",
+    freeZhipu: "glm-4-flash is free, no quota",
+    freeQwen: "free quota for new Bailian accounts (qwen-turbo / qwen-plus)",
+    freeOllama: "fully local and free, no key needed",
+    freeSilicon: "siliconflow.cn has free models (Qwen/Qwen2.5-7B-Instruct etc.)",
     setModelHint: "Pick a provider, give the model id, paste the API key. Held in this server process only, never echoed back.",
     modelProv: "Provider", setKeyLbl: "API key",
     fetchModels: "\u21bb Fetch list", fetchFail: "fetch failed", fetchNone: "no models returned",
@@ -588,6 +611,14 @@ Advanced — expand the panel under the input for JSON commands
     genAboutTitle: "关于", genAboutDesc: "一个可读的、LangGraph 风格的编排内核，配一份能被回放的 trace。",
     genSession: "会话说明：配置只保存在服务进程内存中，服务重启即清空。",
     langBtnZh: "中文", langBtnEn: "English",
+    freeTitle: "免费渠道 —— 不花钱也能把模型跑起来",
+    freeHint: "点一张卡片自动填好厂商和模型名；去对应平台注册个免费 API key，粘到上面保存即可。",
+    freeWhere: "key 在这里领：openrouter.ai/keys · bigmodel.cn（智谱开放平台）· bailian.console.aliyun.com（百炼）· siliconflow.cn —— ollama 本地跑，无需 key。",
+    freeOr: "带 :free 后缀的模型，如 deepseek/deepseek-chat-v3:free",
+    freeZhipu: "glm-4-flash 免费、不限量",
+    freeQwen: "百炼新账号有免费额度（qwen-turbo / qwen-plus）",
+    freeOllama: "完全本地免费，无需 key",
+    freeSilicon: "siliconflow.cn 有免费模型（Qwen/Qwen2.5-7B-Instruct 等）",
     setModelHint: "选择厂商、填模型名、粘贴 API key。只保存在服务进程内存中，不会回显。",
     modelProv: "厂商", setKeyLbl: "API key",
     fetchModels: "\u21bb 拉取列表", fetchFail: "拉取失败", fetchNone: "厂商没有返回模型",
@@ -643,6 +674,7 @@ function applyStatic() {
   document.getElementById("genAboutTitle").textContent = T("genAboutTitle");
   document.getElementById("genAboutDesc").textContent = T("genAboutDesc");
   document.getElementById("genSession").textContent = T("genSession");
+  paintFreeGuide();
   document.getElementById("advHint").textContent = T("advHint");
   document.getElementById("advTabBuild").textContent = T("advTabBuild");
   document.getElementById("advTabJson").textContent = T("advTabJson");
@@ -834,6 +866,7 @@ function paintDecision(msg) {
     bot: '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',
     shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
     compass: '<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+    zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
     mirror: '<path d="M12 3v18"/><path d="M5 7l7-4 7 4v10l-7 4-7-4z"/>',
     map: '<path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.559-2.28a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/>',
     scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
@@ -1115,6 +1148,48 @@ function setLangChoice(lg) {
   paintSidebar();
   paintGeneralPane();
   if (_sbSet) _sbSet.innerHTML = icon("settings") + " <span>" + (lg === "zh" ? "设置" : "Settings") + "</span>";
+}
+/* free-tier guide: click a chip -> fills provider + model */
+var FREE_PRESETS = [
+  {prov: "openrouter", model: "deepseek/deepseek-chat-v3:free", key: "freeOr"},
+  {prov: "zhipu",      model: "glm-4-flash",                    key: "freeZhipu"},
+  {prov: "qwen",       model: "qwen-turbo",                     key: "freeQwen"},
+  {prov: "ollama",     model: "llama3.2",                       key: "freeOllama"},
+  {prov: "__custom",   model: "Qwen/Qwen2.5-7B-Instruct",       key: "freeSilicon", base: "https://api.siliconflow.cn/v1"}
+];
+function paintFreeGuide() {
+  const host = document.getElementById("freeChips");
+  if (!host) return;
+  document.getElementById("freeTitle").textContent = T("freeTitle");
+  document.getElementById("freeHint").textContent = T("freeHint");
+  document.getElementById("freeWhere").textContent = T("freeWhere");
+  host.innerHTML = "";
+  FREE_PRESETS.forEach(pr => {
+    const b = document.createElement("button");
+    b.className = "freechip";
+    b.type = "button";
+    b.innerHTML = icon("zap") + " <b>" + esc(pr.prov) + "</b><span>" + esc(T(pr.key)) + "</span>";
+    b.title = pr.model;
+    b.addEventListener("click", () => {
+      const sel = document.getElementById("llmProvider");
+      if (![...sel.options].some(o => o.value === pr.prov)) {
+        const o = document.createElement("option");
+        o.value = pr.prov; o.textContent = pr.prov;
+        sel.appendChild(o);
+      }
+      sel.value = pr.prov;
+      syncBaseUrlField();
+      if (pr.base) document.getElementById("llmBaseUrl").value = pr.base;
+      document.getElementById("llmModel").value = pr.model;
+      document.getElementById("llmKey").focus();
+      const st = document.getElementById("setStatus");
+      st.textContent = lang() === "zh"
+        ? "\u2713 已填 " + pr.prov + " + " + pr.model + "：粘贴 key 后点保存"
+        : "\u2713 filled " + pr.prov + " + " + pr.model + ": paste your key and save";
+      st.className = "status ok";
+    });
+    host.appendChild(b);
+  });
 }
 document.getElementById("langZh").addEventListener("click", () => setLangChoice("zh"));
 document.getElementById("langEn").addEventListener("click", () => setLangChoice("en"));
