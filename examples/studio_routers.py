@@ -49,26 +49,26 @@ def pop_task(state, ctx):
 def do_work(state, ctx):
     """worker: pretend to execute the current task (deterministic mock)."""
     return {"result": f"done: {state.get('current', '')}",
-            "log": [f"worked on {state.get('current', '')}"]}
+            "log": [f"已处理 {state.get('current', '')}"]}
 
 def critique(state, ctx):
     """reflection critic: pass on round>=2, reject earlier (demo script)."""
     r = state.get("rounds", 0)
     return {"verdict": "pass" if r >= 2 else "reject",
-            "notes": f"review round {r}: " + ("ok" if r >= 2 else "needs another pass")}
+            "notes": f"第 {r} 轮评审: " + ("通过" if r >= 2 else "需要再改")}
 
 def revise(state, ctx):
-    return {"draft": f"v{state.get('rounds', 0) + 1}: improved draft",
+    return {"draft": f"v{state.get('rounds', 0) + 1}: 修改后的稿子",
             "rounds": state.get("rounds", 0) + 1}
 
 def draft_v1(state, ctx):
-    return {"draft": "v0: first draft", "rounds": 0, "verdict": "reject"}
+    return {"draft": "v0: 初稿", "rounds": 0, "verdict": "reject"}
 
 def next_step(state, ctx):
     """plan-and-execute: shift one step off the plan into results."""
     plan = list(state.get("plan") or [])
     step = plan.pop(0) if plan else ""
-    return {"plan": plan, "results": [f"ran {step}"],
+    return {"plan": plan, "results": [f"已执行 {step}"],
             "rounds": state.get("rounds", 0) + 1}
 
 def make_plan(state, ctx):
@@ -76,7 +76,7 @@ def make_plan(state, ctx):
     return {"plan": plan, "rounds": 0}
 
 def debate_a(state, ctx):
-    return {"log": ["A argues"], "rounds": state.get("rounds", 0) + 1}
+    return {"log": ["A 方发言"], "rounds": state.get("rounds", 0) + 1}
 
 def debate_b(state, ctx):
-    return {"log": ["B rebuts"]}
+    return {"log": ["B 方反驳"]}

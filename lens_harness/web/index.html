@@ -169,7 +169,7 @@
   .edge path { fill: none; stroke: var(--line-2); stroke-width: 1.5; transition: stroke .25s ease, stroke-width .25s ease; }
   .edge.cond path { stroke-dasharray: 5 4; }
   .edge.taken path { stroke: #53b9ab; }
-  .edge.hot path { stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: none; filter: drop-shadow(0 0 4px rgba(18,165,148,.45)); animation: hotglow 1.6s ease-in-out infinite; }
+  .edge.hot path { stroke: var(--accent); stroke-width: 2.2; stroke-dasharray: none; filter: drop-shadow(0 0 4px rgba(18,165,148,.45)); animation: hotglow 1.6s ease-in-out 2; }
   @keyframes hotglow { 0%,100% { filter: drop-shadow(0 0 3px rgba(18,165,148,.35)); } 50% { filter: drop-shadow(0 0 7px rgba(18,165,148,.6)); } }
   text.elabel { fill: var(--ink-3); font-family: var(--sans); font-size: 10px; text-anchor: middle; }
   text.elabel.taken { fill: var(--accent); }
@@ -195,7 +195,7 @@
   .node.active .ring { opacity: 1; }
   .node .ring {
     fill: none; stroke: var(--accent); stroke-width: 1.2; opacity: 0;
-    animation: ring 1.5s ease-out infinite;
+    animation: ring 1.5s ease-out 3;
   }
   @keyframes ring { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.09); } }
   .node.terminal rect.box { fill: var(--panel-2); stroke-dasharray: 3 3; }
@@ -482,7 +482,6 @@
   <span class="gname" id="gname">—</span>
   <span class="meta" id="runmeta"></span>
   <span class="spacer"></span>
-  <a class="chip" href="/" id="studioLink" style="text-decoration:none;cursor:pointer"></a>
   <div id="runsWrap" style="position:relative">
     <button class="chip" id="runsBtn" title="" style="cursor:pointer"></button>
     <div id="runsMenu" style="display:none;position:absolute;right:0;top:26px;z-index:20;
@@ -1841,8 +1840,6 @@
 
   /* i18n: fill every static string, then keep the toggle's own label fresh. */
   function applyStaticTexts() {
-    $("#studioLink").textContent = t("studioLink");
-    $("#studioLink").title = t("studioTip");
     $("#runsBtn").textContent = t("runsMenu") + " \u25be";
     $("#runsBtn").title = t("runsMenuTip");
     $("#lblGraph").textContent = t("graph");
