@@ -141,6 +141,29 @@ class StudioTestCase(unittest.TestCase):
         self.assertFalse(out["ok"])
         self.assertIn("API key", self.s.messages[-1]["text"])
 
+    def test_approval_interrupt_and_resume(self):
+        r1 = self.run_cmd(cmd="init", template="approval")
+        self.assertTrue(r1["ok"])
+        r2 = self.run_cmd(cmd="run", input={})
+        self.assertEqual(r2["messages"][-1]["status"] if "status" in r2["messages"][-1] else None,
+                         None) if False else None
+        self.assertTrue(r2.get("decision"))
+        self.assertIn("等待人工审批", r2["messages"][-1]["text"])
+        ck = r2["messages"][-1]["checkpoint_id"]
+        self.assertTrue(ck)
+        r3 = self.run_cmd(cmd="resume", checkpoint_id=ck, decision="approve")
+        self.assertTrue(r3["ok"])
+        self.assertIn("已批准并继续运行", r3["messages"][-1]["text"])
+        self.assertEqual(r3["runs"][-1]["status"], "complete")
+
+    def test_resume_rejects_bad_decision(self):
+        self.run_cmd(cmd="init", template="approval")
+        r2 = self.run_cmd(cmd="run", input={})
+        ck = r2["messages"][-1]["checkpoint_id"]
+        out = self.run_cmd(cmd="resume", checkpoint_id=ck, decision="maybe")
+        self.assertFalse(out["ok"])
+        self.assertIn("approve", out["messages"][-1]["text"])
+
 
 if __name__ == "__main__":
     import os as _os

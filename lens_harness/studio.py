@@ -475,9 +475,76 @@ class StudioSession:
                  if not k.startswith("__")}
         line += "\nfinal state: " + json.dumps(final, ensure_ascii=False)[:600]
         self.say("assistant", line, {"run": record})
-        return {"ok": result.status == "complete", "messages": self.messages[-1:],
-                "spec": self.spec, "runs": self.runs, "trace": trace_path,
-                "run_id": result.run_id}
+        reply = {"ok": result.status == "complete", "messages": self.messages[-1:],
+                 "spec": self.spec, "runs": self.runs, "trace": trace_path,
+                 "run_id": result.run_id}
+        if result.status == "interrupted":
+            # Human approval gate: surface the pending question as a dedicated
+            # message so the UI can render approve/reject buttons.
+            ckpt_id = result.checkpoints[-1].checkpoint_id if result.checkpoints else None
+            intr = (result.state or {}).get("__interrupt__") or {}
+            question = None
+            if isinstance(intr, dict):
+                pl = intr.get("payload") or intr.get("data") or {}
+                question = pl.get("question") if isinstance(pl, dict) else None
+            if not question:
+                question = "该编排在此暂停，等待人工审批。"
+            self.say("assistant", "⏸ **等待人工审批**\n" + str(question),
+                     {"decision": True, "checkpoint_id": ckpt_id})
+            reply["messages"] = self.messages[-1:]
+            reply["decision"] = True
+        return reply
+
+
+
+    def _cmd_resume(self, payload: dict) -> dict:
+        """Approve/reject a paused run: {"cmd":"resume","checkpoint_id":...,
+        "decision":"approve"|"reject"}. Approve resumes with an empty payload;
+        reject resumes with decision=rejected written into the run."""
+        import json as _json
+        checkpoint_id = payload.get("checkpoint_id")
+        decision = str(payload.get("decision") or "approve").strip().lower()
+        if decision not in ("approve", "reject"):
+            raise ValueError('decision 必须是 "approve" 或 "reject"')
+        if not checkpoint_id:
+            raise ValueError("缺 checkpoint_id —— 它在 interrupt 提示里给出")
+        from .events import ListSink
+        from .checkpoint import CheckpointStore
+        from .runtime import RunConfig, Runtime
+        store = CheckpointStore(os.path.join(self.trace_dir, "checkpoints"))
+        ckpt = store.load(checkpoint_id)
+        if ckpt is None:
+            raise FileNotFoundError(f"找不到检查点 {checkpoint_id}")
+        spec = self.spec or {}
+        graph = dsl.build_graph(spec, llm_spec=(
+            f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None))
+        sink = ListSink()
+        runtime = Runtime(graph.compile(), store, sink)
+        pay = {"decision": "approved" if decision == "approve" else "rejected"} \
+            if any(c == "decision" for c in (spec.get("state") or {})) else None
+        result = runtime.resume(checkpoint_id, payload=pay, config=RunConfig(thread_id="studio"))
+        trace_path = os.path.join(self.trace_dir, f"{result.run_id}.jsonl")
+        with open(trace_path, "w", encoding="utf-8") as fh:
+            for event in sink.events:
+                fh.write(event.to_json() + "\n")
+        record = {
+            "run_id": result.run_id, "trace": trace_path, "status": result.status,
+            "supersteps": result.supersteps, "error": result.error,
+            "state": result.state, "ts": time.time(), "resumed_from": checkpoint_id,
+        }
+        self.runs.append(record)
+        line = (f"▶ 已{'批准' if decision == 'approve' else '拒绝'}并继续运行："
+                f"status={result.status} supersteps={result.supersteps}\ntrace: {trace_path}")
+        final = {k: v for k, v in (result.state or {}).items() if not k.startswith("__")}
+        if final:
+            line += "\nfinal state: " + _json.dumps(final, ensure_ascii=False)[:600]
+        self.say("assistant", line, {"run": record})
+        reply = {"ok": result.status == "complete", "messages": self.messages[-1:],
+                 "spec": self.spec, "runs": self.runs, "trace": trace_path,
+                 "run_id": result.run_id}
+        if result.status == "interrupted":
+            reply["decision"] = True
+        return reply
 
 
 def create_session(trace_dir: str | None = None) -> StudioSession:

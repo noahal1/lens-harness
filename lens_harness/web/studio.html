@@ -179,6 +179,12 @@ button:active{transform:scale(.97)}
   }
 
   .msg { border-radius: 12px; max-width: 100%; }
+  .msg.quiet { background: transparent; border: none; color: var(--dsh-label-3); font-size: 12px; padding: 2px 12px; }
+  .decisionRow { display: flex; gap: 8px; justify-content: center; padding: 6px 0; }
+  .decBtn { border: none; border-radius: 10px; height: 32px; padding: 0 18px; font-size: 13px; cursor: pointer; }
+  .decBtn.ok { background: var(--dsh-brand-ink); color: #fff; }
+  .decBtn.no { background: transparent; border: 1px solid var(--dsh-border-l3); color: var(--dsh-brand-ink); }
+  .decBtn:hover { opacity: .85; }
   .msg.user { background: var(--dsh-bubble-user); border: none; border-top-right-radius: 20px; }
   .msg.assistant { background: transparent; border: 1px solid var(--dsh-border-l1); }
   .msg.assistant.error { border-color: #ef4444aa; }
@@ -687,6 +693,8 @@ async function sendRaw(lines, opts) {
     try {
       const res = await api(payload);
       for (const m of res.messages || []) add(m.role === "user" ? "user" : "assistant", m.text, m);
+      const dec = (res.messages || []).find(m => m.decision);
+      if (dec) paintDecision(dec);
       refreshChips(res);
       maybeLoadLens(res);
     } catch (e) {
@@ -695,6 +703,36 @@ async function sendRaw(lines, opts) {
   }
 }
 
+
+/* ---- human approval: approve / reject buttons under the interrupt notice ---- */
+function paintDecision(msg) {
+  const old = document.getElementById("decisionRow");
+  if (old) old.remove();
+  const row = document.createElement("div");
+  row.id = "decisionRow";
+  row.className = "decisionRow";
+  const ck = msg.checkpoint_id || "";
+  const mk = (label, val, cls) => {
+    const b = document.createElement("button");
+    b.className = "decBtn " + cls;
+    b.textContent = label;
+    b.addEventListener("click", async () => {
+      row.remove();
+      add("user", label, {quiet: true});
+      try {
+        const res = await api({cmd: "resume", checkpoint_id: ck, decision: val});
+        for (const m of res.messages || []) add(m.role === "user" ? "user" : "assistant", m.text, m);
+        refreshChips(res);
+        maybeLoadLens(res);
+      } catch (e) { add("assistant", T("requestFailed") + e.message, {error: true}); }
+    });
+    return b;
+  };
+  row.appendChild(mk("✓ 批准", "approve", "ok"));
+  row.appendChild(mk("✗ 拒绝", "reject", "no"));
+  document.getElementById("chat").appendChild(row);
+  row.scrollIntoView({behavior: "smooth", block: "end"});
+}
 
 /* Codex-style composer: autosize textarea, Enter-to-run */
 (function () {
