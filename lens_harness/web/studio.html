@@ -158,6 +158,7 @@ button:active{transform:scale(.97)}
   .sb-foot { margin-top:auto; display:flex; flex-direction:column; gap:2px; border-top:1px solid var(--dsh-border-l1); padding-top:8px; }
 
   /* center column: conversation max 760px like DSH */
+  #toolbar { width: min(100%, 760px); margin: 0 auto; align-self: center; }
   #left { width: auto; min-width: 0; background: #fff; border-right: none; flex: 1; }
 
 
@@ -576,7 +577,7 @@ function applyStatic() {
   document.getElementById("quickInput").placeholder = T("inputPh");
   document.getElementById("quickRun").textContent = T("runBtn");
   document.getElementById("quickSpec").textContent = T("specBtn");
-  document.getElementById("quickHelp").textContent = T("helpBtn");
+  var _qh = document.getElementById("quickHelp"); if (_qh) _qh.textContent = T("helpBtn");
   document.querySelector("details.raw summary").textContent = T("adv");
   document.getElementById("send").textContent = T("send");
   document.getElementById("lensLabel").textContent = T("lensBar");
