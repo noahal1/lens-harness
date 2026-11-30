@@ -1413,9 +1413,13 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   });
   function bSpec() {
     var spec = { name: "builder-flow", state: {}, nodes: {}, entry: B.nodes.length ? B.nodes[0].name : "", edges: {} };
+    var chans = {};
     B.nodes.forEach(function (n) {
+      Object.keys(n.set || {}).forEach(function (k) { chans[k] = "str"; });
       spec.nodes[n.name] = { type: n.type, kind: n.type, desc: n.desc, set: n.set || {} };
     });
+    Object.keys(B.input || {}).forEach(function (k) { chans[k] = "str"; });
+    spec.state = chans;
     B.edges.forEach(function (e) {
       var cur = spec.edges[e[0]];
       if (cur === undefined) spec.edges[e[0]] = e[1];

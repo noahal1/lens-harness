@@ -615,6 +615,18 @@ class StudioSession:
             raise ValueError("spec 里没有 nodes")
         if not spec.get("entry"):
             spec["entry"] = sorted(spec["nodes"])[0]
+        if not spec.get("state"):
+            # derive channels from node writes + default input (all str)
+            chans: dict[str, str] = {}
+            for node in spec["nodes"].values():
+                for k in (node.get("set") or {}):
+                    if k.isidentifier():
+                        chans[k] = "str"
+            for k in (payload.get("input") or {}):
+                if isinstance(k, str) and k.isidentifier():
+                    chans[k] = "str"
+            if chans:
+                spec["state"] = chans
         self.default_input = payload.get("input") or {}
         self.spec = spec
         self.runs = []
