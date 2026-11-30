@@ -806,7 +806,10 @@ async function sendRaw(lines) {
   var exp = document.createElement("button");
   exp.id = "sbExpand"; exp.textContent = "›"; exp.title = "展开边栏"; exp.type = "button";
   document.body.appendChild(exp);
-  if (col) col.addEventListener("click", function () { document.body.classList.add("sbcollapsed"); });
+  if (col) col.addEventListener("click", function () {
+    // ☰ toggles: collapse when open, expand when collapsed (the edge tab is small and easy to miss)
+    document.body.classList.toggle("sbcollapsed");
+  });
   exp.addEventListener("click", function () { document.body.classList.remove("sbcollapsed"); });
 })();
 
