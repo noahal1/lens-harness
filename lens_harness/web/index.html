@@ -230,12 +230,14 @@
   #prismIntro { position: fixed; inset: 0; z-index: 90; pointer-events: none;
     display: flex; align-items: center; justify-content: center; }
   body.prisming #prismIntro { animation: prismOut .5s ease .75s forwards; }
-  #prismIntro .fog { position: absolute; inset: 0; background: #ffffff; }
+  #prismIntro .fog { position: absolute; inset: 0;
+    background: linear-gradient(180deg, #eef3f6 0%, #f7fafb 60%, #ffffff 100%); }
   body.prisming #prismIntro .fog { animation: fogFade .7s ease .1s forwards; }
-  #prismIntro .beam { position: absolute; left: -20%; top: 50%; width: 55%; height: 3px;
-    background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.95));
+  #prismIntro .beam { position: absolute; left: -20%; top: 50%; width: 55%; height: 4px;
+    background: linear-gradient(90deg, rgba(255,255,255,0), #0f1115 55%, rgba(255,255,255,.9));
     transform-origin: left center; transform: translateY(-50%) rotate(-16deg);
-    filter: blur(1px); opacity: 0; }
+    filter: blur(1.2px); opacity: 0;
+    box-shadow: 0 0 12px rgba(18,165,148,.8), 0 0 30px rgba(18,165,148,.35); }
   body.prisming #prismIntro .beam { animation: beamIn .45s cubic-bezier(.2,.8,.3,1) both; }
   #prismIntro .prism { position: absolute; left: 42%; top: 50%; width: 64px; height: 58px;
     transform: translate(-50%, -50%); opacity: 0; }
@@ -247,7 +249,8 @@
       rgba(122,92,214,.75) 55%, rgba(214,92,152,.7) 72%, rgba(240,150,80,.6) 100%);
     filter: blur(2px);
     opacity: 0; }
-  body.prisming #prismIntro .spectrum { animation: spectrumGrow .55s cubic-bezier(.3,.7,.3,1) .28s forwards; }
+  body.prisming #prismIntro .spectrum { animation: spectrumGrow .55s cubic-bezier(.3,.7,.3,1) .22s forwards;
+    box-shadow: 0 0 18px rgba(18,165,148,.5); }
   @keyframes beamIn { from { width: 0; opacity: 0; } to { width: 55%; opacity: 1; } }
   @keyframes spectrumGrow { to { width: 52%; } }
   @keyframes fogFade { to { opacity: 0; } }
@@ -593,7 +596,8 @@
         <stop offset="0" stop-color="rgba(255,255,255,.9)"/>
         <stop offset="1" stop-color="rgba(18,165,148,.35)"/>
       </linearGradient></defs>
-      <polygon points="32,4 58,52 6,52" fill="url(#prismG)" stroke="rgba(18,165,148,.6)" stroke-width="1.5"/>
+      <polygon points="32,4 58,52 6,52" fill="url(#prismG)" stroke="#12a594" stroke-width="2"/>
+      <polygon points="32,10 51,48 13,48" fill="none" stroke="rgba(255,255,255,.8)" stroke-width="1"/>
     </svg>
     <div class="spectrum"></div>
   </div>
