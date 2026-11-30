@@ -2089,14 +2089,10 @@
   (function () {
     var intro = $("#prismIntro");
     if (!intro) return;
-    var seen = false;
-    try { seen = sessionStorage.getItem("prismSeen") === "1"; } catch (e) {}
-    if (seen) { intro.remove(); return; }
     var tries = 0;
     (function waitGraph() {
       var built = document.querySelector("#graph g.node");
       if (!built && tries++ < 200) { setTimeout(waitGraph, 25); return; }  /* up to 5s */
-      try { sessionStorage.setItem("prismSeen", "1"); } catch (e) {}
       document.body.classList.add("prisming");
       setTimeout(function () {
         intro.remove();
