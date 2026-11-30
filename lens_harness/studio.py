@@ -227,7 +227,7 @@ class StudioSession:
                     return self._fail(ValueError(f"未知命令 {cmd!r}；可用："
                         "init/add_node/set_node/remove_node/set_entry/"
                         "set_edge/remove_edge/run/get_spec/reset/"
-                        "set_llm/llm_status/save_orchestration/"
+                        "set_llm/llm_status/save_orchestration/load_spec/"
                         "list_orchestrations/delete_orchestration"), cmd or "?")
                 return handler(payload)
             except Exception as exc:  # noqa: BLE001 - errors go to the chat
@@ -602,6 +602,23 @@ class StudioSession:
         if not n:
             raise ValueError("编排名只能用中文/字母/数字/连字符")
         return n[:40]
+
+    def _cmd_load_spec(self, payload: dict) -> dict:
+        """Replace the whole current spec (used by the lens drag-drop builder)."""
+        import copy
+        spec = copy.deepcopy(payload.get("spec") or {})
+        for k in ("desc", "desc_en", "input"):
+            spec.pop(k, None)  # studio metadata, not spec fields
+        if not spec.get("nodes"):
+            raise ValueError("spec 里没有 nodes")
+        if not spec.get("entry"):
+            spec["entry"] = sorted(spec["nodes"])[0]
+        self.default_input = payload.get("input") or {}
+        self.spec = spec
+        self.runs = []
+        self.say("user", "load_spec builder")
+        n, e = len(spec["nodes"]), len(spec.get("edges") or {})
+        return self._ok(f"✓ 已从拖拽画布载入编排：{n} 个节点、{e} 条边，入口 {spec['entry']}。\n可直接 ▶ 运行，或点 💾 保存为模板。")
 
     def _cmd_save_orchestration(self, payload: dict) -> dict:
         """Save the current spec (plus its default input) as a named,

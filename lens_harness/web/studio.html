@@ -156,6 +156,7 @@ button:active{transform:scale(.97)}
     box-shadow: inset 2px 0 0 var(--dsh-blue); border-radius: 0 8px 8px 0; }
   .sb-runs button .st { color: var(--dsh-label-3); font-size:11px; margin-left:6px; }
   .sb-runs button.on { background: var(--dsh-bubble-user); }
+  .ic { vertical-align: -2px; }
   .sb-foot { margin-top:auto; display:flex; flex-direction:column; gap:2px; border-top:1px solid var(--dsh-border-l1); padding-top:8px; }
 
   /* center column: conversation max 760px like DSH */
@@ -367,7 +368,7 @@ body.zoomed main{gap:0}
   <div class="sb-sec" id="sbRunSec">运行记录</div>
   <div class="sb-my" id="sbMy"></div>
   <div class="sb-runs" id="sbRuns"></div>
-  <div class="sb-foot"><button class="sb-item" id="settingsBtn" title="设置">⚙ 设置</button></div>
+  <div class="sb-foot"><button class="sb-item" id="settingsBtn" title="设置"></button></div>
 </aside>
 <main>
   <div id="left">
@@ -378,7 +379,7 @@ body.zoomed main{gap:0}
         <div class="composer-bar">
           <div class="composer-left">
             <button class="model-chip" id="modelChip" title="当前模型">mock</button>
-            <button class="slim act" id="quickSave" title="💾 保存当前编排名为可复用模板">💾</button><button class="slim act" id="quickSpec" title="看当前编排 JSON">{ }</button>
+            <button class="slim act" id="quickSave" title="保存当前编排为可复用模板"></button><button class="slim act" id="quickSpec" title="看当前编排 JSON">{ }</button>
           </div>
           <button class="act primary" id="quickRun">▶ 运行</button>
         </div>
@@ -602,7 +603,7 @@ function applyStatic() {
   document.getElementById("advNote").textContent = T("advNote");
   document.getElementById("quickInput").placeholder = T("inputPh");
   document.getElementById("quickRun").textContent = T("runBtn");
-  document.getElementById("quickSpec").textContent = T("specBtn");
+  document.getElementById("quickSpec").innerHTML = icon("brace") + " " + T("specBtn");
   var _qh = document.getElementById("quickHelp"); if (_qh) _qh.textContent = T("helpBtn");
   document.querySelector("details.raw summary").textContent = T("adv");
   document.getElementById("send").textContent = T("send");
@@ -765,6 +766,26 @@ function paintDecision(msg) {
   autosize();
 })();
 
+  /* ---- inline icon set (Lucide path data, ISC license, embedded - no CDN) ---- */
+  window.ICONS = {
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
+    puzzle: '<path d="M19.439 7.85c-.049.193-.093.335-.135.434a2.4 2.4 0 0 1-.46.685l-6.09 6.09a1 1 0 0 1-1.414 0l-6.09-6.09a2.4 2.4 0 0 1-.46-.685c-.042-.099-.086-.24-.135-.434a2.4 2.4 0 0 1 .608-2.327L7.733 3.06a1 1 0 0 1 1.414 0l1.414 1.414a1 1 0 0 0 1.414 0l1.414-1.414a1 1 0 0 1 1.414 0l1.414 1.414a1 1 0 0 0 1.414 0l1.414-1.414a1 1 0 0 1 1.414 0l2.46 2.46a2.4 2.4 0 0 1 .608 2.326z"/>',
+    play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    menu: '<line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>',
+    brace: '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>',
+    wand: '<path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/>',
+    layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+    chevron: '<path d="m9 18 6-6-6-6"/>',
+    plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  };
+  window.icon = function (name, size) {
+    size = size || 14;
+    return '<svg class="ic" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || "") + '</svg>';
+  };
+
   // ===== DSH sidebar wiring =====
   let curTplName = null;
   function paintSidebar() {
@@ -834,7 +855,7 @@ function paintDecision(msg) {
     if (t1) t1.textContent = zh ? "模板" : "Templates";
     if (t2) t2.textContent = zh ? "运行记录" : "Runs";
     const nw = document.getElementById("sbNew");
-    if (nw) nw.textContent = zh ? "＋ 新编排" : "＋ New graph";
+    if (nw) nw.innerHTML = icon("plus") + " " + (zh ? "新编排" : "New graph");
   }
   const _sbNew = document.getElementById("sbNew");
   if (_sbNew) _sbNew.onclick = () => sendRaw([JSON.stringify({cmd: "init", template: "sequential"})]);
@@ -923,6 +944,8 @@ async function buildTemplateButtons() {
     paintSidebar();
   } catch (e) { /* toolbar stays raw-only if templates listing fails */ }
 }
+var _qr = document.getElementById("quickRun");
+if (_qr && !_qr.dataset.ic) { _qr.innerHTML = icon("play") + " <span>" + (_qr.textContent.replace(/^[^\w\u4e00-\u9fff]+/, "")).trim() + "</span>"; _qr.dataset.ic = 1; }
 document.getElementById("quickRun").addEventListener("click", () => {
   const raw = document.getElementById("quickInput").value.trim();
   const payload = {cmd: "run"};
@@ -936,6 +959,13 @@ document.getElementById("quickRun").addEventListener("click", () => {
 document.getElementById("quickSpec").addEventListener("click",
   () => sendRaw(['{"cmd":"get_spec"}']));
 
+window.addEventListener("message", function (ev) {
+  var d = ev.data || {};
+  if (d.type === "lens:spec" && d.spec) {
+    sendRaw([JSON.stringify({cmd: "load_spec", spec: d.spec, input: d.input || {}})], {quiet: true});
+  }
+});
+document.getElementById("quickSave").innerHTML = icon("save");
 document.getElementById("quickSave").addEventListener("click", () => {
   const name = (window.prompt(lang() === "zh" ? "给这个编排起个名字（中文/字母/数字）：" : "Name this orchestration:") || "").trim();
   if (!name) return;
@@ -978,6 +1008,8 @@ function openSettings() {
   openPlugins();
 }
 function closeSettings() { settingsEl.classList.remove("open"); }
+var _sbSet = document.getElementById("settingsBtn");
+if (_sbSet) _sbSet.innerHTML = icon("settings") + " <span>" + (lang() === "zh" ? "设置" : "Settings") + "</span>";
 document.getElementById("settingsBtn").addEventListener("click", openSettings);
 
 /* ---- plugins (DSH-style capability packs) ---- */
