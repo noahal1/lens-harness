@@ -110,7 +110,7 @@ py -3.13 -m tests.test_flows
 8/8 passed
 ```
 
-`test_kernel.py` 是内核自测（25 项），`test_flows.py` 是流程自测（8 项：interrupt/resume + LLM adapter），`test_serve.py` 是传输层自测（31 项：SSE 帧、断点续传、流必须真的结束、页面纯度）。都是纯标准库断言，**不需要 pytest**。
+`test_kernel.py` 是内核自测（30 项），`test_flows.py` 是流程自测（9 项：interrupt/resume + LLM adapter），`test_serve.py` 是传输层自测（31 项：SSE 帧、断点续传、流必须真的结束、页面纯度）。都是纯标准库断言，**不需要 pytest**。
 
 ### 2. 跑一遍示例，生成一份 trace
 
@@ -171,7 +171,7 @@ checkpoint DAG
 | `run <mod:attr> [--input JSON] [--trace-dir DIR] [--llm SPEC]` | 跑示例，写 trace 并渲染 |
 | `run --graph spec.json [--input JSON]` | 跑一个 JSON 编排的 agent（见「用 JSON 编排 agent」） |
 
-浏览器里还有第三页：`serve` 启动后访问 **`/studio`**——对话式编排工作台（左边结构化命令聊天，右边实时 lens），详见「Studio：浏览器里编排 agent」一节。
+浏览器里还有：`serve` 启动后访问 **`/`**（即 `/studio`）——对话式编排工作台（左边结构化命令聊天，右边实时 lens），详见「Studio：浏览器里编排 agent」一节。
 
 下面的命令块里 `<trace>` 都换成你自己的那份 jsonl 路径（本文样例用 `traces/r_c22281d6.jsonl`）。
 
@@ -276,6 +276,8 @@ lens-harness/
 │   ├── compare.py         # ★ M3 trace 对比：归一化 + 对齐 + diff（只 import events）
 │   ├── studio.py          # ★ Studio：对话式编排会话（命令 → 改 spec → run_spec）
 │   ├── serve.py           # 把同一份 trace 用 SSE 推给浏览器（第 12 节）；双 trace 时加 /compare + /api/diff；另有 /studio + POST /api/studio
+│   ├── dsl.py             # ★ M4 JSON 编排 DSL：spec → StateGraph，错误报 JSON 路径
+│   ├── plugins.py         # 插件注册表：能力工具 / UI 小部件 / 自定义节点类型
 │   ├── web/
 │   │   ├── index.html     # ★ 浏览器渲染器：单文件、零依赖、零构建
 │   │   ├── compare.html   # ★ M3 对比页：吃 /api/diff 的 JSON，同样零依赖
@@ -285,14 +287,17 @@ lens-harness/
 │   └── __init__.py        # 公开面（__version__ = "0.1.0"）
 ├── examples/
 │   ├── agent.py           # tool-calling loop：agent ⇄ tools
-│   └── approval.py        # human-in-the-loop：interrupt → 人类回复 → resume
+│   ├── approval.py        # human-in-the-loop：interrupt → 人类回复 → resume
+│   ├── studio_routers.py  # ★ Studio 的 4 个 LangGraph 式模板用的 Python 路由（部署必须带上）
+│   ├── calc-agent.json / approval-flow.json / pipeline.json  # JSON 编排示例
+│   └── child.json         # subgraph 节点示例用的子 spec
 ├── tests/
 │   ├── test_kernel.py     # 30 项，内核契约
-│   ├── test_flows.py      # 8 项，interrupt/resume + LLM
+│   ├── test_flows.py      # 9 项，interrupt/resume + LLM
 │   ├── test_serve.py      # 31 项，SSE 传输 + 页面纯度
 │   └── test_compare.py    # 8 项，M3 trace 对比契约
-│   └── test_dsl.py        # 20 项，JSON 编排 DSL 契约
-│   └── test_studio.py     # 8 项，Studio 会话契约（命令→内核，错误进聊天）
+│   └── test_dsl.py        # 21 项，JSON 编排 DSL 契约
+│   └── test_studio.py     # 17 项，Studio 会话契约（命令→内核，错误进聊天，key 不回显，审批续跑）
 ├── traces/                # 运行时产物
 │   ├── r_XXXXXXXX.jsonl   # 一份 trace（run_id = "r_" + uuid4 hex[:8]）
 │   └── checkpoints/       # <thread_id>_<superstep:04d>_<hex6>.json
@@ -806,7 +811,7 @@ spec 结构（完整示例见 `examples/calc-agent.json`、`examples/approval-fl
 `SpecError`，消息里带出错的 JSON 路径（如 `edges.a.then.tools: target node 'ghost' is not declared`），
 绝不静默降级。路由函数返回未声明的 key 同样在运行期报错并打印两边的候选。
 
-已知限制：节点类型固定为上述四种（写路径扩展需先改 DESIGN §10）；`llm` 的消息格式
+已知限制：节点类型固定为上述七种（写路径扩展需先改 DESIGN §10）；`llm` 的消息格式
 固定为 `TOOL: name | arg` / `FINAL:`（与 `examples/agent.py` 相同的线协议）。
 
 ## Studio：浏览器里编排 agent
@@ -817,14 +822,58 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 右侧 iframe 复用只读 lens 显示生成的 trace：
 
 ```jsonc
-{"cmd":"init","template":"llm_tool_loop"}      // 从模板建编排（sequential / llm_tool_loop / approval）
+{"cmd":"init","template":"studio-agent"}        // 从模板建编排（8 个模板见下）
 {"cmd":"run","input":{"question":"what is 2+3"}} // 编译 + 运行，右侧 lens 立即显示这份 trace
 {"cmd":"add_node","name":"n1","node":{"type":"transform","set":{"out":"hi {x}"}}}
 {"cmd":"set_edge","from":"agent","to":{"condition":"tool_call","then":{"tools":"tools","end":"__end__"}}}
 {"cmd":"set_entry","entry":"n1"}    {"cmd":"remove_node","name":"n1"}
 {"cmd":"get_spec"}                  // 导出当前 spec（持久形态仍是 JSON 文件）
+{"cmd":"load_spec","spec":{...}}    // 整替换当前 spec（拖拽 builder 的「应用到编排」走这条）
+{"cmd":"resume","checkpoint_id":"...","decision":"approve"}   // 审批续跑（approve / reject）
+{"cmd":"save_orchestration","name":"我的编排","desc":"说明"}   // 保存到 <trace_dir>/saved/
+{"cmd":"set_llm","provider":"deepseek","model":"deepseek-chat","key":"sk-..."}
+{"cmd":"plugins"}                   {"cmd":"plugin_toggle","name":"..."}
 {"cmd":"reset"}
 ```
+
+### 模板（8 个）
+
+`templates` 命令可列出；`init` 时模板元数据里的 `desc` / `desc_en` / `input` 会被剥掉
+（它们是 studio 信息，不是 spec 字段）。前 4 个纯 DSL，后 4 个是 LangGraph 经典模式，
+由现有节点类型 + `examples/studio_routers.py` 里的 Python 路由组装，所有循环都有轮数上限：
+
+| 模板 | 教什么 |
+| --- | --- |
+| `studio-flow` | 流水线：transform 一路改写（最简入门） |
+| `studio-graph-state` | 图与状态第一课：两节点各写一个通道，亲眼看 reducer 合并 |
+| `studio-agent` | tool-calling loop：agent ⇄ tools |
+| `studio-approval` | 人工审批：interrupt → 界面批准 → resume |
+| `studio-supervisor` | 主管把任务队列逐个分派给工人 |
+| `studio-reflection` | 写初稿 → 评审打回 → 修改重写 |
+| `studio-plan` | 先拆步骤清单，再逐步执行 |
+| `studio-debate` | 两个 agent 交替辩论几轮 |
+
+### 界面
+
+- `/`（即 `/studio`）是三栏布局：左侧边栏（＋ 新编排、模板列表、运行记录、⚙ 设置），
+  中间对话流 + 底部输入卡，右侧 lens（iframe 复用只读 lens 页）。lens 面板在第一次
+  run 产出 trace 后才出现；侧边栏可折叠，lens 可放大到全屏（ESC 退出）。
+- **新手路径不需要写 JSON**：模板一键载入，图形化「编排」按钮（lens 面板里 ✎ 编排）
+  打开拖拽 builder——节点卡拖放、点端口连线、属性面板，应用到编排即整替换 spec
+  （`load_spec`）；空画布会在 builder 内直接红条提示。
+- 模型配置在 ⚙ 设置弹窗：选 provider / 填 model / 填 key（或自定义 OpenAI 兼容端点），
+  ↻ 可拉取该厂商的在线模型列表。**key 只存进程内存，绝不回显到聊天流或任何状态里**。
+- 审批交互：run 结束为 `interrupted` 时聊天里出现「⏸ 等待人工审批」卡片和 ✓/✗ 按钮，
+  点击即发 `resume`。
+- 全部界面文案中英双语（右上角切换，跟随 lens 页共享语言偏好）；模板自带中文
+  提示词，zh 界面下模板输出也是中文。
+
+### 插件
+
+`lens_harness/plugins.py` 的 `registry()` 支持三种插件（能力工具并入 BUILTIN_TOOLS /
+UI 侧栏小部件 / 自定义节点类型），每个插件目录带 `plugin.json` 清单；扫描来源：内置
+`lens_harness/plugins/`、`~/.lens-plugins/`、`$LENS_PLUGIN_PATH`。单个坏插件不会拖垮
+启动。管理界面在 ⚙ 设置弹窗内（`plugins` / `plugin_toggle` 命令）。
 
 要点：
 
@@ -909,10 +958,10 @@ py -3.13 -m lens_harness run examples.agent:build --trace-dir mytraces
 
 ### 我有两份 trace，想看 diff
 
-目前**没有内建的 diff 命令**（`cli.py` 只有那八个子命令）。可行的手法：
+上面 M3 一节就是干这个的：`diff <trace-a> <trace-b>` 命令和浏览器版 `serve a b` 都有了。
+如果只是想在文件层面对比（比如没有装本版本 CLI），可以退回手工手法：
 
 ```bash
-# 同一个示例跑两遍，拿到两份 trace 的路径（各自落在独立目录，不互相覆盖）
 T1=$(py -3.13 -c "import examples.agent as a,glob; a.build(trace_dir='traces/run-a'); print(glob.glob('traces/run-a/*.jsonl')[0])" | tail -1)
 T2=$(py -3.13 -c "import examples.agent as a,glob; a.build(trace_dir='traces/run-b'); print(glob.glob('traces/run-b/*.jsonl')[0])" | tail -1)
 
@@ -963,7 +1012,7 @@ diff 之前先知道**哪些差异是噪音**：`ts`、`run_id`、`data.checkpoi
 
 3. **`show` 不打印路由候选的人读说明。** `route_decision` 事件里其实带了 `descriptions`（比如 `'approval': 'the action is destructive and needs a human'`），但终端渲染器只画了 `candidates` 名字。想看说明得读 JSONL，或者去浏览器 lens 里把鼠标停在虚线上（前提是这份 trace 的图快照带 `mapping`+`descriptions`，新跑出来的都带；早期写下的 trace 里 `descriptions` 存的是节点名，页面会自动兼容，只是没有说明可显示）。
 
-4. **浏览器 lens 是只读的，且一次只看一份 trace。** 页面只做 `trace → 屏幕` 这一个方向：不能跑图、不能 resume、不能提交审批、没有 `POST`（服务端只实现了 `do_GET`）。也没有「开两个标签对比两份 trace」这种功能。它存在的意义是「同一份事件换一种眼睛看」，不是做一个工作台。要是你正好需要工作台，那这个项目没打算做（见第 10 节）。
+4. **浏览器 lens 页是只读的，且一次只看一份 trace。** 只读 lens 页（`/lens`）只做 `trace → 屏幕` 这一个方向：不能跑图、不能 resume、不能提交审批。编排入口是 Studio（`/`），它是会写 spec、跑运行的工作台，而且依然没有认证——只应在回环地址或可信网络里暴露。同一个 run 的查看入口是 Studio 的运行记录列表（或 `/lens?studio=<run_id>`）。
 
 5. 更完整的设计层自查清单在 [DESIGN.md](DESIGN.md) 第 11 节（其中一部分已在后续修复）。那些是设计落差，不影响日常使用，但值得读。
 
@@ -995,5 +1044,5 @@ diff 之前先知道**哪些差异是噪音**：`ts`、`run_id`、`data.checkpoi
 
 - [DESIGN.md](DESIGN.md) —— 12 章完整设计：定位、两层架构、事件模型、BSP superstep、Reducer 语义、Checkpoint DAG、路由透明性、时间旅行、与 LangGraph 的对照、明确不做的清单、已知落差自查、浏览器 lens（第 12 章）。
 - `lens_harness/__init__.py` 的 docstring —— 建议的源码阅读顺序。
-- `tests/test_kernel.py` —— 25 条测试就是 25 条契约，比文档更准。特别推荐 `test_parallel_writes_accumulate_not_overwrite`（并行写经 reducer 累加而不是互相覆盖）、`test_every_event_validates_and_seq_is_dense`（`seq` 必须是 `0..n-1` 稠密）、`test_replay_state_at_rebuilds_state_from_trace_alone`（回放不需要重跑）。
+- `tests/test_kernel.py` —— 30 条测试就是 30 条契约，比文档更准。特别推荐 `test_parallel_writes_accumulate_not_overwrite`（并行写经 reducer 累加而不是互相覆盖）、`test_every_event_validates_and_seq_is_dense`（`seq` 必须是 `0..n-1` 稠密）、`test_replay_state_at_rebuilds_state_from_trace_alone`（回放不需要重跑）。
 - `tests/test_serve.py` —— 31 条传输层契约。最值得看的是「页面纯度」那几条：它们用最笨的办法（在 HTML 文本里 grep `lens_harness` / `runtime.py` / `state_merge(`）来确保渲染器没有偷偷 import 内核。如果有天有人为了图方便在页面里直接算 state 增量，这几条测试会红。还有一条钉的是「候选值要经 `mapping` 解析」——那个错误在历史 trace 上目视看不出来，只会在新 trace 上把边弄丢。最后六条是传输层硬化留下的（DESIGN 12.9）：流必须在 `done` 之后真的关掉 socket、关掉的标签页不能留下生产线程、trace 被重写后要能重新读、截断必须报错而**不能**发 `done`、坏游标回 400、目录当 trace 传要当场拒绝——其中第一条必须绕开 `urllib` 开原始 socket，否则它永远看不到那个 bug。
