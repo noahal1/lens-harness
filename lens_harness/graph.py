@@ -56,6 +56,9 @@ class Node:
     fn: NodeFn
     description: str = ""
     tags: tuple[str, ...] = ()
+    #: subgraph nodes carry the child graph's snapshot so the lens can expand
+    #: the nested orchestration in place (still a pure description, no code).
+    child: dict[str, Any] | None = None
 
 
 @dataclass(slots=True)
@@ -93,12 +96,13 @@ class StateGraph:
         *,
         description: str = "",
         tags: Sequence[str] = (),
+        child: dict[str, Any] | None = None,
     ) -> "StateGraph":
         if name in (START, END):
             raise GraphError(f"node name {name!r} is reserved")
         if name in self.nodes:
-            raise GraphError(f"duplicate node {name!r}")
-        self.nodes[name] = Node(name, fn, description, tuple(tags))
+            raise GraphError(f"node {name!r} already exists")
+        self.nodes[name] = Node(name, fn, description, tuple(tags), child)
         return self
 
     def add_edge(self, source: str, target: str) -> "StateGraph":
@@ -181,6 +185,7 @@ class StateGraph:
                     "name": n.name,
                     "description": n.description,
                     "tags": list(n.tags),
+                    **({"child": n.child} if n.child else {}),
                 }
                 for n in self.nodes.values()
             ],

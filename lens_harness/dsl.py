@@ -642,9 +642,11 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 raise _err(f"{path}.run_into",
                            f"channel {cfg['run_into']!r} is not declared in state")
             sub_graph = build_graph(sub_spec, llm_spec=llm_spec, spec_dir=os.path.dirname(sub_spec_path))
+            node_child = sub_graph.compile().graph.snapshot()
             graph.add_node(node_name, make_subgraph_node(
                 path, sub_graph.compile(), inputs=dict(inputs), outputs=dict(outputs),
-                record_run_channel=str(cfg["run_into"]) if cfg.get("run_into") else None), **_kw)
+                record_run_channel=str(cfg["run_into"]) if cfg.get("run_into") else None),
+                child=node_child, **_kw)
         else:
             # §10 update: plugin-registered node types — a plugin manifest's
             # ``node_types`` entry names a factory callable; the spec node's

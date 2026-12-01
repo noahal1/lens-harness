@@ -313,6 +313,13 @@
 
 
   /* ---------- drag-drop orchestration builder ---------- */
+  #subCrumbs { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; flex: 0 1 auto;
+    overflow: hidden; }
+  #subCrumbs button { border: 1px solid var(--line-2); background: var(--panel); border-radius: 6px;
+    height: 22px; padding: 0 8px; font: 11px var(--sans); cursor: pointer; color: var(--ink-2);
+    white-space: nowrap; }
+  #subCrumbs button:hover { border-color: var(--accent); color: var(--accent); }
+  .crumbSep { color: var(--ink-3, #9aa0a8); font-size: 11px; }
   #zoomCtl #builderBtn { width: auto; height: auto; padding: 2px 8px; white-space: nowrap;
     display: inline-flex; align-items: center; gap: 4px; }
   #builder { position:fixed; inset:0; z-index:70; display:none; background:var(--bg); }
@@ -631,6 +638,7 @@
     <div class="panel-head">
       <span id="lblGraph">graph</span>
       <span class="right" id="graphNote"></span>
+      <span id="subCrumbs" style="display:none"></span>
       <span id="zoomCtl"><button id="builderBtn" title="拖拽编辑编排" style="display:none"></button>
         <button id="zoomOut" title="−">−</button>
         <button id="zoomIn" title="+">+</button>
@@ -1059,6 +1067,54 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
              H: H, top: PADTOP, bottom: maxY };
   }
 
+  /* Expand subgraph nodes in place: nodes carrying a `child` snapshot that are
+     named in S.subPath are swapped for the child graph's nodes/edges (child node
+     names are namespaced <parent>/<child> so they cannot collide), and the
+     parent keeps a single "<node>·内部" entry marker via the child's entry. */
+  function viewGraph(graph) {
+    if (!S.subPath.length) return graph;
+    var g = JSON.parse(JSON.stringify(graph));
+    for (var pi = 0; pi < S.subPath.length; pi++) {
+      var target = S.subPath.slice(0, pi + 1).join("/");
+      var nm = S.subPath[pi];
+      var host = null;
+      for (var i = 0; i < (g.nodes || []).length; i++)
+        if (g.nodes[i].name === nm && g.nodes[i].child) { host = g.nodes[i]; break; }
+      if (!host) return graph;  // not expandable — show the plain graph
+      var child = host.child, pre = target + "/";
+      g.nodes = g.nodes.filter(function (n) { return n.name !== nm; });
+      (child.nodes || []).forEach(function (n) {
+        g.nodes.push({ name: pre + n.name, description: n.description || "",
+                       tags: n.tags || [], child: n.child || null });
+      });
+      g.edges = (g.edges || []).filter(function (e) { return e.source !== nm && e.target !== nm; });
+      g.conditional_edges = (g.conditional_edges || []).filter(function (ce) { return ce.source !== nm; });
+      (child.edges || []).forEach(function (e) {
+        g.edges.push({ source: pre + e.source, target: pre + e.target });
+      });
+      (child.conditional_edges || []).forEach(function (ce) {
+        g.conditional_edges.push({ source: pre + ce.source, router: ce.router,
+          candidates: ce.candidates, descriptions: ce.descriptions || {},
+          mapping: ce.mapping || {} });
+      });
+      /* rewire parent edges into the child's entry / from its leaf nodes */
+      var centry = pre + (child.entry || (child.nodes[0] || {}).name);
+      var leaves = (child.nodes || []).map(function (n) { return pre + n.name; });
+      (graph.edges || []).forEach(function (e) {
+        if (e.source === nm) g.edges.push({ source: centry, target: e.target });
+        if (e.target === nm) { leaves.forEach(function (lf) { g.edges.push({ source: lf, target: e.target }); }); }
+      });
+      (graph.conditional_edges || []).forEach(function (ce) {
+        if (ce.source === nm) {
+          g.conditional_edges.push({ source: centry, router: ce.router,
+            candidates: ce.candidates, descriptions: ce.descriptions || {},
+            mapping: ce.mapping || {} });
+        }
+      });
+    }
+    return g;
+  }
+
   function derive(events, upto) {
     var vm = {
       graph: null, runId: null, threadId: null, config: {},
@@ -1089,7 +1145,6 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         vm.state = d.inputs || {};
         vm.status = "running";
         vm.resumedFrom = d.resumed_from || null;
-        if (vm.graph) vm.lay = layout(vm.graph);
         break;
 
       case "superstep_start":
@@ -1210,7 +1265,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
 
   var $ = function (sel) { return document.querySelector(sel); };
   var S = { events: [], upto: -1, wantTip: true, playing: false, tab: "state",
-            mode: "…", built: false, sig: "", timer: null };
+            mode: "…", built: false, sig: "", timer: null,
+            subRoots: [], subPath: [] };  /* subgraph expand: root nodes stack + names of expanded subgraph nodes */
 
   function esc(s) {
     return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -1510,6 +1566,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   document.body.classList.add("canEdit");
   document.getElementById("builderBtn").style.display = "";
   window.B = B; window.bOpen = bOpen; window.bSpec = bSpec;
+  window.LENS_DEBUG = { get S() { return S; }, viewGraph: viewGraph, subPath: function(){ return S.subPath; } };
 
   function paintHeader(vm, total) {
     $("#gname").textContent = (vm.graph && vm.graph.name) || "—";
@@ -1680,12 +1737,20 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       } else if (sub) {
         out.push('<text class="tg" x="' + (p.x + 14) + '" y="' + (p.y + 42) + '">' + esc(sub) + '</text>');
       }
-      var ndesc = "";
+      var ndesc = "", hasChild = false;
       if (vm.graph) {
         for (var di = 0; di < vm.graph.nodes.length; di++)
-          if (vm.graph.nodes[di].name === name) { ndesc = vm.graph.nodes[di].description || ""; break; }
+          if (vm.graph.nodes[di].name === name) {
+            ndesc = vm.graph.nodes[di].description || "";
+            hasChild = !!vm.graph.nodes[di].child; break;
+          }
       }
       if (ndesc) { var dkey = "desc_" + hashStr(ndesc); ndesc = t(dkey) || ndesc; }
+      if (hasChild) {
+        var zhHint = (function(){ try { return localStorage.getItem("lens-lang") !== "en"; } catch(e2){ return true; } })();
+        ndesc = ndesc ? ndesc + "  " : "";
+        ndesc += zhHint ? "（双击展开子编排）" : "(dblclick to expand)";
+      }
       if (ndesc) {
         var dlines = fit(ndesc, 9.5, p.w);
         out.push('<text class="tg ndesc" x="' + (p.x + 14) + '" y="' + (p.y + (nc.tag ? 57 : 42)) + '">' + esc(dlines) + '</text>');
@@ -2221,17 +2286,21 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   }
 
   var pending = false;
+  function schedule() { paint(); }
   function paint() {
     if (pending) return;
     pending = true;
     requestAnimationFrame(function () {
       pending = false;
       var vm = derive(S.events, S.upto);
+      if (S.subPath.length && vm.graph) vm.graph = viewGraph(vm.graph);
+      if (vm.graph) vm.lay = layout(vm.graph);
       S.lastVm = vm;
       paintHeader(vm, S.events.length);
       hotEdgesFrom(vm);
+      paintSubCrumbs();
       if (vm.graph) {
-        var sig = JSON.stringify(vm.graph);
+        var sig = JSON.stringify(vm.graph) + "|" + S.subPath.join(">");
         if (!S.built || S.sig !== sig) buildGraph(vm);
         updateGraph(vm);
       }
@@ -2240,6 +2309,42 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       paintCursor(vm);
     });
   }
+
+  /* ---- subgraph expand: dblclick a subgraph node drills into its child ---- */
+  function paintSubCrumbs() {
+    var bar = document.getElementById("subCrumbs");
+    if (!bar) return;
+    if (!S.subPath.length) { bar.style.display = "none"; return; }
+    bar.style.display = "inline-flex";
+    var zh = (function(){ try { return localStorage.getItem("lens-lang") !== "en"; } catch(e){ return true; } })();
+    var html = '<button data-lvl="-1">' + (zh ? "整图" : "whole graph") + '</button>';
+    for (var i = 0; i < S.subPath.length; i++) {
+      html += '<span class="crumbSep">›</span><button data-lvl="' + i + '">' + esc(S.subPath[i]) + '</button>';
+    }
+    bar.innerHTML = html;
+    var btns = bar.querySelectorAll("button");
+    for (var b = 0; b < btns.length; b++) {
+      btns[b].addEventListener("click", function () {
+        var lvl = parseInt(this.getAttribute("data-lvl"), 10);
+        S.subPath = lvl < 0 ? [] : S.subPath.slice(0, lvl + 1);
+        schedule();
+      });
+    }
+  }
+  /* subgraph nodes render a small expand hint; bind via event delegation */
+  document.addEventListener("dblclick", function (e) {
+    var gEl = e.target && e.target.closest && e.target.closest("#graph g[data-node]");
+    if (!gEl) return;
+    var nm = gEl.getAttribute("data-node");
+    var vm = S.lastVm; if (!vm || !vm.graph) return;
+    var n = null;
+    for (var i = 0; i < vm.graph.nodes.length; i++)
+      if (vm.graph.nodes[i].name === nm) { n = vm.graph.nodes[i]; break; }
+    if (!n || !n.child) return;
+    if (S.subPath[S.subPath.length - 1] === nm) return;
+    S.subPath.push(nm);
+    schedule();
+  });
 
   function hotEdgesFrom(vm) {
     HOT_EDGES = {};

@@ -256,6 +256,8 @@ button:active{transform:scale(.97)}
   #orchMenu button.on .om-n { font-weight: 700; }
   #orchMenu button .om-d { display: block; font: 11px/1.5 var(--sans); color: var(--dsh-label-3);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; margin-top: 1px; }
+  #orchMenu .om-foot { border-top: 1px solid var(--dsh-border-l1); margin-top: 4px; padding-top: 4px; }
+  #orchMenu .om-foot button { color: var(--ink-2, #5b6069); font-size: 12px; }
 
   /* header: flat, sidebar-colored blend */
   header { background: var(--dsh-sidebar); border-bottom: 1px solid var(--dsh-border-l1); }
@@ -814,6 +816,7 @@ function friendlyCmd(p) {
     case "run": return T("runBtn");
     case "get_spec": return T("fSpec") || "get_spec";
     case "set_llm": return p.clear ? "mock" : (p.provider || "") + ":" + (p.model || "");
+    case "merge_template": return (lang() === "zh" ? "合并编排 " : "merge ") + (p.template || "") + (p.prefix ? " (" + p.prefix + "_)" : "");
     default: return null;  // unknown → show raw JSON (advanced usage)
   }
 }
@@ -1123,6 +1126,39 @@ function paintOrchMenu() {
     };
     menu.appendChild(b);
   });
+  /* share / import: export the current spec as a JSON file, import one back */
+  const zh2 = zh;
+  const foot = document.createElement("div");
+  foot.className = "om-foot";
+  const ex = document.createElement("button");
+  ex.textContent = zh2 ? "导出当前编排 JSON" : "Export current orchestration";
+  ex.onclick = () => {
+    menu.classList.remove("open");
+    if (!curSpec) { alert(zh2 ? "还没有编排" : "No orchestration yet"); return; }
+    const blob = new Blob([JSON.stringify(curSpec, null, 2)], {type: "application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (curSpec.name || "orchestration") + ".json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const im = document.createElement("button");
+  im.textContent = zh2 ? "导入编排 JSON…" : "Import orchestration JSON…";
+  im.onclick = () => {
+    menu.classList.remove("open");
+    const inp = document.createElement("input");
+    inp.type = "file"; inp.accept = ".json,application/json";
+    inp.onchange = () => {
+      const f = inp.files[0]; if (!f) return;
+      f.text().then(txt => {
+        try { JSON.parse(txt); } catch (e) { alert(zh2 ? "不是合法 JSON" : "Invalid JSON"); return; }
+        sendRaw([JSON.stringify({cmd: "load_spec", spec: JSON.parse(txt)})], {quiet: true});
+      });
+    };
+    inp.click();
+  };
+  foot.appendChild(ex); foot.appendChild(im);
+  menu.appendChild(foot);
 }
 (function () {
   const chip = document.getElementById("orchChip"), menu = document.getElementById("orchMenu");

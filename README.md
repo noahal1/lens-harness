@@ -832,6 +832,7 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 {"cmd":"load_spec","spec":{...}}    // 整替换当前 spec（拖拽 builder 的「应用到编排」走这条）
 {"cmd":"resume","checkpoint_id":"...","decision":"approve"}   // 审批续跑（approve / reject）
 {"cmd":"save_orchestration","name":"我的编排","desc":"说明"}   // 保存到 <trace_dir>/saved/
+{"cmd":"merge_template","template":"graph_state","prefix":"gs","wire":{"from":"a","to":"gs_split"}}   // 把一个模板按前缀合并进当前编排并接线
 {"cmd":"set_llm","provider":"deepseek","model":"deepseek-chat","key":"sk-..."}
 {"cmd":"plugins"}                   {"cmd":"plugin_toggle","name":"..."}
 {"cmd":"reset"}

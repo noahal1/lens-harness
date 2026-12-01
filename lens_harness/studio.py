@@ -315,7 +315,8 @@ class StudioSession:
                         "init/add_node/set_node/remove_node/set_entry/"
                         "set_edge/remove_edge/run/get_spec/reset/"
                         "set_llm/llm_status/save_orchestration/load_spec/"
-                        "list_orchestrations/delete_orchestration"), cmd or "?")
+                        "merge_template/list_orchestrations/"
+                        "delete_orchestration"), cmd or "?")
                 return handler(payload)
             except Exception as exc:  # noqa: BLE001 - errors go to the chat
                 return self._fail(exc, cmd or "?")
@@ -498,8 +499,10 @@ class StudioSession:
         if name in spec["nodes"]:
             raise ValueError(f"节点 {name!r} 已存在——用 set_node 覆盖")
         self.say("user", f"add_node {name} type={cfg['type']}")
+        before = json.loads(json.dumps(spec, ensure_ascii=False))
         spec["nodes"][str(name)] = cfg
-        return self._compile_ok(f"已添加节点 {name!r}（{cfg['type']}）")
+        d = self._spec_diff(before, spec)
+        return self._compile_ok(f"已添加节点 {name!r}（{cfg['type']}）" + ("\n" + d if d else ""))
 
     def _cmd_set_node(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -509,8 +512,10 @@ class StudioSession:
         if name not in spec["nodes"]:
             raise ValueError(f"节点 {name!r} 不存在——用 add_node 添加")
         self.say("user", f"set_node {name}")
+        before = json.loads(json.dumps(spec, ensure_ascii=False))
         spec["nodes"][str(name)] = cfg
-        return self._compile_ok(f"已更新节点 {name!r}")
+        d = self._spec_diff(before, spec)
+        return self._compile_ok(f"已更新节点 {name!r}" + ("\n" + d if d else ""))
 
     def _cmd_remove_node(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -518,6 +523,7 @@ class StudioSession:
         if name not in spec.get("nodes", {}):
             raise ValueError(f"节点 {name!r} 不存在")
         self.say("user", f"remove_node {name}")
+        before = json.loads(json.dumps(spec, ensure_ascii=False))
         del spec["nodes"][name]
         spec["edges"].pop(name, None)
         for src, tgt in list(spec["edges"].items()):
@@ -528,7 +534,8 @@ class StudioSession:
                 for k, v in list(then.items()):
                     if v == name:
                         del then[k]
-        return self._compile_ok(f"已删除节点 {name!r} 及其关联边")
+        d = self._spec_diff(before, spec)
+        return self._compile_ok(f"已删除节点 {name!r} 及其关联边" + ("\n" + d if d else ""))
 
     def _cmd_set_entry(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -536,8 +543,10 @@ class StudioSession:
         if entry not in spec.get("nodes", {}):
             raise ValueError(f"{entry!r} 不是已声明的节点")
         self.say("user", f"set_entry {entry}")
+        before = json.loads(json.dumps(spec, ensure_ascii=False))
         spec["entry"] = entry
-        return self._compile_ok(f"入口改为 {entry!r}")
+        d = self._spec_diff(before, spec)
+        return self._compile_ok(f"入口改为 {entry!r}" + ("\n" + d if d else ""))
 
     def _cmd_set_edge(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -546,11 +555,14 @@ class StudioSession:
             raise ValueError('需要 {"from": "节点", "to": "节点" | "__end__"'
                              ' | {"condition": ..., "then": {...}}}')
         self.say("user", f"set_edge {src} → {json.dumps(tgt, ensure_ascii=False)}")
+        before = json.loads(json.dumps(spec, ensure_ascii=False))
         if tgt is None:
             spec["edges"].pop(src, None)
         else:
             spec["edges"][str(src)] = tgt
-        return self._compile_ok(f"已设置边 {src!r}")
+        d = self._spec_diff(before, spec)
+        tgt_txt = "?" if tgt is None else (tgt if isinstance(tgt, str) else "条件分支")
+        return self._compile_ok(f"已设置边 {src!r} → {tgt_txt}" + ("\n" + d if d else ""))
 
     def _cmd_remove_edge(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -558,8 +570,43 @@ class StudioSession:
         if src not in spec.get("edges", {}):
             raise ValueError(f"{src!r} 没有出边")
         self.say("user", f"remove_edge {src}")
+        before = json.loads(json.dumps(spec, ensure_ascii=False))
         del spec["edges"][src]
-        return self._compile_ok(f"已删除 {src!r} 的出边")
+        d = self._spec_diff(before, spec)
+        return self._compile_ok(f"已删除 {src!r} 的出边" + ("\n" + d if d else ""))
+
+    @staticmethod
+    def _spec_diff(old: dict | None, new: dict) -> str:
+        """Plain-language summary of what a spec-editing command changed."""
+        if not old:
+            return ""
+        lines = []
+        o_n, n_n = old.get("nodes") or {}, new.get("nodes") or {}
+        for nm in sorted(set(n_n) - set(o_n)):
+            lines.append(f"+ 节点 {nm}（{n_n[nm].get('type')}）")
+        for nm in sorted(set(o_n) - set(n_n)):
+            lines.append(f"- 节点 {nm}")
+        for nm in sorted(set(o_n) & set(n_n)):
+            if o_n[nm] != n_n[nm]:
+                lines.append(f"~ 节点 {nm} 已更新")
+        o_e, n_e = old.get("edges") or {}, new.get("edges") or {}
+        for e in sorted(set(n_e) - set(o_e)):
+            t = n_e[e]
+            tgt = t if isinstance(t, str) else "条件分支"
+            lines.append(f"+ 边 {e} → {tgt}")
+        for e in sorted(set(o_e) - set(n_e)):
+            lines.append(f"- 边 {e}")
+        for e in sorted(set(o_e) & set(n_e)):
+            if o_e[e] != n_e[e]:
+                lines.append(f"~ 边 {e} 已改")
+        if old.get("entry") != new.get("entry"):
+            lines.append(f"~ 入口 → {new.get('entry')}")
+        o_c, n_c = old.get("state") or {}, new.get("state") or {}
+        for c in sorted(set(n_c) - set(o_c)):
+            lines.append(f"+ 通道 {c}")
+        if not lines:
+            return ""
+        return "\n".join(lines)
 
     def _compile_ok(self, note: str) -> dict:
         """Compile to fail loudly on a broken graph, then confirm."""
@@ -724,6 +771,87 @@ class StudioSession:
         self.say("user", "load_spec builder")
         n, e = len(spec["nodes"]), len(spec.get("edges") or {})
         return self._ok(f"已从拖拽画布载入编排：{n} 个节点、{e} 条边，入口 {spec['entry']}。\n可直接 运行，或点「保存」存为模板。")
+
+    def _cmd_merge_template(self, payload: dict) -> dict:
+        """Merge a template (or saved orchestration) into the CURRENT spec as a
+        reusable sub-block: every node/channel gets a `<prefix>_` namespace so
+        names cannot collide, then an optional `wire` connects the two halves.
+        The merged graph stays one ordinary spec — no new kernel concept."""
+        import copy
+        spec = self._require_spec()
+        name = payload.get("template")
+        prefix = self._safe_name(payload.get("prefix") or name or "part")
+        if name not in _TEMPLATES:
+            saved = os.path.join(self._saved_dir(), f"{prefix and name or ''}")
+            raise ValueError(f"未知模板 {name!r}；可用：{sorted(_TEMPLATES)}"
+                             "（合并只支持内置模板——先保存自定义编排再从模板合并）")
+        src = copy.deepcopy(_TEMPLATES[name])
+        src.pop("desc", None); src.pop("desc_en", None)
+        src_input = src.pop("input", {}) or {}
+        if not spec.get("nodes"):
+            raise ValueError("当前还没有编排——先 init 一个模板再合并")
+        # state channels: copy source channels under prefixed names
+        chan_map: dict[str, str] = {}
+        for ch in (src.get("state") or {}):
+            chan_map[ch] = f"{prefix}_{ch}"
+        for ch, typ in (src.get("state") or {}).items():
+            new = f"{prefix}_{ch}"
+            if new in (spec.get("state") or {}) and spec["state"][new] != typ:
+                raise ValueError(f"合并冲突：通道 {new!r} 已存在且类型不同")
+            spec.setdefault("state", {})[new] = typ
+        # nodes: rename node ids AND their internal channel references
+        node_map: dict[str, str] = {}
+        for nm, cfg in (src.get("nodes") or {}).items():
+            node_map[nm] = f"{prefix}_{nm}"
+        for old_nm, cfg in (src.get("nodes") or {}).items():
+            cfg = json.loads(json.dumps(cfg, ensure_ascii=False))  # deep copy
+            # rename channel references inside the node config
+            blob = json.dumps(cfg, ensure_ascii=False)
+            for old, new in sorted(chan_map.items(), key=lambda kv: -len(kv[0])):
+                blob = blob.replace(json.dumps(old, ensure_ascii=False),
+                                    json.dumps(new, ensure_ascii=False))
+            cfg = json.loads(blob)
+            spec["nodes"][node_map[old_nm]] = cfg
+        # edges: rename sources/targets, keep conditional maps
+        def _map_target(t):
+            if isinstance(t, dict):
+                then = {k: _map_target(v) for k, v in (t.get("then") or {}).items()}
+                out = dict(t)
+                out["then"] = then
+                return out
+            if t in node_map:
+                return node_map[t]
+            return t  # __end__ or a host-side node
+        for src_nm, tgt in (src.get("edges") or {}).items():
+            tgt2 = _map_target(tgt)
+            # remap map/subgraph internal channel keys via chan_map on dicts
+            if isinstance(tgt2, str) and tgt2 in chan_map:
+                tgt2 = chan_map[tgt2]
+            spec.setdefault("edges", {})[node_map[src_nm]] = tgt2
+        # entry: host keeps its own; store the merged half's entry for wiring
+        src_entry = node_map.get(src.get("entry") or "", "")
+        # wire: optional {from: hostNode, to: "<prefix>_firstNode"} etc.
+        wire = payload.get("wire") or {}
+        if wire:
+            frm, to = wire.get("from"), wire.get("to")
+            if frm not in spec["nodes"]:
+                raise ValueError(f"wire.from {frm!r} 不是当前编排的节点")
+            to = node_map.get(to, to)
+            if to != "__end__" and to not in spec["nodes"]:
+                raise ValueError(f"wire.to {to!r} 不是任何已合并/现有节点")
+            spec.setdefault("edges", {})[frm] = to
+        self.say("user", f"merge_template {name} prefix={prefix}")
+        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        n_added = len(node_map)
+        note = (f"已合并模板 **{name}**（前缀 `{prefix}_`）：+{n_added} 节点、"
+                f"+{len(chan_map)} 通道。子编排入口 `{src_entry}`。")
+        if wire:
+            note += f"\n接线：{wire.get('from')} → {wire.get('to')}。"
+        d = self._spec_diff(before, spec)
+        if d:
+            note += "\n" + d
+        note += "\n编译通过，可直接 运行。"
+        return self._compile_ok(note)
 
     def _cmd_save_orchestration(self, payload: dict) -> dict:
         """Save the current spec (plus its default input) as a named,

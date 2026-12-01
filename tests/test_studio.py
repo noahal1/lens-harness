@@ -236,6 +236,35 @@ class StudioTestCase(unittest.TestCase):
         routes = [e["data"].get("returned") for e in events if e["kind"] == "route_decision"]
         self.assertIn("llm_tool_loop", routes)
 
+    def test_merge_template_namespaces_and_wires(self):
+        """merge_template: graph_state merges under a gs_ prefix, wire connects the halves, run completes."""
+        self.assertTrue(self.run_cmd(cmd="init", template="sequential")["ok"])
+        out = self.run_cmd(cmd="merge_template", template="graph_state", prefix="gs",
+                           wire={"from": "a", "to": "gs_split"})
+        self.assertTrue(out["ok"], out.get("messages"))
+        spec = out["spec"]
+        self.assertIn("gs_split", spec["nodes"])
+        self.assertIn("gs_x", spec["state"])
+        self.assertEqual(spec["edges"]["a"], "gs_split")
+        run = self.run_cmd(cmd="run", input={"x": "hi"})
+        self.assertTrue(run["ok"], run.get("messages"))
+
+    def test_merge_template_unknown_template_fails(self):
+        self.assertTrue(self.run_cmd(cmd="init", template="sequential")["ok"])
+        out = self.run_cmd(cmd="merge_template", template="nope", prefix="p")
+        self.assertFalse(out["ok"])
+
+    def test_spec_edit_replies_carry_diff(self):
+        """add_node/set_edge replies include a plain-language diff of the change."""
+        self.assertTrue(self.run_cmd(cmd="init", template="sequential")["ok"])
+        out = self.run_cmd(cmd="add_node", name="b",
+                           node={"type": "transform", "set": {"out": "b: {x}"}})
+        text = out["messages"][-1]["text"]
+        self.assertIn("+ 节点 b", text)
+        out = self.run_cmd(cmd="set_edge", **{"from": "a", "to": "b"})
+        text = out["messages"][-1]["text"]
+        self.assertIn("~ 边 a", text)
+
     def test_cur_template_echoed_for_chip_sync(self):
         """init responses carry `cur` so the composer's orchestration chip stays in sync."""
         self.run_cmd(cmd="init", template="approval")
