@@ -1062,6 +1062,8 @@ class StudioSession:
             raise ValueError(
                 "自动生成代码需要真实模型——请先在设置里保存厂商和 API key；"
                 "或者直接把代码贴给我（{\"code\": \"...python...\"}）")
+        import os as _os
+        _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
         from .llm import load_llm
         llm = load_llm(f"{self.llm_provider}:{self.llm_model}")
         prompt = (f"写一个 Python 函数体（只有一个参数 arg，字符串，返回字符串）。"
