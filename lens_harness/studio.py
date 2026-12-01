@@ -1064,12 +1064,12 @@ class StudioSession:
                 "或者直接把代码贴给我（{\"code\": \"...python...\"}）")
         import os as _os
         _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
-        from .llm import load_llm
+        from .llm import Message, load_llm
         llm = load_llm(f"{self.llm_provider}:{self.llm_model}")
         prompt = (f"写一个 Python 函数体（只有一个参数 arg，字符串，返回字符串）。"
                   f"工具名 {name}，功能：{desc}。"
                   f"只输出函数体代码本身，不要解释、不要 def、不要 markdown。")
-        resp = llm.complete([type("M", (), {"role": "user", "content": prompt})()])
+        resp = llm.complete([Message(role="user", content=prompt)])
         text = (resp.text or "").strip()
         if text.startswith("```"):
             text = text.strip("`")
