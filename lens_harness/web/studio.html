@@ -217,21 +217,19 @@ button:active{transform:scale(.97)}
   .msg.user { background: var(--dsh-bubble-user); border: none; border-top-right-radius: 20px; }
   .msg.assistant { background: transparent; border: 1px solid var(--dsh-border-l1); }
   .msg.assistant.error { border-color: #ef4444aa; }
-  /* hero welcome card: white paper, teal spine, three numbered steps —
+  /* hero welcome card: white paper, three numbered steps —
      the only numbered list on the page because this IS a sequence */
   .msg.hero { background:#fff; border:1px solid var(--dsh-border-l1); border-radius:14px;
-    padding:18px 20px 14px; position:relative; }
-  .msg.hero::before { content:""; position:absolute; left:0; top:14px; bottom:14px;
-    width:3px; border-radius:2px; background:var(--accent-9); }
-  .msg.hero .hero-title { font:600 14.5px var(--sans); color:var(--dsh-brand-ink); margin:0 0 10px 8px; }
-  .msg.hero .hero-step { display:flex; gap:10px; margin:0 0 10px 8px; align-items:baseline; }
+    padding:18px 22px 14px; }
+  .msg.hero .hero-title { font:600 14.5px var(--sans); color:var(--dsh-brand-ink); margin:0 0 10px; }
+  .msg.hero .hero-step { display:flex; gap:10px; margin:0 0 10px; align-items:baseline; }
   .msg.hero .hero-num { flex:0 0 20px; height:20px; border-radius:50%;
     background:#e5f4f1; color:#00796a; font:600 11px var(--sans);
     display:inline-flex; align-items:center; justify-content:center; }
   .msg.hero .hero-body { font:13px var(--sans); color:var(--ink,#1c2024); line-height:1.55; }
   .msg.hero .hero-body b { font-weight:600; }
   .msg.hero .hero-note { font:11.5px var(--sans); color:var(--dsh-label-3);
-    margin:4px 0 0 8px; line-height:1.6; }
+    margin:4px 0 0; line-height:1.6; }
 
   /* composer: DSH 22px card, bluish-100 bg, transparent textarea */
   #composer { background: var(--dsh-sidebar); border-top: none; padding: 8px 14px 12px; }
