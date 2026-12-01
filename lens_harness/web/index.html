@@ -999,20 +999,48 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
 
     /* Vertical padding is asymmetric on purpose: back-edges arc over the top and
        rank-skipping edges arc under the bottom, so both need their own room. */
-    var W = 156, H = 58, GX = 104, GY = 66, PADX = 26, PADTOP = 72, PADBOT = 64;
+    var H = 58, GX = 104, GY = 66, PADX = 26, PADTOP = 72, PADBOT = 64;
+    /* node width follows its own text: name at 12.5px and desc at 9.5px, CJK chars
+       count double (≈0.62*px per latin char), clamp so slim nodes stay slim and
+       long descs widen the card instead of overflowing it */
+    function nodeW(nm) {
+      var nmLen = 0, descLen = 0;
+      for (var i = 0; i < (graph.nodes || []).length; i++) {
+        if (graph.nodes[i].name !== nm) continue;
+        var nmTxt = nm === TERMINAL ? "END" : nm;
+        for (var c = 0; c < nmTxt.length; c++) nmLen += nmTxt.charCodeAt(c) > 0x2e80 ? 2 : 1;
+        var d = graph.nodes[i].description || "";
+        for (var c2 = 0; c2 < d.length; c2++) descLen += d.charCodeAt(c2) > 0x2e80 ? 2 : 1;
+        break;
+      }
+      var wName = nmLen * (12.5 * 0.62) + 40;
+      var wDesc = descLen * (9.5 * 0.62) + 40;
+      return Math.min(320, Math.max(156, Math.ceil(Math.max(wName, wDesc))));
+    }
     function nodeH(nm) {
       for (var i = 0; i < (graph.nodes || []).length; i++)
         if (graph.nodes[i].name === nm && graph.nodes[i].description) return H + 16;
       return H;
     }
+    /* rank x-offset must use each node's own width, so compute per-row widths first */
+    var rankW = {};
+    Object.keys(byRank).forEach(function (rk) {
+      rankW[rk] = Math.max.apply(null, byRank[rk].map(nodeW));
+    });
+    var rankX = {}, acc = PADX;
+    Object.keys(byRank).sort(function (a, b) { return a - b; }).forEach(function (rk) {
+      rankX[rk] = acc;
+      acc += rankW[rk] + GX;
+    });
     var pos = {}, maxX = 0, maxY = 0;
     Object.keys(byRank).forEach(function (rk) {
       var list = byRank[rk];
       list.forEach(function (nm, idx) {
-        var x = PADX + Number(rk) * (W + GX);
+        var w = nodeW(nm);
+        var x = rankX[rk];
         var y = PADTOP + idx * (H + GY);
-        pos[nm] = { x: x, y: y, w: W, h: nodeH(nm), rank: Number(rk) };
-        if (x + W > maxX) maxX = x + W;
+        pos[nm] = { x: x, y: y, w: w, h: nodeH(nm), rank: Number(rk) };
+        if (x + w > maxX) maxX = x + w;
         if (y + H > maxY) maxY = y + H;
       });
     });
@@ -1022,7 +1050,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       if (PADTOP + 44 > maxY) maxY = PADTOP + 44;
     }
     return { pos: pos, order: order, w: maxX + PADX, h: maxY + PADBOT,
-             W: W, H: H, top: PADTOP, bottom: maxY };
+             H: H, top: PADTOP, bottom: maxY };
   }
 
   function derive(events, upto) {
