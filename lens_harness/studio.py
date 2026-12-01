@@ -307,6 +307,11 @@ class StudioSession:
             # config file outlives the process, so re-register at boot or the
             # persisted provider name resolves to nothing after a restart.
             base = rec.get("base_url")
+            self._llm_orphan = bool(
+                self.llm_provider and not base
+                and self.llm_provider not in (
+                    "openai", "anthropic", "deepseek", "moonshot", "qwen",
+                    "zhipu", "mistral", "xai", "openrouter", "ollama"))
             if self.llm_provider and base:
                 from .llm import all_providers, register_provider
                 if self.llm_provider not in all_providers():
