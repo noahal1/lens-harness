@@ -281,8 +281,10 @@ button:active{transform:scale(.97)}
 .composer-bar{display:flex;align-items:center;gap:6px;padding:0 2px}
 .composer-left{display:flex;align-items:center;gap:4px;flex:1;min-width:0;flex-wrap:wrap}
 .slim{height:26px;padding:0 9px;font-size:12px;border-radius:6px;box-shadow:none}
-#llmModel,#llmKey{width:110px}
-#llmProvider{max-width:120px}
+#settings #llmModel{width:100%;max-width:420px}
+#settings #llmKey{width:100%;max-width:420px}
+#settings #llmProvider{width:100%;max-width:420px}
+#settings .grid{grid-template-columns:110px minmax(0,1fr)}
 #quickRun{height:30px;border-radius:8px}
 button.act{display:inline-flex;align-items:center;justify-content:center;gap:6px;
   height:28px;padding:0 12px;border-radius:6px;border:1px solid var(--gray-a5,#e0e1e6);
@@ -387,7 +389,6 @@ body.zoomed main{gap:0}
   <h1>lens-harness</h1>
   <span class="chip" id="chipSpec"></span>
   <span class="chip" id="chipRuns"></span>
-  <a href="#" id="langLink"></a>
   <a href="/docs" id="docsLink" style="color:var(--gray-11);text-decoration:none;font-size:12.5px"></a>
 </header>
 <div id="frame"><aside id="sidebar">
@@ -688,17 +689,11 @@ function applyStatic() {
   document.getElementById("quickRun").textContent = T("runBtn");
   document.getElementById("quickSpec").innerHTML = icon("brace") + " " + T("specBtn");
   var _qh = document.getElementById("quickHelp"); if (_qh) _qh.textContent = T("helpBtn");
-  document.querySelector("details.raw summary").textContent = T("adv");
+  { const e = document.getElementById("advTitle"); if (e) e.textContent = T("adv"); }
   document.getElementById("send").textContent = T("send");
   document.getElementById("lensLabel").textContent = T("lensBar");
-  document.getElementById("langLink").textContent = lang() === "zh" ? "English" : "中文";
   var _docs = document.getElementById("docsLink");
   if (_docs) _docs.textContent = lang() === "zh" ? "文档" : "Docs";
-  document.getElementById("langLink").onclick = () => {
-  const _re=()=>setTimeout(paintSidebar,50); _re();
-    try { localStorage.setItem("lens-lang", lang() === "zh" ? "en" : "zh"); } catch (e) {}
-    applyStatic();
-  };
   refreshChips({spec: curSpec, runs: curRuns});
 }
 
@@ -1135,6 +1130,16 @@ function paintGeneralPane() {
   const cur = lang();
   document.getElementById("langZh").classList.toggle("on", cur === "zh");
   document.getElementById("langEn").classList.toggle("on", cur !== "zh");
+  repaintProviderOptions();
+}
+/* provider dropdown labels follow the locale (mock / custom option text) */
+function repaintProviderOptions() {
+  const sel = document.getElementById("llmProvider");
+  if (!sel) return;
+  for (const o of sel.options) {
+    if (o.value === "mock") o.textContent = T("mockNow");
+    if (o.value === "__custom") o.textContent = lang() === "zh" ? "自定义厂商…" : "Custom provider…";
+  }
 }
 function openSettings() {
   settingsEl.classList.add("open");
@@ -1147,7 +1152,7 @@ document.querySelectorAll("#settingsTabs button").forEach(b =>
   b.addEventListener("click", () => showSettingsPane(b.getAttribute("data-pane"))));
 function setLangChoice(lg) {
   try { localStorage.setItem("lens-lang", lg); } catch (e) {}
-  applyStaticTexts();
+  applyStatic();
   paintSidebar();
   paintGeneralPane();
   if (_sbSet) _sbSet.innerHTML = icon("settings") + " <span>" + (lg === "zh" ? "设置" : "Settings") + "</span>";
@@ -1274,6 +1279,7 @@ async function initModelRow() {
     cu.value = "__custom"; cu.textContent = lang() === "zh" ? "自定义厂商…" : "Custom provider…";
     sel.appendChild(cu);
     syncBaseUrlField();
+    repaintProviderOptions();
   } catch (e) { /* row stays empty if the backend is unreachable */ }
 }
 function syncBaseUrlField() {
