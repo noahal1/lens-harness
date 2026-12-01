@@ -1961,15 +1961,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var left = Math.max(8, Math.min(nb.left - wrap.left + nb.width / 2 - 140, wrap.width - 340));
     host.style.left = left + "px";
     var scTop2 = $("#graphWrap").scrollTop;
-    var top = nb.bottom - wrap.top + scTop2 + 8;
-    /* stack below the io bubble when both are showing for the same area —
-       otherwise the streaming text lands on top of the state bubble and
-       neither is readable */
-    var io = $("#ioBubble");
-    if (!io.hidden) {
-      var ioBottom = io.offsetTop + io.offsetHeight;
-      if (top < ioBottom + 8) top = ioBottom + 8;
-    }
+    /* generate ABOVE the node: the io bubble owns the space below */
+    var top = nb.top - wrap.top + scTop2 - host.offsetHeight - 12;
+    if (top < 8) top = nb.bottom - wrap.top + scTop2 + 8;  // no room above: fall back below
     host.style.top = top + "px";
   }
 
