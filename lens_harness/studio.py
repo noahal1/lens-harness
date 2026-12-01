@@ -303,6 +303,14 @@ class StudioSession:
             self.llm_provider = rec.get("provider") or None
             self.llm_model = rec.get("model") or None
             self.llm_key = rec.get("key") or None
+            # custom providers are registered in-process at set_llm time; the
+            # config file outlives the process, so re-register at boot or the
+            # persisted provider name resolves to nothing after a restart.
+            base = rec.get("base_url")
+            if self.llm_provider and base:
+                from .llm import all_providers, register_provider
+                if self.llm_provider not in all_providers():
+                    register_provider(self.llm_provider, base)
         except (OSError, ValueError):
             pass  # no config yet / unreadable → mock
 
@@ -310,6 +318,13 @@ class StudioSession:
         path = self._llm_config_path()
         rec = {"provider": self.llm_provider, "model": self.llm_model,
                "key": self.llm_key, "ts": time.time()}
+        if self.llm_provider:
+            from .llm import all_providers
+            p = all_providers().get(self.llm_provider)
+            if p and self.llm_provider not in (
+                    "openai", "anthropic", "deepseek", "moonshot", "qwen",
+                    "zhipu", "mistral", "xai", "openrouter", "ollama"):
+                rec["base_url"] = p.get("base_url")
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(rec, fh, ensure_ascii=False)
@@ -443,6 +458,7 @@ class StudioSession:
         custom_base = str(payload.get("base_url") or "").strip()
         if provider not in all_providers() and custom_base:
             register_provider(provider, custom_base)  # user-defined provider
+            self._custom_base_url = custom_base
         if provider not in all_providers():
             raise ValueError(
                 f"厂商 {provider!r} 不认识——在下拉里选一个，"
