@@ -352,6 +352,20 @@ button.run:focus-visible{outline:2px solid var(--accent2);outline-offset:1px}
 #right{flex:1;display:flex;flex-direction:column;min-width:0;
        transition:all .45s cubic-bezier(.4,0,.2,1)}
 body.zoomed #left{width:0;min-width:0;opacity:0;overflow:hidden;pointer-events:none}
+body.lensClosed #right{display:none}
+body.lensClosed #zoomBtn{display:none}
+#lensClose{display:none;align-items:center;gap:4px;background:none;border:1px solid var(--line);
+  border-radius:6px;padding:3px 9px;cursor:pointer;color:var(--dim);font:inherit;font-size:11.5px;
+  transition:color .2s,border-color .2s}
+#lensClose:hover{color:var(--ink);border-color:var(--line-2)}
+#right.hasTrace #lensClose{display:inline-flex}
+#reopenLens{display:none;position:fixed;right:10px;top:52px;z-index:50;align-items:center;gap:4px;
+  background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:5px 11px;cursor:pointer;
+  color:var(--dim);font:inherit;font-size:11.5px;box-shadow:0 4px 14px rgba(15,17,21,.10)}
+#reopenLens:hover{color:var(--ink);border-color:var(--line-2)}
+body.lensClosed.hasTrace #reopenLens{display:inline-flex}
+  body.hasTrace.lensClosed #reopenLens{display:inline-flex}
+  /* hasTrace lives on #right; body-level mirror set in maybeLoadLens */
 body.zoomed #frame #left{flex:0 0 0;width:0;min-width:0;padding:0;border:none;opacity:0;overflow:hidden;pointer-events:none}
 body.zoomed #right{flex:1}
 body.zoomed main{gap:0}
@@ -596,8 +610,10 @@ body.zoomed main{gap:0}
       <span id="lensLabel"></span>
       <span id="lensTrace"></span>
       <button id="zoomBtn" title=""></button>
+      <button id="lensClose" title=""></button>
     </div>
     <iframe id="lens" title="lens trace view"></iframe>
+    <button id="reopenLens"></button>
   </div>
 </main></div>
 <script>
@@ -738,6 +754,7 @@ function applyStatic() {
   document.getElementById("setKeyLbl").textContent = T("setKeyLbl");
   document.getElementById("fetchModels").textContent = T("fetchModels");
   document.getElementById("fetchModels").title = T("fetchModels");
+  paintLensCloseSafe();
   { const e = document.getElementById("mpSearch"); if (e) e.placeholder = T("mpSearch"); }
   { const all = document.querySelector('.mp-chip[data-f="all"]');
     const free = document.querySelector('.mp-chip[data-f="free"]');
@@ -822,6 +839,7 @@ function maybeLoadLens(res) {
     document.getElementById("lensTrace").textContent = "trace " + res.run_id;
     lensFrame.src = "/lens?studio=" + encodeURIComponent(res.run_id) + "&nocache=" + Date.now();
     document.getElementById("right").classList.add("hasTrace");
+    document.body.classList.add("hasTrace");
     document.body.classList.add("sbcollapsed");  /* lens appeared: tuck the sidebar away */
   }
 }
@@ -834,11 +852,33 @@ function applyZoomLabel() {
     ? T("zoomOut") : T("zoomIn");
   zoomBtn.title = zoomBtn.textContent;
 }
+paintLensCloseSafe();
+function paintLensCloseSafe() { try { if (typeof paintLensClose === "function") paintLensClose(); } catch (e) {} }
 function toggleZoom() {
   document.body.classList.toggle("zoomed");
   applyZoomLabel();
 }
 zoomBtn.addEventListener("click", toggleZoom);
+/* close the lens pane entirely; a floating tab brings it back */
+const lensCloseBtn = document.getElementById("lensClose");
+const reopenLensBtn = document.getElementById("reopenLens");
+function lensClosed() { return document.body.classList.contains("lensClosed"); }
+function paintLensClose() {
+  const zh = lang() === "zh";
+  lensCloseBtn.textContent = zh ? "收起" : "hide";
+  lensCloseBtn.title = zh ? "收起图面板，专注对话" : "Hide the lens pane";
+  reopenLensBtn.textContent = zh ? "显示图" : "show lens";
+  applyZoomLabel();
+}
+lensCloseBtn.addEventListener("click", () => {
+  document.body.classList.add("lensClosed");
+  document.body.classList.remove("zoomed");
+  paintLensClose();
+});
+reopenLensBtn.addEventListener("click", () => {
+  document.body.classList.remove("lensClosed");
+  paintLensClose();
+});
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape" && document.body.classList.contains("zoomed")) toggleZoom();
 });

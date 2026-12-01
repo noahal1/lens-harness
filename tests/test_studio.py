@@ -52,7 +52,7 @@ class StudioTestCase(unittest.TestCase):
     def test_run_without_spec_is_reported_not_raised(self):
         out = self.run_cmd(cmd="run")
         self.assertFalse(out["ok"])
-        self.assertIn("init", out["messages"][0]["text"])
+        self.assertIn("还没有创建编排", out["messages"][0]["text"])
 
     def test_add_node_and_remove_keeps_spec_compiling(self):
         self.run_cmd(cmd="init", template="sequential")
@@ -129,7 +129,7 @@ class StudioTestCase(unittest.TestCase):
     def test_set_llm_rejects_unknown_provider_and_missing_key(self):
         out = self.run_cmd(cmd="set_llm", provider="bogus", model="x", key="k")
         self.assertFalse(out["ok"])
-        self.assertIn("未知厂商", self.s.messages[-1]["text"])
+        self.assertIn("不认识", self.s.messages[-1]["text"])
         out = self.run_cmd(cmd="set_llm", provider="deepseek", model="m", key="")
         self.assertFalse(out["ok"])
         self.assertIn("缺 key", self.s.messages[-1]["text"])
@@ -137,7 +137,7 @@ class StudioTestCase(unittest.TestCase):
     def test_llm_models_requires_provider_and_key(self):
         out = self.run_cmd(cmd="llm_models", provider="bogus")
         self.assertFalse(out["ok"])
-        self.assertIn("未知厂商", self.s.messages[-1]["text"])
+        self.assertIn("不认识", self.s.messages[-1]["text"])
         out = self.run_cmd(cmd="llm_models", provider="deepseek")
         self.assertFalse(out["ok"])
         self.assertIn("API key", self.s.messages[-1]["text"])

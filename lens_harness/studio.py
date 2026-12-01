@@ -350,19 +350,18 @@ class StudioSession:
             try:
                 handler = getattr(self, "_cmd_" + str(cmd), None)
                 if handler is None:
-                    return self._fail(ValueError(f"未知命令 {cmd!r}；可用："
-                        "init/add_node/set_node/remove_node/set_entry/"
-                        "set_edge/remove_edge/run/get_spec/reset/"
-                        "set_llm/llm_status/save_orchestration/load_spec/"
-                        "merge_template/list_orchestrations/"
-                        "delete_orchestration"), cmd or "?")
+                    return self._fail(ValueError(
+                        f"不认识这个指令 {cmd!r}。可在左侧选模板开始、"
+                        "直接打字运行、或展开「高级」面板查看可用命令。"), cmd or "?")
                 return handler(payload)
             except Exception as exc:  # noqa: BLE001 - errors go to the chat
                 return self._fail(exc, cmd or "?")
 
     def _require_spec(self) -> dict[str, Any]:
         if self.spec is None:
-            raise ValueError("还没有编排 spec——先发 {\"cmd\":\"init\",\"template\":\"...\"}")
+            raise ValueError(
+                "还没有创建编排——先在左侧「模板」里选一个开始"
+                "（或点输入框上方的编排芯片）。")
         return self.spec
 
     def _cmd_init(self, payload: dict) -> dict:
@@ -383,7 +382,8 @@ class StudioSession:
             return self._ok(f"已载入保存的编排：**{name}**\n{rec.get('desc', '')}"
                             f"\n（{len(spec.get('nodes') or {})} 个节点，入口 {spec.get('entry')}）")
         if name not in _TEMPLATES:
-            raise ValueError(f"未知模板 {name!r}；可用：{sorted(_TEMPLATES)}")
+            raise ValueError(f"没有叫 {name!r} 的模板——看看左侧模板列表，"
+                             f"可用：{', '.join(sorted(_TEMPLATES))}")
         import copy
         self.cur_template = name
         spec = copy.deepcopy(_TEMPLATES[name])
@@ -445,8 +445,8 @@ class StudioSession:
             register_provider(provider, custom_base)  # user-defined provider
         if provider not in all_providers():
             raise ValueError(
-                f"未知厂商 {provider!r}；可用：{', '.join(sorted(all_providers()))}"
-                "；也可以带 base_url 自定义新厂商")
+                f"厂商 {provider!r} 不认识——在下拉里选一个，"
+                "或选「自定义厂商」并填 base_url。")
         if not model:
             raise ValueError("缺 model，如 deepseek-chat / gpt-4o-mini / kimi-k2")
         if provider != "ollama" and not key:
@@ -484,8 +484,8 @@ class StudioSession:
             register_provider(provider or "custom", base_url)
         if provider not in all_providers():
             raise ValueError(
-                f"未知厂商 {provider!r}；可用：{', '.join(sorted(all_providers()))}"
-                "；自定义厂商请先填 base_url")
+                f"厂商 {provider!r} 不认识——在下拉里选一个，"
+                "或选「自定义厂商」并填 base_url。")
         key = str(payload.get("key") or "").strip() or self.llm_key
         if provider != "ollama" and not key:
             raise ValueError(
@@ -537,7 +537,7 @@ class StudioSession:
             raise ValueError('需要 {"name": "...", "node": {"type": "llm"|...}}；'
                              f"节点类型：{NODE_TYPES}")
         if str(cfg["type"]) not in NODE_TYPES:
-            raise ValueError(f"未知节点类型 {cfg['type']!r}；可用：{NODE_TYPES}")
+            raise ValueError(f"节点类型 {cfg['type']!r} 不认识；可用：{NODE_TYPES}")
         if name in spec["nodes"]:
             raise ValueError(f"节点 {name!r} 已存在——用 set_node 覆盖")
         self.say("user", f"add_node {name} type={cfg['type']}")
@@ -853,9 +853,8 @@ class StudioSession:
         name = payload.get("template")
         prefix = self._safe_name(payload.get("prefix") or name or "part")
         if name not in _TEMPLATES:
-            saved = os.path.join(self._saved_dir(), f"{prefix and name or ''}")
-            raise ValueError(f"未知模板 {name!r}；可用：{sorted(_TEMPLATES)}"
-                             "（合并只支持内置模板——先保存自定义编排再从模板合并）")
+            raise ValueError(f"没有叫 {name!r} 的模板，无法合并——"
+                             f"可用：{', '.join(sorted(_TEMPLATES))}")
         src = copy.deepcopy(_TEMPLATES[name])
         src.pop("desc", None); src.pop("desc_en", None)
         src_input = src.pop("input", {}) or {}
