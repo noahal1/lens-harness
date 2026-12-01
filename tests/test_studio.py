@@ -85,7 +85,7 @@ class StudioTestCase(unittest.TestCase):
         for name, probe in (("supervisor", "result"),
                             ("reflection", "verdict"),
                             ("plan_execute", "results"),
-                            ("debate", "log")):
+                            ("debate", "messages")):
             out = self.run_cmd(cmd="init", template=name)
             self.assertTrue(out["ok"], name)
             out = self.run_cmd(cmd="run", input=self.s.default_input)
