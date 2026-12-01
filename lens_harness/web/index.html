@@ -137,7 +137,7 @@
   /* ---------- main ---------- */
   main {
     display: grid;
-    grid-template-columns: minmax(0, 1.12fr) minmax(380px, 0.88fr);
+    grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.45fr);
     min-height: 0;
   }
   .panel { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
@@ -245,6 +245,25 @@
     color: var(--ink-2); z-index: 5; pointer-events: none; box-shadow: 0 2px 8px rgba(15,17,21,.10); }
   #ssBadge .ssn { color: var(--accent); font-weight: 600; margin-right: 6px; }
   #ssBadge .ssrun { color: var(--warn, #b8860b); }
+
+  /* ---- state strip: every channel's value at the cursor, pinned to the top of
+     the graph so the whole picture is visible without touching the inspector ---- */
+  #stateStrip { position: absolute; left: 12px; right: 12px; top: 40px; z-index: 5;
+    display: flex; gap: 6px; overflow-x: auto; padding: 6px 8px;
+    background: color-mix(in srgb, var(--panel) 88%, transparent); backdrop-filter: blur(4px);
+    border: 1px solid var(--line-2); border-radius: 9px; pointer-events: auto; }
+  #stateStrip[hidden] { display: none; }
+  #stateStrip:empty::after { content: ""; }
+  #stateStrip .st-ch { flex: 0 0 auto; max-width: 260px; border: 1px solid var(--line-2);
+    border-radius: 7px; padding: 3px 8px; font-size: 10px; background: var(--panel); }
+  #stateStrip .st-k { color: var(--ink-3); margin-right: 5px; font-weight: 600; }
+  #stateStrip .st-v { font-family: var(--mono); font-size: 9.5px; color: var(--ink-2);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-block;
+    max-width: 200px; vertical-align: bottom; }
+  #stateStrip .st-ch.changed { border-color: var(--accent); background: var(--accent-bg); }
+  #stateStrip .st-ch.changed .st-k { color: var(--accent); }
+  #stateStrip .st-title { flex: 0 0 auto; font-size: 10px; color: var(--ink-3);
+    align-self: center; padding-right: 2px; }
 
   /* ---- prism intro: white light enters the lens and disperses into spectrum ---- */
   #prismIntro { position: fixed; inset: 0; z-index: 90; pointer-events: none;
@@ -364,7 +383,7 @@
   #bprops textarea { min-height:60px; font-family:var(--mono); }
   #bprops .danger { color:var(--bad); border-color:var(--bad); background:transparent; margin-top:10px; }
 
-  /* ---------- inspector ---------- */
+  /* ---------- inspector (de-emphasized: state strip on the graph is primary) ---------- */
   .tabs { display: flex; gap: 14px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex: 0 0 auto; align-items: flex-end; }
   .rt-tab, .tab { background:none; border:none; padding:7px 1px; cursor:pointer;
     font:500 12.5px var(--sans); color:var(--ink-2);
@@ -656,7 +675,7 @@
         <button id="zoomReset" title="1:1">1:1</button>
       </span>
     </div>
-    <div id="graphWrap"><svg id="graph" preserveAspectRatio="xMidYMid meet"></svg><div id="ioBubble" hidden></div><div id="tokBubble" hidden></div><div id="cpBadge" hidden></div><div id="ssBadge" hidden></div></div>
+    <div id="graphWrap"><svg id="graph" preserveAspectRatio="xMidYMid meet"></svg><div id="ioBubble" hidden></div><div id="tokBubble" hidden></div><div id="cpBadge" hidden></div><div id="ssBadge" hidden></div><div id="stateStrip" hidden></div></div>
   <div id="prismIntro" aria-hidden="true">
     <div class="fog"></div>
     <div class="beam"></div>
@@ -831,6 +850,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       staticEdge: " (static)",
       supersteps: " supersteps",
       superstepLabel: function (n) { return "superstep " + n; },
+      stateLabel: "state at cursor",
       condEdge: "— — conditional edge",
       ioIn: "read (state before this node)", ioOut: "wrote (patch)",
       langLabel: "EN",
@@ -886,6 +906,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       rawPatches: "本 superstep 的原始补丁",
       noSuperstep: "还没有 superstep",
       superstepLabel: function (n) { return "superstep " + n; },
+      stateLabel: "当前状态",
       noNodeFinished: "本 superstep 还没有节点执行完成",
       moreChunks: function (n) { return "…(还有 " + n + " 个分块)"; },
       more: function (n) { return "…(还有 " + n + " 字符)"; },
@@ -1942,6 +1963,24 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     host.style.top = (nb.bottom - wrap.top + 6) + "px";
   }
 
+  function paintStateStrip(vm) {
+    var host = $("#stateStrip");
+    if (S.upto < 0 || !vm.state || !Object.keys(vm.state).length) { host.hidden = true; return; }
+    var changed = {};
+    (vm.changed || []).forEach(function (c) { changed[c] = true; });
+    var html = '<span class="st-title">' + t("stateLabel") + '</span>';
+    Object.keys(vm.state).forEach(function (k) {
+      var v;
+      try { v = JSON.stringify(vm.state[k]); } catch (e) { v = String(vm.state[k]); }
+      if (v && v.length > 60) v = v.slice(0, 59) + "…";
+      html += '<span class="st-ch' + (changed[k] ? " changed" : "") + '">' +
+        '<span class="st-k">' + esc(k) + '</span><span class="st-v" title="' + esc(v) + '">' +
+        esc(v) + '</span></span>';
+    });
+    host.innerHTML = html;
+    host.hidden = false;
+  }
+
   function paintTokBubble(vm) {
     var host = $("#tokBubble");
     var running = Object.keys(vm.running || {});
@@ -1971,6 +2010,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     paintSsBadge(vm);
     paintCpBadge(vm);
     paintTokBubble(vm);
+    paintStateStrip(vm);
     var svg = $("#graph");
     var nodes = svg.querySelectorAll("g.node");
     for (var i = 0; i < nodes.length; i++) {
