@@ -273,7 +273,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "desc_en": "Two-agent debate: A argues, B rebuts, alternating for a few rounds before ending.",
         "input": {},
         "name": "studio-debate",
-        "state": {"rounds": "int", "log": ["list[str]", "add"]},
+        "input": {"question": "要不要推广远程办公？"},
+        "state": {"question": "str", "rounds": "int", "log": ["list[str]", "add"]},
         "nodes": {
             "a": {"type": "python", "desc": "A 方发言", "kind": "llm", "fn": "examples.studio_routers:debate_a"},
             "b": {"type": "python", "desc": "B 方反驳", "kind": "llm", "fn": "examples.studio_routers:debate_b"},
@@ -729,7 +730,16 @@ class StudioSession:
             written = set()
             for cfg in (spec.get("nodes") or {}).values():
                 written |= set(cfg.get("set") or {})
-            candidates = [c for c in sorted(declared) if c not in written]
+            def is_text_channel(c: str) -> bool:
+                # a str channel accepts chat text; list/add reducers would try
+                # to concatenate a string onto a list and crash the run
+                decl = declared[c]
+                base = decl[0] if isinstance(decl, list) else decl
+                return base == "str"
+            candidates = [c for c in sorted(declared)
+                          if c not in written and is_text_channel(c)]
+            if not candidates:
+                candidates = [c for c in sorted(declared) if is_text_channel(c)]
             first = candidates[0] if candidates else sorted(declared)[0]
             return {first: inputs["question"]}
         return inputs

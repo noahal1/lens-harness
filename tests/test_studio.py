@@ -254,6 +254,15 @@ class StudioTestCase(unittest.TestCase):
         s3 = StudioSession(os.path.join(self.tmp, "persist_llm"))
         self.assertIsNone(s3.llm_provider)
 
+    def test_natural_input_never_picks_a_list_reducer_channel(self):
+        """debate-style templates (only list/add channels writable) crashed with
+        'can only concatenate str (not "list")' — text must land on a str channel."""
+        s = StudioSession(trace_dir=os.path.join(self.tmp, "debate"))
+        s.handle({"cmd": "init", "template": "debate"})
+        r = s.handle({"cmd": "run", "input": "要不要推广远程办公"})
+        self.assertTrue(r["ok"], r["messages"][-1]["text"])
+        self.assertNotIn("concatenate", r["messages"][-1]["text"])
+
     def test_custom_tools_add_list_remove(self):
         s = StudioSession(trace_dir=os.path.join(self.tmp, "tools"))
         s.handle({"cmd": "init", "template": "llm_tool_loop"})

@@ -76,10 +76,13 @@ def make_plan(state, ctx):
     return {"plan": plan, "rounds": 0}
 
 def debate_a(state, ctx):
-    return {"log": ["A 方发言"], "rounds": state.get("rounds", 0) + 1}
+    q = state.get("question") or "这个话题"
+    return {"log": [f"A 方发言：关于「{q}」，我支持。"],
+            "rounds": state.get("rounds", 0) + 1}
 
 def debate_b(state, ctx):
-    return {"log": ["B 方反驳"]}
+    q = state.get("question") or "这个话题"
+    return {"log": [f"B 方反驳：关于「{q}」，我有不同意见。"]}
 
 
 def make_items(state: dict, ctx) -> dict:
