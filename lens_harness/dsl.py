@@ -280,10 +280,15 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
         if system:
             history.insert(0, Message("system", system))
         response = llm.complete(history, on_token=ctx.emit_token)
-        return {
+        patch = {
             "messages": [{"role": "assistant", "content": response.text}],
             "steps": steps + 1,
         }
+        if not TOOL_CALL_RE.search(response.text) and answer_channel not in state:
+            # the model answered directly (no tool call) and no answer exists
+            # yet — record it; routers mapping child outputs rely on it
+            patch[answer_channel] = response.text
+        return patch
 
     llm_node.__name__ = "llm_node"
     return llm_node
