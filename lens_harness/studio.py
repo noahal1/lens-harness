@@ -232,6 +232,23 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                         "then": {"dispatch": "orch", "end": "__end__"}},
         },
     },
+    "master_router": {
+        "desc": "总管路由（完整 agent 形态）：根据你的输入自动选出最合适的子编排（工具循环 agent / 知识库问答 / 计划执行），再以子编排的管道处理——对话框只需要说话",
+        "desc_en": "Master router (full-agent shape): classifies your input and dispatches to the best sub-orchestration — tool agent, KB Q&A, or plan-execute.",
+        "input": {"question": "帮我计算 17*23"},
+        "name": "studio-master-router",
+        "state": {"question": "str", "route": "str", "log": ["list[str]", "add"]},
+        "nodes": {
+            "classify": {"type": "python", "desc": "根据输入内容选择子编排", "kind": "router",
+                         "fn": "examples.studio_routers:classify"},
+        },
+        "entry": "classify",
+        "edges": {
+            "classify": {"condition": "python:examples.studio_routers:master_route",
+                         "then": {"llm_tool_loop": "__end__", "kb_rag": "__end__",
+                                  "plan_execute": "__end__", "end": "__end__"}},
+        },
+    },
     "debate": {
         "desc": "两个 agent 辩论（多 agent 交互）：A 发言、B 反驳，交替几轮后结束",
         "desc_en": "Two-agent debate: A argues, B rebuts, alternating for a few rounds before ending.",
@@ -280,7 +297,7 @@ class StudioSession:
     def _ok(self, text: str, **extra) -> dict:
         self.say("assistant", text, extra)
         return {"ok": True, "messages": self.messages[-1:], "spec": self.spec,
-                "runs": self.runs}
+                "runs": self.runs, "cur": getattr(self, "cur_template", None)}
 
     def _fail(self, err: Exception, context: str) -> dict:
         self.say("assistant", f"{context}失败：{err}",
@@ -320,6 +337,7 @@ class StudioSession:
             spec.pop("desc", None); spec.pop("input", {}); spec.pop("desc_en", None)
             self.default_input = rec.get("input") or {}
             self.spec = spec
+            self.cur_template = name
             self.runs = []
             self.say("user", f"init template={name}")
             return self._ok(f"已载入保存的编排：**{name}**\n{rec.get('desc', '')}"
@@ -327,6 +345,7 @@ class StudioSession:
         if name not in _TEMPLATES:
             raise ValueError(f"未知模板 {name!r}；可用：{sorted(_TEMPLATES)}")
         import copy
+        self.cur_template = name
         spec = copy.deepcopy(_TEMPLATES[name])
         # desc / input are studio metadata, not spec fields — keep them out of
         # the JSON the user exports, or build_graph would reject the unknown keys.
@@ -356,7 +375,7 @@ class StudioSession:
                 except Exception:  # noqa: BLE001
                     continue
         return {"ok": True, "templates": listing, "spec": self.spec,
-                "runs": self.runs}
+                "runs": self.runs, "cur": getattr(self, "cur_template", None)}
 
     def _cmd_reset(self, payload: dict) -> dict:
         self.spec = None

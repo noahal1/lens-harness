@@ -111,3 +111,23 @@ def collect_sub(state: dict, ctx) -> dict:
 def orch_route(state: dict) -> str:
     """orchestrator: keep dispatching while the task queue is non-empty."""
     return "dispatch" if state.get("tasks") else "end"
+
+
+def classify(state: dict, ctx) -> dict:
+    """master-router: keyword classifier that picks the best sub-orchestration."""
+    q = str(state.get("question", ""))
+    ql = q.lower()
+    if any(k in ql for k in ("计算", "算", "math", "calc", "*")) or any(c.isdigit() for c in q):
+        route = "llm_tool_loop"
+    elif any(k in ql for k in ("知识", "是什么", "搜索", "资料", "查")):
+        route = "kb_rag"
+    elif any(k in ql for k in ("计划", "步骤", "规划", "然后")):
+        route = "plan_execute"
+    else:
+        route = "llm_tool_loop"
+    return {"route": route, "log": [f"router → {route}"]}
+
+
+def master_route(state: dict) -> str:
+    """master-router: dispatch on the classify node's route channel."""
+    return state.get("route") or "end"

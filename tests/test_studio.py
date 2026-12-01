@@ -227,6 +227,22 @@ class StudioTestCase(unittest.TestCase):
         finally:
             os.environ.pop("LENS_KB_PATH", None)
 
+    def test_master_router_dispatches_by_input(self):
+        """master_router: math input routes to the tool-loop branch; router choice is in the trace."""
+        self.assertTrue(self.run_cmd(cmd="init", template="master_router")["ok"])
+        out = self.run_cmd(cmd="run", input={"question": "帮我计算 17*23"})
+        self.assertTrue(out["ok"], out.get("messages"))
+        events = [json.loads(l) for l in open(out["trace"], encoding="utf-8")]
+        routes = [e["data"].get("returned") for e in events if e["kind"] == "route_decision"]
+        self.assertIn("llm_tool_loop", routes)
+
+    def test_cur_template_echoed_for_chip_sync(self):
+        """init responses carry `cur` so the composer's orchestration chip stays in sync."""
+        self.run_cmd(cmd="init", template="approval")
+        self.run_cmd(cmd="init", template="sequential")
+        res = self.run_cmd(cmd="templates")
+        self.assertEqual(res.get("cur"), "sequential")
+
     def test_map_reduce_template_runs_end_to_end(self):
         """map_reduce: split -> map fan-out over items -> fan-in summary; uses the map node type."""
         self.assertTrue(self.run_cmd(cmd="init", template="map_reduce")["ok"])

@@ -106,7 +106,7 @@
 <section id="studio">
   <h2 data-i18n="s2t">Studio：对话式编排</h2>
   <p class="lead" data-i18n="s2l">左聊天右图。发给后端的是结构化命令，不是自然语言——这是刻意划定的边界。</p>
-  <h3 data-i18n="s2h1">模板（9 个）</h3>
+  <h3 data-i18n="s2h1">模板（12 个）</h3>
   <table>
     <tr><th data-i18n="thTpl">模板</th><th data-i18n="thWhat">教什么</th></tr>
     <tr><td><code>sequential</code></td><td data-i18n="t1">流水线：transform 一路改写（最简入门）</td></tr>
@@ -117,6 +117,9 @@
     <tr><td><code>reflection</code></td><td data-i18n="t6">写初稿 → 评审打回 → 修改重写</td></tr>
     <tr><td><code>plan_execute</code></td><td data-i18n="t7">先拆步骤清单，再逐步执行</td></tr>
     <tr><td><code>kb_rag</code></td><td data-i18n="t8">本地知识库问答：agent 先 kb_search 查资料再回答（最小可跑 RAG）</td></tr>
+    <tr><td><code>master_router</code></td><td data-i18n="t12">总管路由：按输入自动选子编排（工具 agent / 知识库 / 计划执行）</td></tr>
+    <tr><td><code>map_reduce</code></td><td data-i18n="t10">map-reduce：map 节点逐项处理清单（fan-out），add reducer 收集后汇总（fan-in）</td></tr>
+    <tr><td><code>orchestrator_workers</code></td><td data-i18n="t11">编排套编排：协调节点把任务交给嵌套子编排执行并回收结果（subgraph）</td></tr>
     <tr><td><code>debate</code></td><td data-i18n="t9">两个 agent 交替辩论几轮</td></tr>
   </table>
   <h3 data-i18n="s2h2">常用命令</h3>
@@ -301,7 +304,7 @@ I18N = {
     "s1p3": "To edit the graph, hit <b>Edit</b> in the lens panel head: drag node cards, click ports to wire edges, edit names and write-templates in the props panel, then apply and run again.",
     "s2t": "Studio: conversational orchestration",
     "s2l": "Chat on the left, graph on the right. The wire format is structured commands, not natural language — a deliberate boundary.",
-    "s2h1": "Templates (9)",
+    "s2h1": "Templates (12)",
     "thTpl": "Template", "thWhat": "Teaches",
     "t1": "Pipeline: transforms rewrite values end to end (simplest starter)",
     "t2": "Graphs & state lesson one: two nodes write channels, watch reducers merge",
@@ -311,9 +314,10 @@ I18N = {
     "t6": "Draft → critic rejects → revise",
     "t7": "Split a goal into steps, execute them one by one",
     "t8": "Local KB Q&A: the agent searches first, then answers (minimal RAG)",
+    "t10": "Map-reduce: fan-out over a list, collect via the add reducer, then summarize",
+    "t11": "Orchestrator-workers: nested sub-orchestration runs and returns results",
     "t9": "Two agents debate for a few rounds",
-    "t10": "Map-reduce: a map node processes the list item by item (fan-out), the add reducer collects, then one summary (fan-in)",
-    "t11": "Orchestrator-workers: the coordinator hands tasks to a nested sub-orchestration and collects results (subgraph)",
+    "t12": "Master router: classifies the input and dispatches to the best sub-orchestration (tool agent / KB / plan)",
     "s2h2": "Common commands",
     "s2p1": "Template buttons cover 90% of cases; the advanced panel on the composer assembles JSON commands or accepts raw ones:",
     "s2p2": "Command errors are never swallowed — they echo verbatim into the chat. 「My orchestrations」 in the sidebar stores yours: click to load, Shift+click to delete. The runs list revisits any past run.",

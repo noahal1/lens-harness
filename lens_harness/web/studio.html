@@ -242,6 +242,18 @@ button:active{transform:scale(.97)}
   #quickRun:hover { background: #2a2d33; }
   .model-chip { background: transparent; border: 1px solid var(--dsh-border-l3); }
   .model-chip .dot { background: var(--dsh-blue); }
+  .orch-chip { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #orchMenu { position: absolute; bottom: 40px; left: 12px; min-width: 300px; max-height: 320px;
+    overflow: auto; background: #fff; border: 1px solid var(--dsh-border-l2); border-radius: 12px;
+    box-shadow: 0 6px 24px rgba(15,17,21,.14); padding: 6px; z-index: 60; display: none; }
+  #orchMenu.open { display: block; }
+  #orchMenu .om-h { font: 600 11px var(--sans); color: var(--dsh-label-3); padding: 6px 10px 4px; }
+  #orchMenu button { display: block; width: 100%; text-align: left; border: none; background: transparent;
+    padding: 7px 10px; border-radius: 8px; cursor: pointer; font: 13px var(--sans); color: var(--ink); }
+  #orchMenu button:hover { background: var(--dsh-sidebar); }
+  #orchMenu button.on { background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+  #orchMenu button .om-d { display: block; font: 11px var(--sans); color: var(--dsh-label-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
 
   /* header: flat, sidebar-colored blend */
   header { background: var(--dsh-sidebar); border-bottom: 1px solid var(--dsh-border-l1); }
@@ -420,12 +432,14 @@ body.zoomed main{gap:0}
         <textarea id="quickInput" rows="1" placeholder="输入运行数据，或对话式编排…（Enter 运行）" spellcheck="false"></textarea>
         <div class="composer-bar">
           <div class="composer-left">
+            <button class="model-chip orch-chip" id="orchChip" title="当前 agent 编排">默认编排</button>
             <button class="model-chip" id="modelChip" title="当前模型">mock</button>
             <button class="slim act" id="quickSave" title="保存当前编排为可复用模板"></button><button class="slim act" id="quickSpec" title="看当前编排 JSON">{ }</button>
           </div>
           <button class="act primary" id="quickRun">▶ 运行</button>
         </div>
       </div>
+      <div id="orchMenu"></div>
       <details class="raw" id="advPanel">
         <summary><span id="advTitle">高级模式</span><span class="adv-hint" id="advHint"></span></summary>
         <div class="adv-body">
@@ -743,7 +757,9 @@ function add(role, text, extra) {
 
 let curSpec = null, curRuns = [];
 function refreshChips(res) {
-  if (res) { curSpec = res.spec; curRuns = res.runs || []; }
+  if (res) { curSpec = res.spec; curRuns = res.runs || [];
+    if (res.cur !== undefined) curTplName = res.cur;
+    syncOrchChip(); }
   document.getElementById("chipSpec").textContent =
     res.spec ? res.spec.name + " · " + Object.keys(res.spec.nodes).length + T("nodes") : T("noSpec");
   document.getElementById("chipRuns").textContent =
@@ -920,6 +936,7 @@ function paintDecision(msg) {
           document.getElementById("quickInput").value = t.input ? JSON.stringify(t.input) : "";
           sendRaw([JSON.stringify({cmd: "init", template: t.name})]);
           curTplName = t.name;
+          syncOrchChip();
           paintSidebar();
         };
         sbT.appendChild(b);
@@ -1075,6 +1092,51 @@ document.getElementById("quickRun").addEventListener("click", () => {
 });
 document.getElementById("quickSpec").addEventListener("click",
   () => sendRaw(['{"cmd":"get_spec"}']));
+
+/* ---- orchestrator chip: pick which agent orchestration handles the next message ----
+   The composer stays the ONE user-facing input; the chip only selects the
+   orchestration that consumes it. Clicking an entry switches in place (init),
+   never interrupts a running one. */
+function syncOrchChip() {
+  const chip = document.getElementById("orchChip");
+  if (chip) chip.textContent = curTplName || (lang() === "zh" ? "默认编排" : "default orchestration");
+}
+function paintOrchMenu() {
+  const menu = document.getElementById("orchMenu");
+  if (!menu) return;
+  const zh = lang() === "zh";
+  menu.innerHTML = "";
+  const h = document.createElement("div"); h.className = "om-h";
+  h.textContent = zh ? "选择 agent 编排" : "Choose agent orchestration";
+  menu.appendChild(h);
+  (window.__tpls || []).forEach(t => {
+    const b = document.createElement("button");
+    if (t.name === curTplName) b.classList.add("on");
+    b.innerHTML = esc(t.name) + '<span class="om-d">' + esc((zh ? t.desc : (t.desc_en || t.desc)) || "") + '</span>';
+    b.onclick = () => {
+      menu.classList.remove("open");
+      curTplName = t.name;
+      sendRaw([JSON.stringify({cmd: "init", template: t.name})], {quiet: true});
+      syncOrchChip(); paintSidebar();
+    };
+    menu.appendChild(b);
+  });
+}
+(function () {
+  const chip = document.getElementById("orchChip"), menu = document.getElementById("orchMenu");
+  if (!chip || !menu) return;
+  chip.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (menu.classList.contains("open")) { menu.classList.remove("open"); return; }
+    paintOrchMenu();
+    const r = chip.getBoundingClientRect();
+    menu.style.left = Math.max(8, r.left) + "px";
+    menu.classList.add("open");
+  });
+  document.addEventListener("click", (e) => {
+    if (!menu.contains(e.target)) menu.classList.remove("open");
+  });
+})();
 
 window.addEventListener("message", function (ev) {
   var d = ev.data || {};
@@ -1414,6 +1476,7 @@ if (_stC) _stC.innerHTML = icon("x", 16);
 
 applyStatic();
 syncModelChip();
+syncOrchChip();
 addHero();
 buildTemplateButtons();
 (async () => { try { paintSidebar(); const res = await api({cmd: "get_spec"}); refreshChips(res); } catch(e) {} })();

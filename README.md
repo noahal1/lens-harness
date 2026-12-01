@@ -837,7 +837,7 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 {"cmd":"reset"}
 ```
 
-### 模板（11 个）
+### 模板（12 个）
 
 `templates` 命令可列出；`init` 时模板元数据里的 `desc` / `desc_en` / `input` 会被剥掉
 （它们是 studio 信息，不是 spec 字段）。前 4 个纯 DSL，中间一批是 LangGraph 经典模式，
@@ -857,6 +857,7 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 | `map_reduce` | map-reduce / fan-out-fan-in：map 节点逐项处理清单，add reducer 收集后汇总 |
 | `orchestrator_workers` | 编排套编排：协调节点把任务交给嵌套子编排（subgraph）执行并回收结果 |
 | `kb_rag` | 本地知识库问答：agent 先 kb_search 查资料再回答（最小可跑 RAG） |
+| `master_router` | 总管路由：按输入自动选子编排（工具 agent / 知识库 / 计划执行）——完整 agent 形态的第一步 |
 | `debate` | 两个 agent 交替辩论几轮 |
 
 ### 本地知识库（local-kb 插件）与知识图谱
