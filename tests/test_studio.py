@@ -236,6 +236,20 @@ class StudioTestCase(unittest.TestCase):
         routes = [e["data"].get("returned") for e in events if e["kind"] == "route_decision"]
         self.assertIn("llm_tool_loop", routes)
 
+    def test_bare_text_input_maps_to_input_channel(self):
+        """run with a plain string input: lands on the first un-written channel (x), not a written one."""
+        self.assertTrue(self.run_cmd(cmd="init", template="sequential")["ok"])
+        out = self.run_cmd(cmd="run", input="你好呀")
+        self.assertTrue(out["ok"], out.get("messages"))
+        self.assertEqual(out["runs"][-1]["state"]["x"], "你好呀")
+        self.assertEqual(out["runs"][-1]["state"]["out"], "got: 你好呀")
+
+    def test_bare_text_input_hits_declared_question(self):
+        """templates declaring `question` receive the text unchanged."""
+        self.assertTrue(self.run_cmd(cmd="init", template="master_router")["ok"])
+        out = self.run_cmd(cmd="run", input="帮我计算 17*23")
+        self.assertTrue(out["ok"], out.get("messages"))
+
     def test_merge_template_namespaces_and_wires(self):
         """merge_template: graph_state merges under a gs_ prefix, wire connects the halves, run completes."""
         self.assertTrue(self.run_cmd(cmd="init", template="sequential")["ok"])

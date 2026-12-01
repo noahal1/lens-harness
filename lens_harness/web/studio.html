@@ -456,7 +456,7 @@ body.zoomed main{gap:0}
     <div id="chat"></div>
     <div id="toolbar">
       <div class="composer-box">
-        <textarea id="quickInput" rows="1" placeholder="输入运行数据，或对话式编排…（Enter 运行）" spellcheck="false"></textarea>
+        <textarea id="quickInput" rows="1" placeholder="说出你的输入，直接运行（高级：也可粘贴 JSON）" spellcheck="false"></textarea>
         <div class="composer-bar">
           <div class="composer-left">
             <button class="model-chip orch-chip" id="orchChip" title="当前 agent 编排">默认编排</button>
@@ -613,7 +613,7 @@ const I18N = {
     lensBar: "lens — latest run", lensLabel: "lens →",
     zoomIn: "expand", zoomOut: "back to chat",
     step1: "① pick template", step2: "② input", step3: "③ inspect",
-    inputPh: "run input (empty = template default)", runBtn: "▶ Run",
+    inputPh: "Say your input and press Enter (advanced: paste JSON)", runBtn: "▶ Run",
     specBtn: "view current spec JSON", helpBtn: "how does this work?",
     adv: "advanced: send raw JSON commands (edit nodes / edges / delete…)",
     advTitle: "Advanced", advHint: "edit the graph without JSON",
@@ -667,7 +667,7 @@ Advanced — expand the panel under the input for JSON commands
     lensBar: "lens — 最近一次运行", lensLabel: "lens →",
     zoomIn: "放大到全屏", zoomOut: "回到对话",
     step1: "① 选模板", step2: "② 输入", step3: "③ 查看",
-    inputPh: "运行输入（可留空用默认）", runBtn: "▶ 运行",
+    inputPh: "说出你的输入，直接运行（高级：也可粘贴 JSON）", runBtn: "▶ 运行",
     specBtn: "看当前编排 JSON", helpBtn: "怎么玩？",
     adv: "高级：直接发 JSON 命令（改节点 / 改边 / 删除…）",
     advTitle: "高级模式", advHint: "不用写 JSON 也能改编排",
@@ -1133,8 +1133,10 @@ document.getElementById("quickRun").addEventListener("click", () => {
   const raw = document.getElementById("quickInput").value.trim();
   const payload = {cmd: "run"};
   if (raw) {
-    try { payload.input = JSON.parse(raw); }
-    catch (e) { payload.input = {"question": raw}; }  // bare text → question
+    if (/^[\{\[]/.test(raw)) {
+      try { payload.input = JSON.parse(raw); }  // advanced: explicit JSON
+      catch (e) { payload.input = raw; }        // looked like JSON but isn't → text
+    } else payload.input = raw;                 // plain chat text
   }
   sendRaw([JSON.stringify(payload)], {quiet: true});
   if (raw && !/^\{[\s\S]*\}$/.test(raw)) add("user", raw);  // echo only human words, not JSON input

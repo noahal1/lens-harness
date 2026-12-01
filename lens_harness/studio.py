@@ -613,9 +613,38 @@ class StudioSession:
         dsl.build_graph(self.spec or {})  # raises SpecError → _fail shows it
         return self._ok(note)
 
+    @staticmethod
+    def _natural_input(spec: dict, inputs: dict) -> dict:
+        """Map a bare user message onto the orchestration's input channel.
+
+        The composer is plain chat — the user types text, not JSON. If the
+        frontend sent {"question": ...} (or we fall back to the default input)
+        and `question` is not a declared channel, rename it to the FIRST
+        declared state channel so any template runs from the user's words.
+        Explicit multi-field JSON input passes through untouched.
+        """
+        if not inputs:
+            return inputs
+        declared = spec.get("state") or {}
+        if not declared:
+            return inputs
+        if set(inputs) == {"question"} and "question" not in declared:
+            # an INPUT channel is one no node writes via a transform `set`
+            written = set()
+            for cfg in (spec.get("nodes") or {}).values():
+                written |= set(cfg.get("set") or {})
+            candidates = [c for c in sorted(declared) if c not in written]
+            first = candidates[0] if candidates else sorted(declared)[0]
+            return {first: inputs["question"]}
+        return inputs
+
     def _cmd_run(self, payload: dict) -> dict:
         spec = self._require_spec()
-        inputs = payload.get("input") or self.default_input or {}
+        raw_input = payload.get("input")
+        if isinstance(raw_input, str):
+            raw_input = {"question": raw_input}
+        inputs = raw_input or self.default_input or {}
+        inputs = self._natural_input(spec, inputs)
         self.say("user", f"run input={json.dumps(inputs, ensure_ascii=False)}")
         os.makedirs(self.trace_dir, exist_ok=True)
         from .events import ListSink
