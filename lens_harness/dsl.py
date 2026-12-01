@@ -189,12 +189,28 @@ def _tool_table(spec: dict[str, Any]) -> dict[str, Callable[[str], str]]:
     """Resolve the spec's ``tools`` section into a name → callable table."""
     table: dict[str, Callable[[str], str]] = {}
     for name, ref in (spec.get("tools") or {}).items():
+        if isinstance(ref, dict):
+            # {"code": "..."} shorthand — inline python tool
+            ref = "code:" + str(ref.get("code") or "")
         if ref.startswith("builtin:"):
             from .plugins import registry
             fn = dict(BUILTIN_TOOLS, **registry().tools()).get(ref[len("builtin:"):])
             if fn is None:
                 raise _err(f"tools.{name}", f"unknown builtin tool {ref!r}; "
                            f"have {sorted(dict(BUILTIN_TOOLS, **registry().tools()))}")
+        elif ref.startswith("code:"):
+            # inline python tool: source takes `arg`, returns a string.
+            # compile-time checked so a syntax error is a spec error, not a run crash
+            src = ref[len("code:"):]
+            try:
+                fn_code = compile("def _studio_tool(arg):\n" +
+                                  "\n".join("    " + ln for ln in src.splitlines() or ["pass"]),
+                                  f"tools.{name}", "exec")
+            except SyntaxError as exc:
+                raise _err(f"tools.{name}", f"inline code 语法错误（第 {exc.lineno} 行）：{exc.msg}") from None
+            ns: dict[str, Any] = {}
+            exec(fn_code, ns)
+            fn = ns["_studio_tool"]
         elif ref.startswith("python:"):
             fn = _resolve_ref(ref[len("python:"):], f"tools.{name}")
         else:

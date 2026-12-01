@@ -254,6 +254,34 @@ class StudioTestCase(unittest.TestCase):
         s3 = StudioSession(os.path.join(self.tmp, "persist_llm"))
         self.assertIsNone(s3.llm_provider)
 
+    def test_custom_tools_add_list_remove(self):
+        s = StudioSession(trace_dir=os.path.join(self.tmp, "tools"))
+        s.handle({"cmd": "init", "template": "llm_tool_loop"})
+        r = s.handle({"cmd": "add_tool", "name": "rev",
+                      "desc": "把字符串倒过来", "code": "return arg[::-1]"})
+        self.assertTrue(r["ok"])
+        r = s.handle({"cmd": "list_tools"})
+        self.assertTrue(r["ok"])
+        names = [t["name"] for t in r["tools"]]
+        self.assertIn("rev", names)
+        self.assertIn("calculator", names)
+        # duplicate add is fine (overwrite), remove works
+        r = s.handle({"cmd": "remove_tool", "name": "rev"})
+        self.assertTrue(r["ok"])
+        r = s.handle({"cmd": "list_tools"})
+        self.assertNotIn("rev", [t["name"] for t in r["tools"]])
+        # remove of unknown tool fails in plain language
+        r = s.handle({"cmd": "remove_tool", "name": "nope"})
+        self.assertFalse(r["ok"])
+        self.assertIn("不存在", r["messages"][0]["text"])
+
+    def test_add_tool_needs_tool_loop_node(self):
+        s = StudioSession(trace_dir=os.path.join(self.tmp, "tools2"))
+        s.handle({"cmd": "init", "template": "sequential"})
+        r = s.handle({"cmd": "add_tool", "name": "x", "code": "return arg"})
+        self.assertFalse(r["ok"])
+        self.assertIn("tool_loop", r["messages"][0]["text"])
+
     def test_bare_text_input_maps_to_input_channel(self):
         """run with a plain string input: lands on the first un-written channel (x), not a written one."""
         self.assertTrue(self.run_cmd(cmd="init", template="sequential")["ok"])

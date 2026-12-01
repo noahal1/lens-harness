@@ -1022,6 +1022,97 @@ class StudioSession:
         self.say("user", f"delete_orchestration {name}")
         return self._ok(f"已删除编排 **{name}**。")
 
+    def _cmd_add_tool(self, payload: dict) -> dict:
+        """Register a custom tool into the current spec.
+
+        {"name":"rev","desc":"把字符串倒过来","code":"return arg[::-1]"}
+        without "code": the configured LLM writes the code from "desc"
+        (needs a real provider; mock answers are not code).
+        """
+        spec = self._require_spec()
+        name = str(payload.get("name") or "").strip()
+        desc = str(payload.get("desc") or "").strip()
+        code = str(payload.get("code") or "").strip()
+        if not name:
+            raise ValueError("需要工具名：{\"name\": \"rev\", \"code\": \"return arg[::-1]\"}")
+        if not code:
+            if not desc:
+                raise ValueError("给这个工具一句描述（desc）或直接贴代码（code）")
+            code = self._generate_tool_code(name, desc)
+        if not code.startswith("return ") and not code.startswith("raise "):
+            code = "return " + code if "\n" not in code else code
+        self.say("user", f"add_tool {name}")
+        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        spec.setdefault("tools", {})[name] = {"code": code}
+        # every tool_loop node can now call it; make sure one exists so the
+        # tool is reachable, wiring it after the entry llm node when possible
+        if not any((n or {}).get("type") == "tool_loop"
+                   for n in (spec.get("nodes") or {}).values()):
+            raise ValueError("当前编排没有 tool_loop 节点——自定义工具要靠它被调用；"
+                             "可以先 init llm_tool_loop 或合并一个工具循环进来")
+        d = self._spec_diff(before, spec)
+        return self._compile_ok(
+            f"已添加工具 {name!r}（模型可以 TOOL: {name} | 参数 来调用）"
+            + (f"\n代码：\n```python\n{code}\n```" if code else "")
+            + (f"\n{desc}" if desc else "") + ("\n" + d if d else ""))
+
+    def _generate_tool_code(self, name: str, desc: str) -> str:
+        """Ask the configured provider to write the tool body from a description."""
+        if not self.llm_provider:
+            raise ValueError(
+                "自动生成代码需要真实模型——请先在设置里保存厂商和 API key；"
+                "或者直接把代码贴给我（{\"code\": \"...python...\"}）")
+        from .llm import load_llm
+        llm = load_llm(f"{self.llm_provider}:{self.llm_model}")
+        prompt = (f"写一个 Python 函数体（只有一个参数 arg，字符串，返回字符串）。"
+                  f"工具名 {name}，功能：{desc}。"
+                  f"只输出函数体代码本身，不要解释、不要 def、不要 markdown。")
+        resp = llm.complete([type("M", (), {"role": "user", "content": prompt})()])
+        text = (resp.text or "").strip()
+        if text.startswith("```"):
+            text = text.strip("`")
+            if text.startswith("python"): text = text[6:]
+        lines = [ln for ln in text.splitlines() if not ln.strip().startswith("def ")]
+        return "\n".join(lines).strip()
+
+    def _cmd_remove_tool(self, payload: dict) -> dict:
+        spec = self._require_spec()
+        name = str(payload.get("name") or "")
+        if name not in (spec.get("tools") or {}):
+            raise ValueError(f"工具 {name!r} 不存在；现有：{sorted(spec.get('tools') or {})}")
+        self.say("user", f"remove_tool {name}")
+        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        del spec["tools"][name]
+        d = self._spec_diff(before, spec)
+        return self._compile_ok(f"已删除工具 {name!r}" + ("\n" + d if d else ""))
+
+    def _cmd_list_tools(self, payload: dict) -> dict:
+        spec = self._require_spec()
+        tools = spec.get("tools") or {}
+        rows = []
+        for name, ref in tools.items():
+            code = ref.get("code") if isinstance(ref, dict) else None
+            rows.append({"name": name,
+                         "kind": "code" if code else str(ref),
+                         "code": code or ""})
+        self.say("assistant", f"当前编排的工具：{', '.join(sorted(tools)) if tools else '（还没有工具）'}",
+                 {"tools": rows})
+        return {"ok": True, "messages": self.messages[-1:], "tools": rows,
+                "spec": self.spec, "runs": self.runs,
+                "cur": getattr(self, "cur_template", None)}
+
+    def _cmd_generate_tool_code(self, payload: dict) -> dict:
+        """Write a tool body from a description; returns the code for the editor."""
+        name = str(payload.get("name") or "").strip()
+        desc = str(payload.get("desc") or "").strip()
+        if not name or not desc:
+            raise ValueError("需要 name 和 desc")
+        code = self._generate_tool_code(name, desc)
+        self.say("assistant", f"已为 {name!r} 生成代码：\n```python\n{code}\n```")
+        return {"ok": True, "code": code, "messages": self.messages[-1:],
+                "spec": self.spec, "runs": self.runs,
+                "cur": getattr(self, "cur_template", None)}
+
     def _cmd_plugins(self, payload: dict) -> dict:
         """List installed plugins (DSH-style capability packs)."""
         from .plugins import registry
