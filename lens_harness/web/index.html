@@ -228,10 +228,10 @@
   .node.errored rect.box { stroke: var(--bad); stroke-width: 2; }
 
   /* node IO bubble: input -> output demo */
-  #ioBubble { position: absolute; max-width: 300px; max-height: calc(100% - 16px); overflow: auto; background: var(--panel);
+  #ioBubble { position: absolute; max-width: 300px; max-height: calc(100% - 16px); overflow: auto; overscroll-behavior: contain; background: var(--panel);
     border: 1px solid var(--accent); border-radius: 10px; padding: 8px 10px;
     font-size: 11px; box-shadow: 0 4px 14px rgba(0,0,0,.12); z-index: 30;
-    pointer-events: none; animation: bubIn .18s ease-out; }
+    pointer-events: auto; animation: bubIn .18s ease-out; }
   @keyframes bubIn { from { opacity: 0; transform: translateY(4px);} to { opacity: 1; transform: none;} }
   @media (prefers-reduced-motion: reduce) { #ioBubble { animation: none; } }
   #ioBubble .io-title { font-weight: 600; margin-bottom: 4px; color: var(--ink); }
