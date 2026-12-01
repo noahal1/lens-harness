@@ -388,6 +388,7 @@ body.zoomed main{gap:0}
   <span class="chip" id="chipSpec"></span>
   <span class="chip" id="chipRuns"></span>
   <a href="#" id="langLink"></a>
+  <a href="/docs" id="docsLink" style="color:var(--gray-11);text-decoration:none;font-size:12.5px"></a>
 </header>
 <div id="frame"><aside id="sidebar">
   <button class="sb-new" id="sbNew">＋ 新编排</button>
@@ -691,6 +692,8 @@ function applyStatic() {
   document.getElementById("send").textContent = T("send");
   document.getElementById("lensLabel").textContent = T("lensBar");
   document.getElementById("langLink").textContent = lang() === "zh" ? "English" : "中文";
+  var _docs = document.getElementById("docsLink");
+  if (_docs) _docs.textContent = lang() === "zh" ? "文档" : "Docs";
   document.getElementById("langLink").onclick = () => {
   const _re=()=>setTimeout(paintSidebar,50); _re();
     try { localStorage.setItem("lens-lang", lang() === "zh" ? "en" : "zh"); } catch (e) {}

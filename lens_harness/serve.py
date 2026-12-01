@@ -85,6 +85,7 @@ DISCONNECT_CHECK_S = 0.25
 _INDEX_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "index.html")
 _COMPARE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "compare.html")
 _STUDIO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "studio.html")
+_DOCS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "docs.html")
 
 
 # --------------------------------------------------------------------------
@@ -346,6 +347,8 @@ class LensHandler(BaseHTTPRequestHandler):
                 self._serve_compare()
             elif path == "/studio":
                 self._serve_file(_STUDIO_PATH)
+            elif path == "/docs":
+                self._serve_file(_DOCS_PATH)
             elif path == "/api/studio":
                 self._serve_api_studio()
             elif path == "/api/studio_traces":
@@ -387,6 +390,13 @@ class LensHandler(BaseHTTPRequestHandler):
             elif path == "/lens":
                 try:
                     length = os.path.getsize(_INDEX_PATH)
+                except OSError:
+                    self._start_response(500, "text/plain; charset=utf-8", None)
+                    return
+                self._start_response(200, "text/html; charset=utf-8", length)
+            elif path == "/docs":
+                try:
+                    length = os.path.getsize(_DOCS_PATH)
                 except OSError:
                     self._start_response(500, "text/plain; charset=utf-8", None)
                     return
