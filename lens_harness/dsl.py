@@ -603,6 +603,12 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
             _kw["tags"] = tuple(_kind) if isinstance(_kind, (list, tuple)) else (_kind,)
         if ntype == "llm":
             system = str(cfg.get("system", ""))
+            if tools:
+                # tell the model which tools exist and how to call one, or it
+                # guesses "tools are not available in this environment"
+                listing = "; ".join(sorted(tools))
+                system += (f"\n\n可用工具：{listing}。"
+                           f"需要调用时，在回复里写一行 TOOL: 工具名 | 参数。")
             max_steps = int(cfg.get("max_steps", MAX_STEPS_DEFAULT))
             graph.add_node(node_name, make_llm_node(llm, system=system,
                                                     max_steps=max_steps), **_kw)
