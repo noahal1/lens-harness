@@ -164,7 +164,7 @@
      graph scrolls from its top-left corner rather than being clipped on one
      side (the classic `justify-content:center` bug in a scroll container). */
   #graphWrap { flex: 1 1 auto; min-height: 0; position: relative; overflow: auto; padding: 14px;
-               display: flex; }
+               display: flex; cursor: grab; }
   #graph { display: block; margin: auto; flex: 0 0 auto; height: auto;
            width: min(100%, var(--gnw, 100%));
            min-width: calc(var(--gnw, 0px) * 0.72); }
@@ -2446,11 +2446,19 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
    * ==================================================================== */
 
   /* ---- graph zoom + pan (wheel = zoom, drag = pan) ---- */
-  var GZ = 1;
+  var GZ = 1, PANX = 0, PANY = 0;
   function applyZoom() {
     var g = $("#graph");
-    g.style.transformOrigin = "center center";
-    g.style.transform = "scale(" + GZ + ")";
+    /* scale the layout box itself (not a transform) so the wrap's scroll area
+       grows with zoom; free translate covers the rest */
+    if (GZ === 1) {
+      g.style.width = "";
+      g.style.maxWidth = "";
+    } else {
+      g.style.width = "calc(var(--gnw, 100%) * " + GZ + ")";
+      g.style.maxWidth = "none";
+    }
+    g.style.translate = PANX + "px " + PANY + "px";
     $("#zoomReset").textContent = Math.round(GZ * 100) + "%";
   }
   function bindGraphZoom() {
@@ -2463,18 +2471,25 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     }, { passive: false });
     $("#zoomIn").addEventListener("click", function () { GZ = Math.min(2.5, GZ * 1.2); applyZoom(); });
     $("#zoomOut").addEventListener("click", function () { GZ = Math.max(0.4, GZ / 1.2); applyZoom(); });
-    $("#zoomReset").addEventListener("click", function () { GZ = 1; applyZoom(); });
-    /* drag to pan: grab the svg and scroll the wrap */
+    $("#zoomReset").addEventListener("click", function () { GZ = 1; PANX = 0; PANY = 0; applyZoom(); });
+    /* drag to pan: scroll the wrap when it overflows, translate the svg when
+       it fits — either way the graph moves freely under the cursor */
     var down = null;
     wrap.addEventListener("mousedown", function (e) {
-      if (e.target.closest("#ioBubble, #tokBubble, #cpBadge")) return;
-      down = { x: e.clientX, y: e.clientY, l: wrap.scrollLeft, t: wrap.scrollTop };
+      if (e.target.closest("#ioBubble, #tokBubble, #cpBadge, #stateStrip, button")) return;
+      down = { x: e.clientX, y: e.clientY, l: wrap.scrollLeft, t: wrap.scrollTop,
+               px: PANX, py: PANY, moved: false };
       wrap.classList.add("panning");
     });
     window.addEventListener("mousemove", function (e) {
       if (!down) return;
-      wrap.scrollLeft = down.l - (e.clientX - down.x);
-      wrap.scrollTop = down.t - (e.clientY - down.y);
+      var dx = e.clientX - down.x, dy = e.clientY - down.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) down.moved = true;
+      wrap.scrollLeft = down.l - dx;
+      wrap.scrollTop = down.t - dy;
+      PANX = down.px + dx;
+      PANY = down.py + dy;
+      $("#graph").style.translate = PANX + "px " + PANY + "px";
     });
     window.addEventListener("mouseup", function () { down = null; wrap.classList.remove("panning"); });
   }
