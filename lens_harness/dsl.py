@@ -270,6 +270,13 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             }
         history = [Message(m.get("role", "user"), m.get("content", ""))
                    for m in messages_state]
+        if not any(m.role == "user" for m in history):
+            # The user's question lives in its own channel; surface it as the
+            # first user turn, or the model sees an empty conversation and
+            # answers "please provide a question".
+            q = state.get("question") or state.get("input") or state.get("x")
+            if q:
+                history.append(Message("user", str(q)))
         if system:
             history.insert(0, Message("system", system))
         response = llm.complete(history, on_token=ctx.emit_token)
