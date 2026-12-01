@@ -373,10 +373,12 @@
   #bpalList { display:flex; flex-direction:column; gap:4px; }
   .bpal-item { display:flex; align-items:center; gap:8px; width:100%; text-align:left;
       border:1px solid var(--gray-a5); background:#fff; border-radius:var(--rt-radius);
-      padding:7px 9px; cursor:pointer; font:400 12px var(--sans); color:var(--ink);
-      transition:border-color .15s ease, background .15s ease; }
-  .bpal-item:hover { border-color:var(--accent); background:var(--accent-bg); }
-  .bpal-item .dot { flex:0 0 8px; width:8px; height:8px; border-radius:50%; }
+      padding:6px 9px; cursor:pointer; font:400 12px var(--sans); color:var(--ink);
+      transition:border-color .15s ease, background .15s ease, box-shadow .15s ease; }
+  .bpal-item:hover { border-color:var(--accent); background:var(--accent-bg);
+      box-shadow:0 2px 8px rgba(28,32,36,.08); }
+  .bpal-item .bic { flex:0 0 22px; width:22px; height:22px; border-radius:6px; display:flex;
+      align-items:center; justify-content:center; color:#fff; }
   .bpal-item b { font-weight:600; font-size:12px; }
   .bpal-item small { color:var(--ink-3); font-size:10px; margin-left:auto; }
   #bpal select, #bpal textarea { width:100%; font-size:12px; }
@@ -385,19 +387,32 @@
       linear-gradient(var(--line) 1px, transparent 1px) 0 0/ 24px 24px,
       linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0/ 24px 24px,
       #fafafb; }
-  .bnode { position:absolute; min-width:150px; max-width:220px; background:var(--panel); border:1.5px solid var(--line-2);
-      border-left-width:3px; border-radius:10px; padding:8px 12px 8px 10px; box-shadow:var(--shadow);
-      cursor:grab; user-select:none; }
-  .bnode.drag { cursor:grabbing; opacity:.85; box-shadow:0 4px 14px rgba(28,32,36,.18); }
-  .bnode.sel { border-color:var(--accent-solid); box-shadow:0 0 0 3px rgba(18,165,148,.15); }
-  .bnode .bn { font-weight:600; font-size:12.5px; }
-  .bnode .bk { font-size:10.5px; color:var(--ink-2); margin-top:1px; }
-  .bnode .bk .bchip { display:inline-block; padding:0 6px; border-radius:999px; font-size:9.5px; font-weight:600;
-      line-height:15px; vertical-align:1px; margin-right:4px; }
-  .bnode .port { position:absolute; right:-9px; top:50%; transform:translateY(-50%); width:16px; height:16px;
+  .bnode { position:absolute; min-width:168px; max-width:230px; background:var(--panel);
+      border:1px solid var(--line-2); border-radius:12px; overflow:visible;
+      box-shadow:0 1px 2px rgba(28,32,36,.06), 0 4px 12px rgba(28,32,36,.07);
+      cursor:grab; user-select:none; transition:box-shadow .15s ease; }
+  .bnode:hover { box-shadow:0 1px 2px rgba(28,32,36,.08), 0 6px 18px rgba(28,32,36,.13); }
+  .bnode.drag { cursor:grabbing; opacity:.92; box-shadow:0 8px 24px rgba(28,32,36,.22); }
+  .bnode.sel { border-color:var(--accent-solid);
+      box-shadow:0 0 0 3px rgba(0,130,109,.16), 0 4px 12px rgba(28,32,36,.07); }
+  /* soft tinted header strip, color set inline per type */
+  .bnode .bhead { display:flex; align-items:center; gap:8px; padding:7px 10px 6px;
+      border-radius:11px 11px 0 0; }
+  .bnode .bic { flex:0 0 26px; width:26px; height:26px; border-radius:8px; display:flex;
+      align-items:center; justify-content:center; color:#fff; }
+  .bnode .bn { font-weight:600; font-size:12.5px; line-height:1.25; overflow:hidden;
+      text-overflow:ellipsis; white-space:nowrap; }
+  .bnode .bentry { margin-left:auto; flex:0 0 auto; font-size:9px; font-weight:600;
+      color:var(--accent-10); background:var(--accent-bg); border:1px solid var(--accent);
+      border-radius:999px; padding:0 6px; line-height:15px; }
+  .bnode .bk { padding:2px 10px 8px 10px; font-size:10.5px; color:var(--ink-2); line-height:1.45;
+      max-height:42px; overflow:hidden; }
+  .bnode .bk .bchip { display:inline-block; padding:0 6px; border-radius:999px; font-size:9.5px;
+      font-weight:600; line-height:15px; vertical-align:1px; margin-right:4px; }
+  .bnode .port { position:absolute; right:-8px; top:50%; transform:translateY(-50%); width:14px; height:14px;
       border-radius:50%; background:var(--accent-solid); border:2.5px solid #fff; cursor:crosshair;
-      box-shadow:0 0 0 1px var(--line-2); }
-  .bnode .port:hover { transform:translateY(-50%) scale(1.25); }
+      box-shadow:0 0 0 1px var(--line-2); transition:transform .12s ease; }
+  .bnode .port:hover { transform:translateY(-50%) scale(1.3); }
   #builder svg#bwires { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   #bwires path { fill:none; stroke:var(--ink-2); stroke-width:2; }
   #bwires path.cond { stroke:var(--violet); stroke-dasharray:6 4; }
@@ -1381,6 +1396,15 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     'chevron-left': '<path d="m15 18-6-6 6-6"/>',
     'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
     database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
+    /* builder node-type icons */
+    'nt-transform': '<rect width="8" height="8" x="2" y="2" rx="2"/><rect width="8" height="8" x="14" y="14" rx="2"/><path d="M14 6h4a2 2 0 0 1 2 2v2"/>',   /* shuffle-ish arrows */
+    'nt-llm': '<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>',  /* cpu */
+    'nt-tool_loop': '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',  /* wrench */
+    'nt-interrupt': '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4"/><path d="M12 17h.01"/>',  /* alert */
+    'nt-python': '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',  /* code */
+    'nt-map': '<path d="m9 20 3-6 3 6"/><path d="M6 20h3.5"/><path d="M14.5 20H18"/><path d="M12 3v6"/><circle cx="12" cy="11" r="2"/>',  /* custom list icon */
+    'nt-subgraph': '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><path d="M10 6.5H17a1 1 0 0 1 1 1V14"/><path d="M14 17.5H7a1 1 0 0 1-1-1V10"/>',
+    'nt-flag': '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
   };
   function setBuilderTitle() {
     var el = document.getElementById("bTitle"); if (el && !el.innerHTML) el.innerHTML = icon("layers") + " " + (tLang() === "zh" ? "拖拽编排" : "Orchestration editor");
@@ -1401,19 +1425,19 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
             input: {}, entry: "", extra: {} };
   /* real DSL node types — what the palette offers and what bSpec emits */
   var B_TYPES = [
-    { id: "transform",  zh: "改写",    en: "transform",  col: "#8b8d98",
+    { id: "transform",  zh: "改写",    en: "transform",  col: "#8b8d98", ic: "nt-transform",
       tip: "声明式改写：把一些通道的值拼成新的值" },
-    { id: "llm",        zh: "模型",    en: "llm",        col: "#0072de",
+    { id: "llm",        zh: "模型",    en: "llm",        col: "#0072de", ic: "nt-llm",
       tip: "调一次模型，回复进 messages" },
-    { id: "tool_loop",  zh: "工具",    en: "tool_loop",  col: "#ad6200",
+    { id: "tool_loop",  zh: "工具",    en: "tool_loop",  col: "#ad6200", ic: "nt-tool_loop",
       tip: "执行上一条消息里的 TOOL: 调用" },
-    { id: "interrupt",  zh: "审批",    en: "interrupt",  col: "#c2298a",
+    { id: "interrupt",  zh: "审批",    en: "interrupt",  col: "#c2298a", ic: "nt-interrupt",
       tip: "暂停等人工批准，再从指定节点继续" },
-    { id: "python",     zh: "代码",    en: "python",     col: "#6550b9",
+    { id: "python",     zh: "代码",    en: "python",     col: "#6550b9", ic: "nt-python",
       tip: "跑一段内联 Python（return 补丁 dict）" },
-    { id: "map",        zh: "逐项",    en: "map",        col: "#7048a8",
+    { id: "map",        zh: "逐项",    en: "map",        col: "#7048a8", ic: "nt-map",
       tip: "对列表通道逐项调用函数（fan-out）" },
-    { id: "subgraph",   zh: "子编排",  en: "subgraph",   col: "#00826d",
+    { id: "subgraph",   zh: "子编排",  en: "subgraph",   col: "#00826d", ic: "nt-subgraph",
       tip: "嵌套另一份编排作为子图运行" }
   ];
   function bType(id) {
@@ -1529,10 +1553,18 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       d.setAttribute("data-name", n.name);
       d.style.left = n.x + "px"; d.style.top = n.y + "px";
       var ty = bType(n.type);
-      d.style.borderLeftColor = ty.col;
-      d.innerHTML = '<div class="bn">' + esc(n.name) + '</div><div class="bk">' +
-        '<span class="bchip" style="background:' + ty.col + '22;color:' + ty.col + '">' + esc(bTypeName(n.type)) + '</span>' +
-        (n.desc ? esc(n.desc) : "") + '</div><div class="port" title="拖到目标节点连线"></div>';
+      var isEntry = B.entry === n.name;
+      d.innerHTML =
+        '<div class="bhead" style="background:' + ty.col + '14">' +
+          '<span class="bic" style="background:' + ty.col + '">' + icon(ty.ic || "nt-transform", 14) + '</span>' +
+          '<span class="bn">' + esc(n.name) + '</span>' +
+          (isEntry ? '<span class="bentry">' + (tLang() === "zh" ? "入口" : "entry") + '</span>' : "") +
+        '</div>' +
+        '<div class="bk">' +
+          '<span class="bchip" style="background:' + ty.col + '22;color:' + ty.col + '">' + esc(bTypeName(n.type)) + '</span>' +
+          (n.desc ? esc(n.desc) : "") +
+        '</div>' +
+        '<div class="port" title="拖到目标节点连线"></div>';
       // drag
       d.addEventListener("mousedown", function (ev) {
         if (ev.target.classList.contains("port")) return;
@@ -1568,7 +1600,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var html = "";
     B_TYPES.forEach(function (ty) {
       html += '<button class="bpal-item" data-ty="' + ty.id + '" title="' + esc(ty.tip) + '">' +
-        '<span class="dot" style="background:' + ty.col + '"></span><b>' +
+        '<span class="bic" style="background:' + ty.col + '">' + icon(ty.ic || "nt-transform", 13) + '</span><b>' +
         (tLang() === "zh" ? ty.zh : ty.en) + '</b><small>' + ty.id + '</small></button>';
     });
     host.innerHTML = html;
@@ -1586,6 +1618,13 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       html += '<option value="' + esc(n.name) + '"' + (n.name === cur ? " selected" : "") + '>' + esc(n.name) + '</option>';
     });
     sel.innerHTML = html || '<option value="">—</option>';
+    if (!sel.dataset.bound) {
+      sel.dataset.bound = "1";
+      sel.addEventListener("change", function () {
+        B.entry = sel.value || "";
+        bPaint();
+      });
+    }
   }
   function bWires() {
     var svg = document.getElementById("bwires");
