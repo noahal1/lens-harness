@@ -285,6 +285,45 @@ class StudioSession:
         self.llm_provider: str | None = None
         self.llm_model: str | None = None
         self.llm_key: str | None = None
+        self._load_llm_config()  # survives page refresh AND service restarts
+
+    # -- llm config persistence ------------------------------------------
+    # The key lives on the server disk (0600), NOT in the browser — the page
+    # refreshes must not cost a re-setup, and deploys restart the process.
+    # It is never echoed into the chat stream or any API response.
+    def _llm_config_path(self) -> str:
+        os.makedirs(self.trace_dir, exist_ok=True)
+        return os.path.join(self.trace_dir, ".llm-config.json")
+
+    def _load_llm_config(self) -> None:
+        path = self._llm_config_path()
+        try:
+            with open(path, encoding="utf-8") as fh:
+                rec = json.load(fh)
+            self.llm_provider = rec.get("provider") or None
+            self.llm_model = rec.get("model") or None
+            self.llm_key = rec.get("key") or None
+        except (OSError, ValueError):
+            pass  # no config yet / unreadable → mock
+
+    def _save_llm_config(self) -> None:
+        path = self._llm_config_path()
+        rec = {"provider": self.llm_provider, "model": self.llm_model,
+               "key": self.llm_key, "ts": time.time()}
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(rec, fh, ensure_ascii=False)
+        os.replace(tmp, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+
+    def _clear_llm_config(self) -> None:
+        try:
+            os.remove(self._llm_config_path())
+        except OSError:
+            pass
 
     # -- chat ------------------------------------------------------------
     def say(self, role: str, text: str, extra: dict | None = None) -> dict:
@@ -394,6 +433,7 @@ class StudioSession:
         """
         if payload.get("clear"):
             self.llm_provider = self.llm_model = self.llm_key = None
+            self._clear_llm_config()
             self.say("user", "set_llm clear")
             return self._ok("已切回模板内置 mock 模型。")
         provider = str(payload.get("provider") or "").strip()
@@ -412,10 +452,11 @@ class StudioSession:
         if provider != "ollama" and not key:
             raise ValueError("缺 key —— 粘贴该厂商的 API key（ollama 本地无需）")
         self.llm_provider, self.llm_model, self.llm_key = provider, model, key
+        self._save_llm_config()
         self.say("user", f"set_llm provider={provider} model={model} key=***")
         return self._ok(
-            f"模型已切换：**{provider}:{model}**（key 已保存于本进程内存，"
-            "不会回显；下次「运行」起效）")
+            f"模型已切换：**{provider}:{model}**（key 已保存在服务器本地，"
+            "不会回显；刷新页面、重启服务后仍然生效）")
 
     def _cmd_providers(self, payload: dict) -> dict:
         """List built-in + user-defined providers (base URLs only, no keys)."""
@@ -475,7 +516,8 @@ class StudioSession:
         if self.llm_provider:
             return {"ok": True,
                     "llm": {"provider": self.llm_provider,
-                            "model": self.llm_model, "key_set": True},
+                            "model": self.llm_model, "key_set": True,
+                            "persisted": True},
                     "providers": sorted(all_providers())}
         return {"ok": True, "llm": None, "providers": sorted(all_providers())}
 

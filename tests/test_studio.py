@@ -236,6 +236,24 @@ class StudioTestCase(unittest.TestCase):
         routes = [e["data"].get("returned") for e in events if e["kind"] == "route_decision"]
         self.assertIn("llm_tool_loop", routes)
 
+    def test_llm_config_persists_across_sessions(self):
+        """set_llm writes .llm-config.json (0600) beside the traces; a fresh
+        session (process restart) restores provider/model/key; clear removes it."""
+        import os
+        s1 = StudioSession(os.path.join(self.tmp, "persist_llm"))
+        s1.handle({"cmd": "set_llm", "provider": "deepseek",
+                   "model": "deepseek-chat", "key": "sk-secret"})
+        s2 = StudioSession(os.path.join(self.tmp, "persist_llm"))
+        self.assertEqual(s2.llm_provider, "deepseek")
+        self.assertEqual(s2.llm_key, "sk-secret")
+        # key must never surface in a command response
+        res = s2.handle({"cmd": "llm_status"})
+        self.assertTrue(res["llm"]["key_set"])
+        self.assertNotIn("sk-secret", json.dumps(res))
+        s2.handle({"cmd": "set_llm", "clear": True})
+        s3 = StudioSession(os.path.join(self.tmp, "persist_llm"))
+        self.assertIsNone(s3.llm_provider)
+
     def test_bare_text_input_maps_to_input_channel(self):
         """run with a plain string input: lands on the first un-written channel (x), not a written one."""
         self.assertTrue(self.run_cmd(cmd="init", template="sequential")["ok"])
