@@ -504,9 +504,11 @@ body.zoomed main{gap:0}
               <select id="advNodeTypeSel" class="rt-input">
                 <option value="transform">transform · 数据变换</option>
                 <option value="llm">llm · 模型调用</option>
-                <option value="tool">tool · 工具调用</option>
-                <option value="router">router · 条件路由</option>
+                <option value="tool_loop">tool_loop · 工具调用</option>
                 <option value="interrupt">interrupt · 人工审批</option>
+                <option value="python">python · 内联代码</option>
+                <option value="map">map · 逐项处理</option>
+                <option value="subgraph">subgraph · 子编排</option>
               </select>
               <input id="advNodeSet" class="rt-input" placeholder='{"out": "hi {x}"}' spellcheck="false" style="flex:1">
             </div>
@@ -1405,8 +1407,9 @@ window.addEventListener("message", function (ev) {
       const fr = document.getElementById("lens");
       if (fr && fr.contentWindow && res.spec && Object.keys(res.spec.nodes || {}).length) {
         fr.contentWindow.postMessage({ type: "lens:specData",
-          spec: {nodes: res.spec.nodes, edges: res.spec.edges || {},
-                 entry: res.spec.entry, input: res.input || {}},
+          spec: {name: res.spec.name, nodes: res.spec.nodes, edges: res.spec.edges || {},
+                 entry: res.spec.entry, input: res.input || {},
+                 tools: res.spec.tools, llm: res.spec.llm},
         }, "*");
       }
     });

@@ -53,8 +53,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "edges": {"a": "__end__"},
     },
     "graph_state": {
-        "desc": "图与状态的第一课：两个节点各写一个通道，亲眼看 reducer 合并",
-        "desc_en": "Lesson one for graphs & state: two nodes each write a channel — watch the reducers merge.",
+        "desc": "图与状态的第一课：split 用 overwrite 覆盖 out，logit 用 add 往 log 追加——两种合并语义对比",
+        "desc_en": "Lesson one for graphs & state: split overwrites out, logit appends to log — two merge semantics side by side.",
         "input": {"x": "hello"},
         "name": "studio-graph-state",
         "state": {"x": "str", "out": "str", "log": ["list[str]", "add"]},

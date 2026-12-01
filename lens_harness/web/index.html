@@ -356,32 +356,61 @@
   #builder.open { display:flex; flex-direction:column; }
   #builder .bbar { display:flex; align-items:center; gap:8px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--panel); }
   #builder .bbar .spacer { flex:1; }
-  #builder .bbar button { border:1px solid var(--line-2); background:var(--panel-2); color:var(--ink); border-radius:8px; padding:5px 10px; font:12px var(--sans); cursor:pointer; }
-  #builder .bbar button.pri { background:var(--accent-solid); border-color:var(--accent-solid); color:#fff; }
-  #builder .bbar select { border:1px solid var(--line-2); border-radius:8px; padding:5px 8px; font:12px var(--sans); }
+  #builder .bbar-note { font:11.5px var(--sans); color:var(--ink-3); }
+  #builder .bbar button { border:1px solid var(--gray-a5); background:#fff; color:var(--ink); border-radius:var(--rt-radius);
+      padding:0 12px; height:28px; font:500 12.5px var(--sans); cursor:pointer;
+      transition:border-color .15s ease, background .15s ease; }
+  #builder .bbar button:hover { border-color:var(--gray-6); background:var(--gray-a3); }
+  #builder .bbar button.pri { background:var(--accent-9); border-color:var(--accent-9); color:#fff; }
+  #builder .bbar button.pri:hover { background:var(--accent-10); }
+  #builder .bbar select { border:1px solid var(--gray-a5); border-radius:var(--rt-radius); height:28px; padding:0 10px; font:400 12.5px var(--sans); }
+  /* left palette: the node-type shelf, Dify-style */
+  #bpal { width:200px; flex:0 0 200px; border-right:1px solid var(--line); background:var(--panel); padding:14px 12px; overflow:auto; }
+  .bpal-h { font:600 11px var(--sans); color:var(--ink-3); margin:0 0 8px; }
+  .bpal-lbl { display:block; font-size:11px; color:var(--ink-2); margin:10px 0 3px; }
+  .bpal-tip { font-size:10.5px; color:var(--ink-3); line-height:1.6; margin-top:14px;
+      border-top:1px solid var(--line); padding-top:10px; }
+  #bpalList { display:flex; flex-direction:column; gap:4px; }
+  .bpal-item { display:flex; align-items:center; gap:8px; width:100%; text-align:left;
+      border:1px solid var(--gray-a5); background:#fff; border-radius:var(--rt-radius);
+      padding:7px 9px; cursor:pointer; font:400 12px var(--sans); color:var(--ink);
+      transition:border-color .15s ease, background .15s ease; }
+  .bpal-item:hover { border-color:var(--accent); background:var(--accent-bg); }
+  .bpal-item .dot { flex:0 0 8px; width:8px; height:8px; border-radius:50%; }
+  .bpal-item b { font-weight:600; font-size:12px; }
+  .bpal-item small { color:var(--ink-3); font-size:10px; margin-left:auto; }
+  #bpal select, #bpal textarea { width:100%; font-size:12px; }
+  #bpal textarea.rt-input { height:auto; padding:6px 8px; font-family:var(--mono); }
   #bcanvas { flex:1; position:relative; overflow:auto; background:
       linear-gradient(var(--line) 1px, transparent 1px) 0 0/ 24px 24px,
       linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0/ 24px 24px,
-      var(--panel-2); }
-  .bnode { position:absolute; min-width:132px; max-width:190px; background:var(--panel); border:1.5px solid var(--line-2);
-      border-radius:10px; padding:8px 10px 8px; box-shadow:var(--shadow); cursor:grab; user-select:none; }
+      #fafafb; }
+  .bnode { position:absolute; min-width:150px; max-width:220px; background:var(--panel); border:1.5px solid var(--line-2);
+      border-left-width:3px; border-radius:10px; padding:8px 12px 8px 10px; box-shadow:var(--shadow);
+      cursor:grab; user-select:none; }
   .bnode.drag { cursor:grabbing; opacity:.85; box-shadow:0 4px 14px rgba(28,32,36,.18); }
-  .bnode.sel { border-color:var(--accent-solid); }
+  .bnode.sel { border-color:var(--accent-solid); box-shadow:0 0 0 3px rgba(18,165,148,.15); }
   .bnode .bn { font-weight:600; font-size:12.5px; }
-  .bnode .bk { font-size:10.5px; color:var(--ink-2); }
+  .bnode .bk { font-size:10.5px; color:var(--ink-2); margin-top:1px; }
+  .bnode .bk .bchip { display:inline-block; padding:0 6px; border-radius:999px; font-size:9.5px; font-weight:600;
+      line-height:15px; vertical-align:1px; margin-right:4px; }
   .bnode .port { position:absolute; right:-9px; top:50%; transform:translateY(-50%); width:16px; height:16px;
-      border-radius:50%; background:var(--accent-solid); border:2.5px solid #fff; cursor:crosshair; }
+      border-radius:50%; background:var(--accent-solid); border:2.5px solid #fff; cursor:crosshair;
+      box-shadow:0 0 0 1px var(--line-2); }
   .bnode .port:hover { transform:translateY(-50%) scale(1.25); }
   #builder svg#bwires { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   #bwires path { fill:none; stroke:var(--ink-2); stroke-width:2; }
+  #bwires path.cond { stroke:var(--violet); stroke-dasharray:6 4; }
   #bwires path.hot { stroke:var(--accent-solid); }
-  #bprops { width:260px; border-left:1px solid var(--line); background:var(--panel); padding:12px; overflow:auto; }
+  #bprops { width:280px; border-left:1px solid var(--line); background:var(--panel); padding:14px 12px; overflow:auto; }
   #bprops h4 { margin:0 0 10px; font-size:13px; }
   #bprops label { display:block; font-size:11px; color:var(--ink-2); margin:8px 0 3px; }
-  #bprops input, #bprops select, #bprops textarea { width:100%; border:1px solid var(--line-2); border-radius:8px;
-      padding:6px 8px; font:12px var(--sans); }
-  #bprops textarea { min-height:60px; font-family:var(--mono); }
-  #bprops .danger { color:var(--bad); border-color:var(--bad); background:transparent; margin-top:10px; }
+  #bprops input, #bprops select, #bprops textarea { width:100%; }
+  #bprops textarea { min-height:60px; font-family:var(--mono); height:auto; padding:6px 8px; }
+  #bprops .bfield { font-size:10.5px; color:var(--ink-3); margin-top:2px; }
+  #bprops .danger { color:var(--bad); border-color:var(--bad); background:transparent; margin-top:14px; width:100%; height:28px;
+      border-radius:var(--rt-radius); cursor:pointer; font:500 12.5px var(--sans); }
+  #bprops .danger:hover { background:var(--bad-bg); }
 
   /* ---------- inspector (de-emphasized: state strip on the graph is primary) ---------- */
   .tabs { display: flex; gap: 14px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex: 0 0 auto; align-items: flex-end; }
@@ -739,31 +768,30 @@
 <div id="builder">
   <div class="bbar">
     <b style="font-size:13px" id="bTitle"></b>
-    <select id="baddType">
-      <option value="transform">transform · 改写</option>
-      <option value="llm">llm · 模型</option>
-      <option value="tool">tool · 工具</option>
-      <option value="router">router · 路由</option>
-      <option value="human">human · 人工审批</option>
-      <option value="side-effect">side-effect · 副作用</option>
-    </select>
-    <button id="badd">＋ 添加节点</button>
+    <span class="bbar-note" id="bHint"></span>
     <span class="spacer"></span>
     <button id="bjson">{ } 生成 JSON</button>
     <button id="bapply" class="pri">应用到编排</button>
     <button id="bclose">退出</button>
   </div>
   <div style="flex:1;display:flex;min-height:0">
+    <div id="bpal">
+      <div class="bpal-h">节点类型</div>
+      <div id="bpalList"></div>
+      <div class="bpal-h" style="margin-top:14px">编排</div>
+      <label class="bpal-lbl">入口节点</label>
+      <select id="bentry" class="rt-input"></select>
+      <label class="bpal-lbl">运行输入（JSON）</label>
+      <textarea id="binput" class="rt-input" rows="3" spellcheck="false" placeholder='{"question": "17*23"}'></textarea>
+      <div class="bpal-tip">点击类型添加节点 · 拖动卡片摆位 · 从右侧圆点拖到另一个节点连线 · 双击卡片编辑属性</div>
+    </div>
     <div id="bcanvas"><svg id="bwires"></svg></div>
     <div id="bprops" hidden>
-      <h4>节点属性</h4>
-      <label>名称</label><input id="bpname">
-      <label>说明</label><input id="bpdesc">
-      <label>类型</label><select id="bptype">
-        <option>transform</option><option>llm</option><option>tool</option>
-        <option>router</option><option>human</option><option>side-effect</option>
-      </select>
-      <label>写通道（set，JSON）</label><textarea id="bpset" placeholder='{"out": "got: {x}"}'></textarea>
+      <h4 id="bpropsTitle">节点属性</h4>
+      <label>名称</label><input id="bpname" class="rt-input">
+      <label>说明</label><input id="bpdesc" class="rt-input">
+      <label>类型</label><select id="bptype" class="rt-input"></select>
+      <div id="bpExtra"></div>
       <button class="danger" id="bdel">删除节点</button>
     </div>
   </div>
@@ -1355,7 +1383,11 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
   };
   function setBuilderTitle() {
-    var el = document.getElementById("bTitle"); if (el && !el.innerHTML) el.innerHTML = icon("puzzle") + " 拖拽编排";
+    var el = document.getElementById("bTitle"); if (el && !el.innerHTML) el.innerHTML = icon("layers") + " " + (tLang() === "zh" ? "拖拽编排" : "Orchestration editor");
+    var hint = document.getElementById("bHint");
+    if (hint && !hint.textContent) hint.textContent = tLang() === "zh"
+      ? "点左侧类型添加节点，拖动摆位，从圆点拖到另一节点连线，双击卡片改属性"
+      : "Click a type to add a node, drag to place, connect ports, double-click to edit";
   }
   function icon(name, size) {
     size = size || 14;
@@ -1365,21 +1397,64 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
 
 
   /* ---------- drag-drop orchestration builder (low-code spec editor) ---------- */
-  var B = { nodes: [], edges: [], sel: null, drag: null, linking: null, input: {} };
+  var B = { nodes: [], edges: [], conds: {}, sel: null, drag: null, linking: null,
+            input: {}, entry: "", extra: {} };
+  /* real DSL node types — what the palette offers and what bSpec emits */
+  var B_TYPES = [
+    { id: "transform",  zh: "改写",    en: "transform",  col: "#8b8d98",
+      tip: "声明式改写：把一些通道的值拼成新的值" },
+    { id: "llm",        zh: "模型",    en: "llm",        col: "#0072de",
+      tip: "调一次模型，回复进 messages" },
+    { id: "tool_loop",  zh: "工具",    en: "tool_loop",  col: "#ad6200",
+      tip: "执行上一条消息里的 TOOL: 调用" },
+    { id: "interrupt",  zh: "审批",    en: "interrupt",  col: "#c2298a",
+      tip: "暂停等人工批准，再从指定节点继续" },
+    { id: "python",     zh: "代码",    en: "python",     col: "#6550b9",
+      tip: "跑一段内联 Python（return 补丁 dict）" },
+    { id: "map",        zh: "逐项",    en: "map",        col: "#7048a8",
+      tip: "对列表通道逐项调用函数（fan-out）" },
+    { id: "subgraph",   zh: "子编排",  en: "subgraph",   col: "#00826d",
+      tip: "嵌套另一份编排作为子图运行" }
+  ];
+  function bType(id) {
+    for (var i = 0; i < B_TYPES.length; i++) if (B_TYPES[i].id === id) return B_TYPES[i];
+    return { id: id, zh: id, en: id, col: "#8b8d98", tip: "" };
+  }
+  function bTypeName(id) {
+    var ty = bType(id);
+    return tLang() === "zh" ? (ty.zh + " · " + ty.id) : ty.en;
+  }
   function bSeedFromSpec(spec) {
     /* seed the canvas from a studio spec object (nodes dict / edges dict) */
-    B.nodes = []; B.edges = []; B.sel = null; B.input = spec.input || {};
+    B.nodes = []; B.edges = []; B.conds = {}; B.sel = null;
+    B.input = spec.input || {}; B.entry = spec.entry || "";
+    B.extra = {};
+    if (spec.tools) B.extra.tools = spec.tools;
+    if (spec.llm) B.extra.llm = spec.llm;
+    if (spec.name) B.extra.name = spec.name;
     var i = 0;
     Object.keys(spec.nodes || {}).forEach(function (name) {
       var n = spec.nodes[name];
       B.nodes.push({ name: name, type: n.type || n.kind || "transform",
                      desc: n.desc || n.description || "", set: n.set || {},
-                     x: 60 + (i % 4) * 230, y: 60 + Math.floor(i / 4) * 130 });
+                     system: n.system || "", question: n.question || "",
+                     resume_into: n.resume_into || "", code: n.code || "",
+                     max_steps: n.max_steps, fn: n.fn || "",
+                     x: 40 + (i % 4) * 300, y: 60 + Math.floor(i / 4) * 170 });
       i++;
     });
     Object.keys(spec.edges || {}).forEach(function (src) {
       var t = spec.edges[src];
       if (src === "entry") return;
+      if (t && typeof t === "object" && !Array.isArray(t)) {
+        /* conditional edge: {condition, then:{key: target}} — keep the branch map */
+        var then = t.then || {}, branches = [];
+        Object.keys(then).forEach(function (k) {
+          branches.push({ key: k, target: then[k] });
+        });
+        B.conds[src] = { condition: t.condition || "tool_call", branches: branches };
+        return;
+      }
       var list = Array.isArray(t) ? t : [t];
       list.forEach(function (tgt) {
         if (tgt !== "__end__") B.edges.push([src, tgt]);
@@ -1387,22 +1462,34 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     });
     if (!B.nodes.length) return false;
     bPaint();
+    setTimeout(function () { if (typeof bWires === "function") bWires(); }, 0);
     return true;
   }
   function bOpen() {
     /* seed from the currently displayed graph (event-derived) — names/kinds/edges */
-    B.nodes = []; B.edges = []; B.sel = null;
+    B.nodes = []; B.edges = []; B.conds = {}; B.sel = null; B.extra = {};
     var vm = S.lastVm || { graph: null };
     var g = vm.graph || null;
     if (g) {
+      B.entry = g.entry && g.entry !== "__start__" ? g.entry : "";
       (g.nodes || []).forEach(function (n, i) {
         if (n.name === "__start__" || n.name === "__end__") return;
         B.nodes.push({ name: n.name, type: (n.tags && n.tags[0]) || "transform",
-                       desc: n.description || "", x: 60 + (i % 4) * 230, y: 60 + Math.floor(i / 4) * 130 });
+                       desc: n.description || "", set: {},
+                       x: 40 + (i % 4) * 300, y: 60 + Math.floor(i / 4) * 170 });
       });
       (g.edges || []).forEach(function (e) {
         if (e.source === "__start__" || e.target === "__end__") return;
         B.edges.push([e.source, e.target]);
+      });
+      /* conditional edges of the drawn graph become branch maps */
+      (g.conditional_edges || []).forEach(function (ce) {
+        var branches = [];
+        (ce.candidates || []).forEach(function (k) {
+          var tgt = (ce.mapping && ce.mapping[k] !== undefined) ? ce.mapping[k] : k;
+          branches.push({ key: k, target: tgt });
+        });
+        if (branches.length) B.conds[ce.source] = { condition: "tool_call", branches: branches };
       });
     }
     /* prefer the studio's LIVE spec (chat edits may be newer than the drawn
@@ -1411,19 +1498,20 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       B._waiting = true;
       window.parent.postMessage({ type: "lens:needSpec" }, "*");
       document.getElementById("builder").classList.add("open");
-      bPaint();
+      setTimeout(function () { bPaint(); }, 0);
       setTimeout(function () {   /* 600ms grace: no answer → use trace graph */
         if (B._waiting) {
           B._waiting = false;
           if (B.nodes.length) { bPaint(); }
           else if (!g) { bToast(false, "还没有编排：先创建或运行一个模板"); }
         }
+        bWires();
       }, 600);
       return;
     }
     B._waiting = false;
-    bPaint();
     document.getElementById("builder").classList.add("open");
+    bPaint();
   }
   window.addEventListener("message", function (ev) {
     var d = ev.data || {};
@@ -1438,9 +1526,13 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     B.nodes.forEach(function (n) {
       var d = document.createElement("div");
       d.className = "bnode" + (B.sel === n.name ? " sel" : "");
+      d.setAttribute("data-name", n.name);
       d.style.left = n.x + "px"; d.style.top = n.y + "px";
-      d.innerHTML = '<div class="bn">' + n.name + '</div><div class="bk">' + n.type +
-        (n.desc ? " · " + n.desc : "") + '</div><div class="port" title="拖到目标节点连线"></div>';
+      var ty = bType(n.type);
+      d.style.borderLeftColor = ty.col;
+      d.innerHTML = '<div class="bn">' + esc(n.name) + '</div><div class="bk">' +
+        '<span class="bchip" style="background:' + ty.col + '22;color:' + ty.col + '">' + esc(bTypeName(n.type)) + '</span>' +
+        (n.desc ? esc(n.desc) : "") + '</div><div class="port" title="拖到目标节点连线"></div>';
       // drag
       d.addEventListener("mousedown", function (ev) {
         if (ev.target.classList.contains("port")) return;
@@ -1465,7 +1557,35 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       if (B.drag) { B.drag = null; }
       if (B.linking) { B.linking = null; bWires(); }
     });
+    bPaintPalette();
+    bPaintEntry();
     bWires();
+  }
+  /* left palette: one click = add a node of that type */
+  function bPaintPalette() {
+    var host = document.getElementById("bpalList");
+    if (!host || host.dataset.built) return;
+    var html = "";
+    B_TYPES.forEach(function (ty) {
+      html += '<button class="bpal-item" data-ty="' + ty.id + '" title="' + esc(ty.tip) + '">' +
+        '<span class="dot" style="background:' + ty.col + '"></span><b>' +
+        (tLang() === "zh" ? ty.zh : ty.en) + '</b><small>' + ty.id + '</small></button>';
+    });
+    host.innerHTML = html;
+    host.dataset.built = "1";
+    [].slice.call(host.querySelectorAll(".bpal-item")).forEach(function (b) {
+      b.addEventListener("click", function () { bAdd(b.getAttribute("data-ty")); });
+    });
+  }
+  function bPaintEntry() {
+    var sel = document.getElementById("bentry");
+    if (!sel) return;
+    var cur = B.entry || (B.nodes.length ? B.nodes[0].name : "");
+    var html = "";
+    B.nodes.forEach(function (n) {
+      html += '<option value="' + esc(n.name) + '"' + (n.name === cur ? " selected" : "") + '>' + esc(n.name) + '</option>';
+    });
+    sel.innerHTML = html || '<option value="">—</option>';
   }
   function bWires() {
     var svg = document.getElementById("bwires");
@@ -1475,21 +1595,31 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
        target's left edge (cards can be wider than the 132px minimum) */
     var boxes = {};
     [].slice.call(c.querySelectorAll(".bnode")).forEach(function (el) {
-      boxes[el.querySelector(".bn").textContent] = {
+      var key = el.getAttribute("data-name") || el.querySelector(".bn").textContent;
+      boxes[key] = {
         x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
     });
+    function seg(x1, y1, x2, y2, cls) {
+      if (x2 < x1 + 8) {                             /* target left of/at source: arc over */
+        var mx = (x1 + x2) / 2, my = Math.min(y1, y2) - 46;
+        return '<path class="' + (cls || "") + '" d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + my + ' ' + x2 + ',' + my + ' ' + x2 + ',' + y2 + '"/>';
+      }
+      var mx2 = (x1 + x2) / 2;
+      return '<path class="' + (cls || "") + '" d="M' + x1 + ',' + y1 + ' C' + mx2 + ',' + y1 + ' ' + mx2 + ',' + y2 + ' ' + x2 + ',' + y2 + '"/>';
+    }
     B.edges.forEach(function (e) {
       var a = boxes[e[0]], b = boxes[e[1]];
       if (!a || !b) return;
-      var x1 = a.x + a.w + 7, y1 = a.y + a.h / 2;   /* port center */
-      var x2 = b.x - 2, y2 = b.y + b.h / 2;
-      if (x2 < x1 + 8) {                             /* target left of/at source: arc over */
-        var mx = (x1 + x2) / 2, my = Math.min(y1, y2) - 46;
-        out.push('<path d="M' + x1 + ',' + y1 + ' C' + x1 + ',' + my + ' ' + x2 + ',' + my + ' ' + x2 + ',' + y2 + '"/>');
-      } else {
-        var mx2 = (x1 + x2) / 2;
-        out.push('<path d="M' + x1 + ',' + y1 + ' C' + mx2 + ',' + y1 + ' ' + mx2 + ',' + y2 + ' ' + x2 + ',' + y2 + '"/>');
-      }
+      out.push(seg(a.x + a.w + 7, a.y + a.h / 2, b.x - 2, b.y + b.h / 2));
+    });
+    Object.keys(B.conds).forEach(function (src) {
+      var a = boxes[src];
+      if (!a) return;
+      (B.conds[src].branches || []).forEach(function (br) {
+        var b = boxes[br.target];
+        if (!b) return;
+        out.push(seg(a.x + a.w + 7, a.y + a.h / 2, b.x - 2, b.y + b.h / 2, "cond"));
+      });
     });
     svg.innerHTML = out.join("");
     svg.style.width = c.scrollWidth + "px"; svg.style.height = c.scrollHeight + "px";
@@ -1500,62 +1630,216 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     B.drag.n.x = Math.max(0, ev.clientX - c.left - B.drag.dx);
     B.drag.n.y = Math.max(0, ev.clientY - c.top - B.drag.dy);
     var el = [].slice.call(document.querySelectorAll(".bnode")).find(function (el) {
-      return el.querySelector(".bn").textContent === B.drag.n.name; });
+      return el.getAttribute("data-name") === B.drag.n.name; });
     if (el) { el.style.left = B.drag.n.x + "px"; el.style.top = B.drag.n.y + "px"; }
     bWires();
   });
   document.addEventListener("mouseup", function () { if (B.drag) { B.drag = null; document.body.classList.remove("drag"); } });
+  function bEscAttr(s) { return esc(String(s == null ? "" : s)); }
   function bProps() {
     var n = B.nodes.find(function (x) { return x.name === B.sel; });
     if (!n) return;
     document.getElementById("bprops").hidden = false;
     document.getElementById("bpname").value = n.name;
     document.getElementById("bpdesc").value = n.desc;
-    document.getElementById("bptype").value = n.type;
-    document.getElementById("bpset").value = JSON.stringify(n.set || {}, null, 1);
+    /* type select = the real palette types */
+    var ty = document.getElementById("bptype");
+    var html = "";
+    B_TYPES.forEach(function (t) {
+      html += '<option value="' + t.id + '"' + (t.id === n.type ? " selected" : "") + '>' + bTypeName(t.id) + '</option>';
+    });
+    ty.innerHTML = html;
+    /* per-type config fields */
+    var ex = document.getElementById("bpExtra");
+    var h = "";
+    if (n.type === "transform" || n.type === "map") {
+      h += '<label>写通道（set，JSON）</label><textarea id="bpset" spellcheck="false" placeholder=\'{\"out\": \"got: {x}\"}\'>' +
+           bEscAttr(JSON.stringify(n.set || {}, null, 1)) + '</textarea>';
+      if (n.type === "map") {
+        h += '<label>列表通道（over）</label><input id="bpover" class="rt-input" value="' + bEscAttr(n.over || "") + '">';
+        h += '<label>结果通道（into）</label><input id="bpinto" class="rt-input" value="' + bEscAttr(n.into || "") + '">';
+        h += '<label>处理函数（fn，module:func）</label><input id="bpfn" class="rt-input" value="' + bEscAttr(n.fn || "") + '">';
+      }
+    } else if (n.type === "llm") {
+      h += '<label>系统提示词（system）</label><textarea id="bpsystem" spellcheck="false">' + bEscAttr(n.system || "") + '</textarea>';
+      h += '<div class="bfield">最大轮数默认 3；对话走 messages 通道，输入通道（question/input/x）自动作为第一条用户消息</div>';
+      h += '<label>最大轮数（max_steps）</label><input id="bpsteps" class="rt-input" value="' + bEscAttr(n.max_steps || "") + '" placeholder="3">';
+    } else if (n.type === "tool_loop") {
+      h += '<div class="bfield">执行上一条助手消息里的 TOOL: 调用；工具表在「设置 → 自定义工具」或 spec 的 tools 里配置</div>';
+    } else if (n.type === "interrupt") {
+      h += '<label>审批问题（question）</label><input id="bpquestion" class="rt-input" value="' + bEscAttr(n.question || "") + '" placeholder="要执行这个操作吗？">';
+      h += '<label>批准后继续到（resume_into）</label><input id="bpresume" class="rt-input" value="' + bEscAttr(n.resume_into || "") + '" placeholder="节点名">';
+    } else if (n.type === "python") {
+      h += '<label>内联代码（code，return 补丁 dict）</label><textarea id="bpcode" spellcheck="false" placeholder="return {\"out\": state.get(\"x\", \"\")}">' + bEscAttr(n.code || "") + '</textarea>';
+      h += '<div class="bfield">或者填 fn: module:func 引用外部函数</div>';
+      h += '<label>外部函数（fn，module:func）</label><input id="bpfn" class="rt-input" value="' + bEscAttr(n.fn || "") + '">';
+    } else if (n.type === "subgraph") {
+      h += '<div class="bfield">子编排节点需要在 spec JSON 里配（高级模式），画布上先占位</div>';
+    }
+    /* conditional edges editor for this node */
+    var c = B.conds[n.name];
+    if (c) {
+      h += '<label style="margin-top:12px">条件边（' + esc(c.condition) + '）</label>';
+      (c.branches || []).forEach(function (br, i) {
+        h += '<div style="display:flex;gap:4px;margin:2px 0"><input class="rt-input" data-ci="' + i + '" data-cf="key" value="' + bEscAttr(br.key) + '" style="flex:0 0 80px">' +
+             '<span style="align-self:center;color:var(--ink-3)">→</span>' +
+             '<input class="rt-input" data-ci="' + i + '" data-cf="target" value="' + bEscAttr(br.target) + '" style="flex:1">' +
+             '<button class="rt-btn rt-btn--ghost" data-cdel="' + i + '" title="删除分支">' + icon("x", 12) + '</button></div>';
+      });
+      h += '<button class="rt-btn rt-btn--surface" id="bcAddBranch" style="margin-top:4px;width:100%">' + icon("plus", 12) + ' 加分支</button>';
+    }
+    ex.innerHTML = h;
+    /* bind */
+    var setEl = document.getElementById("bpset");
+    if (setEl) setEl.addEventListener("change", function () {
+      try { n.set = JSON.parse(setEl.value || "{}"); } catch (e) {}
+    });
+    var sysEl = document.getElementById("bpsystem");
+    if (sysEl) sysEl.addEventListener("change", function () { n.system = sysEl.value; });
+    var stEl = document.getElementById("bpsteps");
+    if (stEl) stEl.addEventListener("change", function () { n.max_steps = parseInt(stEl.value, 10) || undefined; });
+    var qEl = document.getElementById("bpquestion");
+    if (qEl) qEl.addEventListener("change", function () { n.question = qEl.value; });
+    var rEl = document.getElementById("bpresume");
+    if (rEl) rEl.addEventListener("change", function () { n.resume_into = rEl.value.trim(); });
+    var cEl = document.getElementById("bpcode");
+    if (cEl) cEl.addEventListener("change", function () { n.code = cEl.value; });
+    var fnEl = document.getElementById("bpfn");
+    if (fnEl) fnEl.addEventListener("change", function () { n.fn = fnEl.value.trim(); });
+    var ovEl = document.getElementById("bpover");
+    if (ovEl) ovEl.addEventListener("change", function () { n.over = ovEl.value.trim(); });
+    var inEl = document.getElementById("bpinto");
+    if (inEl) inEl.addEventListener("change", function () { n.into = inEl.value.trim(); });
+    [].slice.call(ex.querySelectorAll("[data-ci]")).forEach(function (inp) {
+      inp.addEventListener("change", function () {
+        var c2 = B.conds[n.name]; if (!c2) return;
+        var br = c2.branches[Number(inp.getAttribute("data-ci"))];
+        if (br) br[inp.getAttribute("data-cf")] = inp.value.trim();
+        bWires();
+      });
+    });
+    [].slice.call(ex.querySelectorAll("[data-cdel]")).forEach(function (b) {
+      b.addEventListener("click", function () {
+        var c2 = B.conds[n.name]; if (!c2) return;
+        c2.branches.splice(Number(b.getAttribute("data-cdel")), 1);
+        if (!c2.branches.length) delete B.conds[n.name];
+        bProps(); bWires();
+      });
+    });
+    var addB = document.getElementById("bcAddBranch");
+    if (addB) addB.addEventListener("click", function () {
+      var c2 = B.conds[n.name];
+      c2.branches.push({ key: "end", target: "__end__" });
+      bProps(); bWires();
+    });
   }
-  ["bpname", "bpdesc", "bptype", "bpset"].forEach(function (id) {
+  ["bpname", "bpdesc", "bptype"].forEach(function (id) {
     document.getElementById(id).addEventListener("change", function () {
       var n = B.nodes.find(function (x) { return x.name === B.sel; });
       if (!n) return;
       var newName = document.getElementById("bpname").value.trim();
       if (newName && newName !== n.name) {
         B.edges.forEach(function (e) { if (e[0] === n.name) e[0] = newName; if (e[1] === n.name) e[1] = newName; });
+        if (B.conds[n.name]) { B.conds[newName] = B.conds[n.name]; delete B.conds[n.name]; }
         if (B.sel === n.name) B.sel = newName;
+        if (B.entry === n.name) B.entry = newName;
         n.name = newName;
       }
       n.desc = document.getElementById("bpdesc").value;
       n.type = document.getElementById("bptype").value;
-      try { n.set = JSON.parse(document.getElementById("bpset").value || "{}"); } catch (e) {}
       bPaint(); if (B.sel === n.name) bProps();
     });
   });
-  document.getElementById("badd").addEventListener("click", function () {
-    var t = document.getElementById("baddType").value;
+  function bAdd(typeId) {
     var i = 1; while (B.nodes.some(function (n) { return n.name === "n" + i; })) i++;
-    B.nodes.push({ name: "n" + i, type: t, desc: "", set: {},
-                   x: 60 + (B.nodes.length % 4) * 230, y: 60 + Math.floor(B.nodes.length / 4) * 130 });
+    B.nodes.push({ name: "n" + i, type: typeId, desc: "", set: {},
+                   x: 40 + (B.nodes.length % 4) * 300, y: 60 + Math.floor(B.nodes.length / 4) * 170 });
     B.sel = "n" + i; bPaint(); bProps();
-  });
+  }
+  /* palette click adds nodes (bAdd above); the old #badd button is gone from markup */
   document.getElementById("bdel").addEventListener("click", function () {
     B.nodes = B.nodes.filter(function (n) { return n.name !== B.sel; });
     B.edges = B.edges.filter(function (e) { return e[0] !== B.sel && e[1] !== B.sel; });
     B.sel = null; document.getElementById("bprops").hidden = true; bPaint();
   });
   function bSpec() {
-    var spec = { name: "builder-flow", state: {}, nodes: {}, entry: B.nodes.length ? B.nodes[0].name : "", edges: {} };
+    var spec = { name: (B.extra && B.extra.name) || "builder-flow",
+                 state: {}, nodes: {},
+                 entry: B.entry || (B.nodes.length ? B.nodes[0].name : ""),
+                 edges: {} };
+    if (B.extra.tools) spec.tools = B.extra.tools;
+    if (B.extra.llm) spec.llm = B.extra.llm;
     var chans = {};
     B.nodes.forEach(function (n) {
       Object.keys(n.set || {}).forEach(function (k) { chans[k] = "str"; });
-      spec.nodes[n.name] = { type: n.type, kind: n.type, desc: n.desc, set: n.set || {} };
+      var cfg;
+      if (n.type === "llm") {
+        cfg = { type: "llm", desc: n.desc };
+        if (n.system) cfg.system = n.system;
+        if (n.max_steps) cfg.max_steps = n.max_steps;
+      } else if (n.type === "tool_loop") {
+        cfg = { type: "tool_loop", desc: n.desc };
+      } else if (n.type === "interrupt") {
+        cfg = { type: "interrupt", desc: n.desc,
+                question: n.question || "要继续吗？",
+                resume_into: n.resume_into || "" };
+        if (!cfg.resume_into) cfg.resume_into = B.nodes.length > 1 ? B.nodes[0].name : "__end__";
+      } else if (n.type === "python") {
+        cfg = { type: "python", desc: n.desc };
+        if (n.code) cfg.code = n.code;
+        else if (n.fn) cfg.fn = n.fn;
+        else cfg.code = "return {}";
+      } else if (n.type === "map") {
+        cfg = { type: "map", desc: n.desc, fn: n.fn || "examples.studio_routers:classify",
+                over: n.over || "", into: n.into || "" };
+      } else if (n.type === "subgraph") {
+        cfg = { type: "subgraph", desc: n.desc, spec: "child.json" };
+      } else {  /* transform and anything unknown */
+        cfg = { type: "transform", desc: n.desc, set: n.set || {} };
+      }
+      if (n.type === "transform" || n.type === "map") {
+        /* keep set only where the DSL accepts it */
+        if (n.type === "transform" && (!n.set || !Object.keys(n.set).length)) {
+          cfg.set = chans.__suggested || {};
+        }
+      }
+      spec.nodes[n.name] = cfg;
     });
     Object.keys(B.input || {}).forEach(function (k) { chans[k] = "str"; });
+    /* llm / tool_loop / interrupt nodes talk over the messages channel —
+       declare it (list + add reducer) so the kernel accepts the writes */
+    var needsMsgs = B.nodes.some(function (n) {
+      return n.type === "llm" || n.type === "tool_loop" || n.type === "interrupt"; });
+    if (needsMsgs) {
+      if (!chans.messages) chans.messages = ["list[dict]", "add"];
+      if (!chans.steps) chans.steps = ["int", "overwrite"];
+      if (!chans.answer) chans.answer = "str";
+    }
     spec.state = chans;
     B.edges.forEach(function (e) {
       var cur = spec.edges[e[0]];
       if (cur === undefined) spec.edges[e[0]] = e[1];
       else if (Array.isArray(cur)) { if (cur.indexOf(e[1]) < 0) cur.push(e[1]); }
       else if (cur !== e[1]) spec.edges[e[0]] = [cur, e[1]];
+    });
+    /* every node must be able to go somewhere: leaves get an explicit __end__ */
+    var routed = {};
+    B.nodes.forEach(function (n) {
+      var has = B.edges.some(function (e) { return e[0] === n.name; }) ||
+                (B.conds[n.name] && B.conds[n.name].branches.length);
+      if (!has) spec.edges[n.name] = "__end__";
+      routed[n.name] = true;
+    });
+    /* conditional edges: rebuild the {condition, then:{...}} shape */
+    Object.keys(B.conds).forEach(function (src) {
+      if (!spec.nodes[src]) return;
+      var then = {};
+      (B.conds[src].branches || []).forEach(function (br) {
+        then[br.key || "end"] = br.target || "__end__";
+      });
+      if (Object.keys(then).length) {
+        spec.edges[src] = { condition: B.conds[src].condition || "tool_call", then: then };
+      }
     });
     return spec;
   }
@@ -1573,8 +1857,16 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   }
   document.getElementById("bapply").addEventListener("click", function () {
     if (!B.nodes.length) {
-      bToast(false, "画布是空的：先运行一次编排再编辑，或用「＋ 添加节点」从零开始");
+      bToast(false, "画布是空的：先运行一次编排再编辑，或从左侧「节点类型」添加一个");
       return;
+    }
+    /* entry + input live in the palette; read them at apply time */
+    var eSel = document.getElementById("bentry");
+    if (eSel && eSel.value) B.entry = eSel.value;
+    var inEl = document.getElementById("binput");
+    if (inEl && inEl.value.trim()) {
+      try { B.input = JSON.parse(inEl.value); }
+      catch (e) { bToast(false, "运行输入不是合法 JSON：" + e.message); return; }
     }
     var spec = bSpec();
     if (window.parent !== window) {
@@ -1589,6 +1881,10 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var d = ev.data || {};
     if (d.type === "lens:applied") bToast(true, "工作台已载入：" + (d.summary || ""));
   });
+  var bInputEl = document.getElementById("binput");
+  if (bInputEl && !bInputEl.value && B.input && Object.keys(B.input).length) {
+    bInputEl.value = JSON.stringify(B.input, null, 1);
+  }
   document.getElementById("bclose").addEventListener("click", function () {
     document.getElementById("builder").classList.remove("open");
   });
