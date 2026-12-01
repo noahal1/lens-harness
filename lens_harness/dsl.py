@@ -632,10 +632,14 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 over=str(over), into=str(into)), **_kw)
         elif ntype == "subgraph":
             ref = cfg.get("spec")
-            if not ref:
-                raise _err(f"{path}.spec", "subgraph needs spec: path to a JSON spec")
-            sub_spec_path = os.path.join(spec_dir, str(ref)) if not os.path.isabs(str(ref)) else str(ref)
-            sub_spec = load_spec(sub_spec_path)
+            if isinstance(ref, dict):
+                sub_spec = ref  # inline sub-spec (used by templates like master_router)
+                sub_spec_path = None
+            else:
+                if not ref:
+                    raise _err(f"{path}.spec", "subgraph needs spec: path to a JSON spec")
+                sub_spec_path = os.path.join(spec_dir, str(ref)) if not os.path.isabs(str(ref)) else str(ref)
+                sub_spec = load_spec(sub_spec_path)
             inputs, outputs = cfg.get("inputs") or {}, cfg.get("outputs") or {}
             for mine, child in inputs.items():
                 if mine not in spec.get("state", {}) or child not in sub_spec.get("state", {}):
@@ -648,7 +652,9 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
             if cfg.get("run_into") and cfg["run_into"] not in spec.get("state", {}):
                 raise _err(f"{path}.run_into",
                            f"channel {cfg['run_into']!r} is not declared in state")
-            sub_graph = build_graph(sub_spec, llm_spec=llm_spec, spec_dir=os.path.dirname(sub_spec_path))
+            sub_graph = build_graph(sub_spec, llm_spec=llm_spec,
+                                    spec_dir=(os.path.dirname(sub_spec_path)
+                                              if sub_spec_path else spec_dir))
             node_child = sub_graph.compile().graph.snapshot()
             graph.add_node(node_name, make_subgraph_node(
                 path, sub_graph.compile(), inputs=dict(inputs), outputs=dict(outputs),

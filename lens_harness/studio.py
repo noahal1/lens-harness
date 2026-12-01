@@ -241,12 +241,31 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "nodes": {
             "classify": {"type": "python", "desc": "根据输入内容选择子编排", "kind": "router",
                          "fn": "examples.studio_routers:classify"},
+            # each branch really runs its sub-orchestration (inline subgraph);
+            # the child's answer comes back into our "answer" channel
+            "llm_tool_loop": {"type": "subgraph", "desc": "工具循环 agent：模型边想边调工具",
+                              "spec": None,  # filled by _wire_master_router()
+                              "inputs": {"question": "question"},
+                              "outputs": {"answer": "answer"}},
+            "kb_rag": {"type": "subgraph", "desc": "知识库问答：检索资料再回答",
+                       "spec": None,  # filled by _wire_master_router()
+                       "inputs": {"question": "question"},
+                       "outputs": {"answer": "answer"}},
+            "plan_execute": {"type": "subgraph", "desc": "计划执行：先列计划再逐步做",
+                             "spec": None,  # filled by _wire_master_router()
+                             "inputs": {"question": "goal"},
+                             "outputs": {"sub_results": "results"}},
         },
+        "state": {"question": "str", "route": "str", "log": ["list[str]", "add"],
+                  "answer": "str", "sub_results": ["list[str]", "overwrite"]},
         "entry": "classify",
         "edges": {
             "classify": {"condition": "python:examples.studio_routers:master_route",
-                         "then": {"llm_tool_loop": "__end__", "kb_rag": "__end__",
-                                  "plan_execute": "__end__", "end": "__end__"}},
+                         "then": {"llm_tool_loop": "llm_tool_loop", "kb_rag": "kb_rag",
+                                  "plan_execute": "plan_execute", "end": "__end__"}},
+            "llm_tool_loop": "__end__",
+            "kb_rag": "__end__",
+            "plan_execute": "__end__",
         },
     },
     "debate": {
@@ -267,6 +286,17 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         },
     },
 }
+
+def _wire_master_router() -> None:
+    """Fill master_router's inline subgraph specs now that _TEMPLATES is complete."""
+    mr = _TEMPLATES["master_router"]
+    for key, node in (("llm_tool_loop", "llm_tool_loop"), ("kb_rag", "kb_rag"),
+                      ("plan_execute", "plan_execute")):
+        mr["nodes"][node]["spec"] = dict(_TEMPLATES[key])
+
+
+_wire_master_router()
+
 
 
 class StudioSession:
@@ -722,6 +752,9 @@ class StudioSession:
             # the llm nodes talk to the configured vendor endpoint instead.
             spec = dict(spec)
             spec.pop("llm", None)
+            for _n in (spec.get("nodes") or {}).values():
+                if isinstance(_n, dict) and isinstance(_n.get("spec"), dict):
+                    _n["spec"].pop("llm", None)  # nested subgraph mocks too
             import os as _os
             _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
         graph = dsl.build_graph(spec, llm_spec=(
