@@ -206,12 +206,23 @@
   .node.active { animation: nodepop .28s ease; transform-box: fill-box; transform-origin: center; }
   @keyframes nodepop { 0% { transform: scale(1); } 40% { transform: scale(1.045); } 100% { transform: scale(1); } }
   .node.active text.nm { fill: var(--ink); font-weight: 600; }
+  /* running: dashed halo spins while the node works, then holds still */
   .node.active .ring { opacity: 1; }
-  .node .ring {
-    fill: none; stroke: var(--accent); stroke-width: 1.2; opacity: 0;
-    animation: ring 1.5s ease-out 3;
+  .node .ring { fill: none; stroke: var(--accent); stroke-width: 1.2; opacity: 0; }
+  .node.active .ring {
+    stroke-dasharray: 5 4;
+    animation: haloSpin 2.4s linear infinite, ringIn .9s ease-out 1;
+    transform-box: fill-box; transform-origin: center;
   }
-  @keyframes ring { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(1.09); } }
+  @keyframes haloSpin { to { stroke-dashoffset: -36; } }
+  @keyframes ringIn { 0% { opacity: .85; transform: scale(1.07); } 100% { opacity: 1; transform: scale(1); } }
+  /* breathing glow for the first ~2.4s of the run, then settles */
+  .node.active .box { animation: workglow 1.2s ease-in-out .28s 2; }
+  @keyframes workglow { 0%,100% { filter: drop-shadow(0 0 4px rgba(18,165,148,.25)); }
+                        50% { filter: drop-shadow(0 0 14px rgba(18,165,148,.55)); } }
+  @media (prefers-reduced-motion: reduce) {
+    .node.active .ring, .node.active .box, .edge.flow path { animation: none; }
+  }
   .node.terminal rect.box { fill: var(--panel-2); stroke-dasharray: 3 3; }
   .node.terminal text.nm { fill: var(--ink-3); }
   .node.errored rect.box { stroke: var(--bad); stroke-width: 2; }
@@ -1946,6 +1957,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var cls = "edge" + (ge.classList.contains("cond") ? " cond" : "");
       if (used) cls += " taken";
       if (HOT_EDGES[key]) cls += " hot";
+      /* data flowing INTO a node that is working right now */
+      var tgt = key.slice(key.indexOf("->") + 2);
+      if (vm.running && vm.running[tgt]) cls += " flow";
       ge.setAttribute("class", cls);
       var pth = ge.querySelector("path");
       if (pth) pth.setAttribute("marker-end", "url(#arw-" + (HOT_EDGES[key] ? "hot" : used ? "taken" : "idle") + ")");
