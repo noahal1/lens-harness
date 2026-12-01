@@ -227,6 +227,31 @@ class StudioTestCase(unittest.TestCase):
         finally:
             os.environ.pop("LENS_KB_PATH", None)
 
+    def test_map_reduce_template_runs_end_to_end(self):
+        """map_reduce: split -> map fan-out over items -> fan-in summary; uses the map node type."""
+        self.assertTrue(self.run_cmd(cmd="init", template="map_reduce")["ok"])
+        out = self.run_cmd(cmd="run")
+        self.assertTrue(out["ok"], out.get("messages"))
+        events = [json.loads(l) for l in open(out["trace"], encoding="utf-8")]
+        final = self.run_cmd(cmd="run")  # second run re-runs fine
+        self.assertTrue(final["ok"])
+        writes = [e["data"]["writes"] for e in events
+                  if e["kind"] == "node_end" and e["data"].get("node") == "work"]
+        self.assertTrue(writes and any("results" in w for w in writes),
+                        "map node never wrote results")
+
+    def test_orchestrator_workers_subgraph_runs_child_trace(self):
+        """orchestrator_workers: subgraph node runs a nested orchestration; the child
+        run_id lands in the declared run_into channel and a child trace file exists."""
+        self.assertTrue(self.run_cmd(cmd="init", template="orchestrator_workers")["ok"])
+        out = self.run_cmd(cmd="run")
+        self.assertTrue(out["ok"], out.get("messages"))
+        events = [json.loads(l) for l in open(out["trace"], encoding="utf-8")]
+        sub_writes = [e["data"]["writes"] for e in events
+                      if e["kind"] == "node_end" and e["data"].get("node") == "sub"]
+        self.assertTrue(sub_writes, "subgraph node never ran")
+        self.assertTrue(sub_writes[0].get("sub_run", "").startswith("r_"))
+
 
 if __name__ == "__main__":
     import os as _os

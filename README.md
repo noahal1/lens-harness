@@ -289,7 +289,7 @@ lens-harness/
 ├── examples/
 │   ├── agent.py           # tool-calling loop：agent ⇄ tools
 │   ├── approval.py        # human-in-the-loop：interrupt → 人类回复 → resume
-│   ├── studio_routers.py  # Studio 的 4 个 LangGraph 式模板用的 Python 路由（部署必须带上）
+│   ├── studio_routers.py  # Studio 模板用的 Python 路由（部署必须带上）
 │   ├── calc-agent.json / approval-flow.json / pipeline.json  # JSON 编排示例
 │   └── child.json         # subgraph 节点示例用的子 spec
 ├── tests/
@@ -823,7 +823,7 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 右侧 iframe 复用只读 lens 显示生成的 trace：
 
 ```jsonc
-{"cmd":"init","template":"studio-agent"}        // 从模板建编排（8 个模板见下）
+{"cmd":"init","template":"studio-agent"}        // 从模板建编排（模板见下）
 {"cmd":"run","input":{"question":"what is 2+3"}} // 编译 + 运行，右侧 lens 立即显示这份 trace
 {"cmd":"add_node","name":"n1","node":{"type":"transform","set":{"out":"hi {x}"}}}
 {"cmd":"set_edge","from":"agent","to":{"condition":"tool_call","then":{"tools":"tools","end":"__end__"}}}
@@ -837,12 +837,13 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 {"cmd":"reset"}
 ```
 
-### 模板（9 个）
+### 模板（11 个）
 
 `templates` 命令可列出；`init` 时模板元数据里的 `desc` / `desc_en` / `input` 会被剥掉
-（它们是 studio 信息，不是 spec 字段）。前 4 个纯 DSL，中间 4 个是 LangGraph 经典模式，
+（它们是 studio 信息，不是 spec 字段）。前 4 个纯 DSL，中间一批是 LangGraph 经典模式，
 由现有节点类型 + `examples/studio_routers.py` 里的 Python 路由组装，所有循环都有轮数上限；
-最后一个 `kb_rag` 演示本地知识库插件（见下节）：
+`map_reduce` 和 `orchestrator_workers` 分别补上 `map`（fan-out）与 `subgraph`（嵌套编排）
+两种节点类型的可跑示例；`kb_rag` 演示本地知识库插件（见下节）：
 
 | 模板 | 教什么 |
 | --- | --- |
@@ -853,6 +854,8 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 | `supervisor` | 主管把任务队列逐个分派给工人 |
 | `reflection` | 写初稿 → 评审打回 → 修改重写 |
 | `plan_execute` | 先拆步骤清单，再逐步执行 |
+| `map_reduce` | map-reduce / fan-out-fan-in：map 节点逐项处理清单，add reducer 收集后汇总 |
+| `orchestrator_workers` | 编排套编排：协调节点把任务交给嵌套子编排（subgraph）执行并回收结果 |
 | `kb_rag` | 本地知识库问答：agent 先 kb_search 查资料再回答（最小可跑 RAG） |
 | `debate` | 两个 agent 交替辩论几轮 |
 

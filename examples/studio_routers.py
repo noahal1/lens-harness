@@ -80,3 +80,34 @@ def debate_a(state, ctx):
 
 def debate_b(state, ctx):
     return {"log": ["B 方反驳"]}
+
+
+def make_items(state: dict, ctx) -> dict:
+    """map-reduce: split the goal sentence into a work list (deterministic mock)."""
+    goal = state.get("goal", "")
+    parts = [p.strip() for p in goal.replace("，", " ").replace("然后", " ").split() if p.strip()]
+    return {"items": parts or [goal]}
+
+
+def fan_in(state: dict, ctx) -> dict:
+    """map-reduce: reduce the collected per-item results into one summary."""
+    results = state.get("results") or []
+    return {"final": f"共处理 {len(results)} 项：" + "；".join(results)}
+
+
+def brief_task(state: dict, ctx) -> dict:
+    """orchestrator: pick the next task from the queue for the sub-worker."""
+    tasks = list(state.get("tasks") or [])
+    cur = tasks.pop(0) if tasks else ""
+    return {"tasks": tasks, "q": cur, "rounds": state.get("rounds", 0) + 1}
+
+
+def collect_sub(state: dict, ctx) -> dict:
+    """orchestrator: fold the child run's marker into the parent log."""
+    sub = state.get("sub_run") or ""
+    return {"log": [f"子编排 {sub} 完成：{state.get('marker', '')}"]}
+
+
+def orch_route(state: dict) -> str:
+    """orchestrator: keep dispatching while the task queue is non-empty."""
+    return "dispatch" if state.get("tasks") else "end"

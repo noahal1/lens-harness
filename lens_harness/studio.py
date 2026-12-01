@@ -37,6 +37,9 @@ TRACE_DIR = "traces/studio"
 NODE_TYPES = ("llm", "tool_loop", "interrupt", "python",
               "transform", "map", "subgraph")
 
+#: Subgraph spec files referenced by templates live here (shipped with the repo).
+_SPEC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples")
+
 _TEMPLATES: dict[str, dict[str, Any]] = {
     "sequential": {
         "desc": "流水线：数据从入口节点一路改写到最后，最简单的入门模板",
@@ -183,6 +186,51 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "edges": {"agent": {"condition": "tool_call",
                             "then": {"tools": "kb", "end": "__end__"}},
                   "kb": "agent"},
+    },
+    "map_reduce": {
+        "desc": "map-reduce：把目标拆成清单逐项并行处理（map 节点 fan-out），结果经 add reducer 收集后汇总（fan-in）",
+        "desc_en": "Map-reduce: split the goal into a list, process each item through a map node (fan-out), collect via the add reducer, then summarize (fan-in).",
+        "input": {"goal": "查找资料 然后 提取要点 然后 写总结"},
+        "name": "studio-map-reduce",
+        "state": {"goal": "str", "items": ["list[str]", "overwrite"],
+                  "results": ["list[str]", "add"], "final": "str"},
+        "nodes": {
+            "split": {"type": "python", "desc": "把目标拆成待办清单", "kind": "router",
+                      "fn": "examples.studio_routers:make_items"},
+            "work": {"type": "map", "desc": "逐项处理清单（fan-out）", "kind": "side-effect",
+                     "fn": "examples.approval_actions:upper_item",
+                     "over": "items", "into": "results"},
+            "sum": {"type": "python", "desc": "汇总全部结果（fan-in）", "kind": "llm",
+                    "fn": "examples.studio_routers:fan_in"},
+        },
+        "entry": "split",
+        "edges": {"split": "work", "work": "sum", "sum": "__end__"},
+    },
+    "orchestrator_workers": {
+        "desc": "编排套编排（orchestrator-worker）：协调节点把任务交给嵌套子编排执行并回收结果——编排本身也可以是一个节点",
+        "desc_en": "Orchestrator-workers: the coordinator hands each task to a nested sub-orchestration and collects its result — an orchestration as a node.",
+        "input": {"tasks": ["整理资料", "写初稿"]},
+        "name": "studio-orchestrator",
+        "state": {"tasks": ["list[str]", "overwrite"], "q": "str",
+                  "marker": "str", "sub_run": "str",
+                  "rounds": "int", "log": ["list[str]", "add"]},
+        "nodes": {
+            "orch": {"type": "python", "desc": "从队列取下一个任务交给子编排", "kind": "router",
+                     "fn": "examples.studio_routers:brief_task"},
+            "sub": {"type": "subgraph", "desc": "嵌套子编排：独立运行、独立 trace", "kind": "side-effect",
+                    "spec": "worker_child.json",
+                    "inputs": {"q": "q"}, "outputs": {"marker": "marker"},
+                    "run_into": "sub_run"},
+            "collect": {"type": "python", "desc": "回收子编排结果", "kind": "side-effect",
+                        "fn": "examples.studio_routers:collect_sub"},
+        },
+        "entry": "orch",
+        "edges": {
+            "orch": "sub",
+            "sub": "collect",
+            "collect": {"condition": "python:examples.studio_routers:orch_route",
+                        "then": {"dispatch": "orch", "end": "__end__"}},
+        },
     },
     "debate": {
         "desc": "两个 agent 辩论（多 agent 交互）：A 发言、B 反驳，交替几轮后结束",
@@ -516,7 +564,8 @@ class StudioSession:
             import os as _os
             _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
         graph = dsl.build_graph(spec, llm_spec=(
-            f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None))
+            f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None),
+            spec_dir=_SPEC_DIR)
         dsl._SUB_TRACE_DIR = self.trace_dir
         sink = ListSink()
         store = CheckpointStore(os.path.join(self.trace_dir, "checkpoints"))
@@ -583,7 +632,8 @@ class StudioSession:
             raise FileNotFoundError(f"找不到检查点 {checkpoint_id}")
         spec = self.spec or {}
         graph = dsl.build_graph(spec, llm_spec=(
-            f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None))
+            f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None),
+            spec_dir=_SPEC_DIR)
         sink = ListSink()
         runtime = Runtime(graph.compile(), store, sink)
         pay = {"decision": "approved" if decision == "approve" else "rejected"} \

@@ -1,0 +1,19 @@
+{
+ "name": "worker-child",
+ "state": {
+  "q": "str",
+  "marker": "str"
+ },
+ "nodes": {
+  "c": {
+   "type": "python",
+   "fn": "examples.approval_actions:child_state",
+   "desc": "子编排：假装处理父级交来的任务",
+   "kind": "side-effect"
+  }
+ },
+ "entry": "c",
+ "edges": {
+  "c": "__end__"
+ }
+}
