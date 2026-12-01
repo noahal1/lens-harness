@@ -1,0 +1,11 @@
+{
+ "name": "run-logger",
+ "kind": "capability",
+ "version": "1.1.0",
+ "desc": "运行日志插件：pre_run 打点输入、post_run 记录结果，演示 dsh 式 hooks",
+ "desc_en": "run-logger plugin: pre_run marks input, post_run records the result — demonstrates dsh-style hooks",
+ "hooks": {
+  "pre_run": "python:hooks.py:pre_run",
+  "post_run": "python:hooks.py:post_run"
+ }
+}

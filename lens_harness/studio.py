@@ -771,6 +771,10 @@ class StudioSession:
                     _n["spec"].pop("llm", None)  # nested subgraph mocks too
             import os as _os
             _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
+        # dsh-style lifecycle hooks: enabled plugins may inspect/patch the
+        # input before the run and annotate the record after it.
+        from .plugins import registry as _plugin_registry
+        inputs = _plugin_registry().dispatch_hook("pre_run", dict(inputs))
         graph = dsl.build_graph(spec, llm_spec=(
             f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None),
             spec_dir=_SPEC_DIR)
@@ -789,6 +793,7 @@ class StudioSession:
             "supersteps": result.supersteps, "error": result.error,
             "state": result.state, "ts": time.time(),
         }
+        _plugin_registry().dispatch_hook("post_run", record)
         self.runs.append(record)
         line = (f"运行完成：status={result.status} supersteps={result.supersteps}"
                 f"\ntrace: {trace_path}")
@@ -1132,8 +1137,21 @@ class StudioSession:
     def _cmd_plugins(self, payload: dict) -> dict:
         """List installed plugins (DSH-style capability packs)."""
         from .plugins import registry
-        return {"ok": True, "plugins": registry().listing(),
+        reg = registry()
+        return {"ok": True, "plugins": reg.listing(),
+                "errors": reg.load_errors(),
                 "spec": self.spec, "runs": self.runs}
+
+    def _cmd_plugin_info(self, payload: dict) -> dict:
+        """One plugin's full manifest (dsh plugin inspect)."""
+        from .plugins import registry
+        name = str(payload.get("name") or "")
+        reg = registry()
+        plug = reg.plugins.get(name)
+        if plug is None:
+            raise ValueError(f"未知插件 {name!r}；可用："
+                             f"{[p['name'] for p in reg.listing()]}")
+        return self._ok(plug.manifest)
 
     def _cmd_plugin_toggle(self, payload: dict) -> dict:
         name = str(payload.get("name") or "")
@@ -1145,7 +1163,8 @@ class StudioSession:
             raise ValueError(f"未知插件 {name!r}；可用："
                              f"{[p['name'] for p in registry().listing()]}")
         self.say("user", f"plugin_toggle {name}={enabled}")
-        plug = registry().plugins[name]
+        from .plugins import registry as _reg
+        plug = _reg().plugins[name]
         note = (f"插件已{'启用' if enabled else '停用'}：**{name}**"
                 f"\n{plug.desc}" if enabled else
                 f"插件已停用：**{name}**（其工具在下次「运行」时不再可用）")

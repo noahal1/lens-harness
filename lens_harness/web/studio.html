@@ -273,6 +273,12 @@ button:active{transform:scale(.97)}
   .plugrow .pname { font-size: 13px; font-weight: 600; }
   .plugrow .pdesc { font-size: 12px; color: var(--dsh-label-3, #979DA6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .plugrow .pkind { font-size: 10px; background: var(--dsh-sidebar, #F5F6F7); border-radius: 6px; padding: 2px 7px; color: #8b8d98; }
+  .plugrow .pver { font-size: 10px; color: var(--dsh-label-3, #979DA6); }
+  .plugrow .pdeps { font-size: 11px; color: var(--dsh-label-3, #979DA6); display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+  .plugrow .pdeps .ic { width: 11px; height: 11px; }
+  .plugerr { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; color: var(--dsh-red, #ce2c31);
+    background: #fdf2f3; border: 1px solid #f2c1c3; border-radius: 8px; padding: 7px 9px; margin-bottom: 8px; }
+  .plugerr .ic { flex: 0 0 13px; width: 13px; height: 13px; margin-top: 1px; }
 
   /* model picker panel (settings > model): search + free/paid filter + rows */
   #modelPicker { grid-column: 1 / -1; margin-top: 8px; border: 1px solid var(--dsh-border-l2, #E4E7EB); border-radius: 10px;
@@ -1084,6 +1090,7 @@ function paintDecision(msg) {
   /* ---- inline icon set (Lucide path data, ISC license, embedded - no CDN) ---- */
   window.ICONS = {
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
     settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
     save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
     puzzle: '<path d="M19.439 7.85c-.049.193-.093.335-.135.434a2.4 2.4 0 0 1-.46.685l-6.09 6.09a1 1 0 0 1-1.414 0l-6.09-6.09a2.4 2.4 0 0 1-.46-.685c-.042-.099-.086-.24-.135-.434a2.4 2.4 0 0 1 .608-2.327L7.733 3.06a1 1 0 0 1 1.414 0l1.414 1.414a1 1 0 0 0 1.414 0l1.414-1.414a1 1 0 0 1 1.414 0l1.414 1.414a1 1 0 0 0 1.414 0l1.414-1.414a1 1 0 0 1 1.414 0l2.46 2.46a2.4 2.4 0 0 1 .608 2.326z"/>',
@@ -1557,20 +1564,43 @@ function openPlugins() {
   api({cmd: "plugins"}).then(res => {
     const host = document.getElementById("plugList");
     host.innerHTML = "";
+    /* dsh plugin manager: load errors surface loudly, never silently */
+    (res.errors || []).forEach(err => {
+      const e = document.createElement("div");
+      e.className = "plugerr";
+      e.innerHTML = icon("triangle-alert") + " " + esc(err);
+      host.appendChild(e);
+    });
+    if (!(res.plugins || []).length && !(res.errors || []).length) {
+      const e = document.createElement("div");
+      e.className = "pdesc";
+      e.textContent = lang() === "zh"
+        ? "还没有安装插件。把带 plugin.json 的文件夹放进服务器 ~/.lens-plugins/ 即可。"
+        : "No plugins installed. Drop a folder with plugin.json into ~/.lens-plugins/ on the server.";
+      host.appendChild(e);
+    }
     (res.plugins || []).forEach(pl => {
       const row = document.createElement("div");
       row.className = "plugrow";
+      const deps = (pl.inject || []).length
+        ? '<div class="pdeps">' + icon("link") + " " + esc(pl.inject.join(" · ")) + '</div>' : "";
+      const hooks = (pl.hooks || []).length
+        ? '<div class="pdeps">' + icon("zap") + " " + esc(pl.hooks.join(" · ")) + '</div>' : "";
       row.innerHTML = '<div class="pi"><div class="pname">' + esc(pl.name) +
-        ' <span class="pkind">' + esc(pl.kind) + '</span></div>' +
-        '<div class="pdesc">' + esc(lang() === "zh" ? (pl.desc || "") : (pl.desc_en || pl.desc || "")) + '</div></div>';
+        ' <span class="pkind">' + esc(pl.kind) + '</span>' +
+        ' <span class="pver">v' + esc(pl.version) + '</span>' +
+        (pl.enabled ? '' : ' <span class="pkind" style="color:var(--dsh-label-3)">off</span>') + '</div>' +
+        '<div class="pdesc">' + esc(lang() === "zh" ? (pl.desc || "") : (pl.desc_en || pl.desc || "")) + '</div>' +
+        deps + hooks + '</div>';
       const sw = document.createElement("button");
       sw.className = "plugswitch" + (pl.enabled ? " on" : "");
+      sw.title = lang() === "zh" ? (pl.enabled ? "停用" : "启用") : (pl.enabled ? "disable" : "enable");
       sw.addEventListener("click", async () => {
         try {
           const res2 = await api({cmd: "plugin_toggle", name: pl.name, enabled: !pl.enabled});
           for (const m of res2.messages || []) add(m.role === "user" ? "user" : "assistant", m.text, m);
-          sw.classList.toggle("on", !pl.enabled);
           pl.enabled = !pl.enabled;
+          openPlugins();   // re-render with fresh registrations
         } catch (e) { add("assistant", T("requestFailed") + e.message, {error: true}); }
       });
       row.appendChild(sw);
