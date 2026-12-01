@@ -2591,12 +2591,18 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var stepOnce = function () {
         if (S.upto >= S.events.length - 1) { S.playing = false; clearInterval(S.timer); S.timer = null; paint(); return; }
         S.upto += 1;
+        /* streaming tokens are ONE act of generation, not one step each:
+           while playing, skip over node_token frames to the act's end */
+        if (S.events[S.upto] && S.events[S.upto].kind === "node_token") {
+          while (S.upto < S.events.length - 1 &&
+                 S.events[S.upto].kind === "node_token") S.upto += 1;
+        }
         paint();
         /* beat: dwell longer on meaningful events so the learner can read them */
         var ev = S.events[S.upto];
         var k = ev && ev.kind;
         clearInterval(S.timer);
-        var delay = (k === "node_end" || k === "state_merge" || k === "route_decision") ? 700 : 260;
+        var delay = (k === "node_end" || k === "state_merge" || k === "route_decision") ? 1100 : 550;
         if (S.playing) S.timer = setInterval(stepOnce, delay);
       };
       S.timer = setInterval(stepOnce, 260);
