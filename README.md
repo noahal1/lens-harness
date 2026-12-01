@@ -35,7 +35,7 @@
 
 > 本文所有命令一律写 `py -3.13`，这是本项目钉住的版本。补充一个实测到的细节：本机 **裸 `py`（不带版本）当前解析到 Python 3.14.0**，用它跑 `tests.test_kernel` 也是 25/25 通过（`tests.test_flows` 8/8）。也就是说 3.14 大概也能跑，但项目是按 3.13 验的，请继续用 `py -3.13`。
 
-### ⚠️ `python` / `python3` 是坏的，必须用 `py`
+### 注意：`python` / `python3` 是坏的，必须用 `py`
 
 ```console
 $ py -3.13 -V
@@ -196,8 +196,8 @@ py -3.13 -m lens_harness show --no-color --no-diff   traces/r_c22281d6.jsonl   #
 `--no-color` 是唯一**全局**的，放在子命令前后都行（两处都注册了）：
 
 ```bash
-py -3.13 -m lens_harness --no-color show traces/r_c22281d6.jsonl   # ✅
-py -3.13 -m lens_harness show --no-color traces/r_c22281d6.jsonl   # ✅ 等价
+py -3.13 -m lens_harness --no-color show traces/r_c22281d6.jsonl      # ok
+py -3.13 -m lens_harness show --no-color traces/r_c22281d6.jsonl      # ok 等价
 ```
 
 实测两条输出 `cmp` 下来逐字节相同。
@@ -270,26 +270,26 @@ lens-harness/
 │   ├── events.py          # 事件契约：Event、EVENT_SCHEMA、12 种事件、sink、read/follow
 │   ├── state.py           # channel、reducer（overwrite/add/add_unique/merge_dict）、patch
 │   ├── graph.py           # StateGraph 声明与编译、NodeContext、START/END
-│   ├── runtime.py         # ★ superstep 循环（整套东西的心脏）
+│   ├── runtime.py         # superstep 循环（整套东西的心脏）
 │   ├── checkpoint.py      # Checkpoint / CheckpointStore，时间旅行靠它
-│   ├── render.py          # ★ 纯函数渲染器：只吃 list[Event]
-│   ├── compare.py         # ★ M3 trace 对比：归一化 + 对齐 + diff（只 import events）
-│   ├── studio.py          # ★ Studio：对话式编排会话（命令 → 改 spec → run_spec）
+│   ├── render.py          # 纯函数渲染器：只吃 list[Event]
+│   ├── compare.py         # M3 trace 对比：归一化 + 对齐 + diff（只 import events）
+│   ├── studio.py          # Studio：对话式编排会话（命令 → 改 spec → run_spec）
 │   ├── serve.py           # 把同一份 trace 用 SSE 推给浏览器（第 12 节）；双 trace 时加 /compare + /api/diff；另有 /studio + POST /api/studio
-│   ├── dsl.py             # ★ M4 JSON 编排 DSL：spec → StateGraph，错误报 JSON 路径
+│   ├── dsl.py             # M4 JSON 编排 DSL：spec → StateGraph，错误报 JSON 路径
 │   ├── plugins.py         # 插件注册表：能力工具 / UI 小部件 / 自定义节点类型
 │   ├── plugins/           # 内置插件：clock（UI）、web_search、kb（本地知识库 + 派生知识图谱）
 │   ├── web/
-│   │   ├── index.html     # ★ 浏览器渲染器：单文件、零依赖、零构建
-│   │   ├── compare.html   # ★ M3 对比页：吃 /api/diff 的 JSON，同样零依赖
-│   │   └── studio.html    # ★ Studio 工作台：左聊天右 lens（iframe 复用 index.html）
+│   │   ├── index.html     # 浏览器渲染器：单文件、零依赖、零构建
+│   │   ├── compare.html   # M3 对比页：吃 /api/diff 的 JSON，同样零依赖
+│   │   └── studio.html    # Studio 工作台：左聊天右 lens（iframe 复用 index.html）
 │   ├── llm.py             # MockLLM / OpenAICompatibleLLM / RecordingLLM
 │   ├── cli.py             # 上面那九个子命令
 │   └── __init__.py        # 公开面（__version__ = "0.1.0"）
 ├── examples/
 │   ├── agent.py           # tool-calling loop：agent ⇄ tools
 │   ├── approval.py        # human-in-the-loop：interrupt → 人类回复 → resume
-│   ├── studio_routers.py  # ★ Studio 的 4 个 LangGraph 式模板用的 Python 路由（部署必须带上）
+│   ├── studio_routers.py  # Studio 的 4 个 LangGraph 式模板用的 Python 路由（部署必须带上）
 │   ├── calc-agent.json / approval-flow.json / pipeline.json  # JSON 编排示例
 │   └── child.json         # subgraph 节点示例用的子 spec
 ├── tests/
@@ -630,7 +630,7 @@ $ py -3.13 -m lens_harness state --no-color traces/r_c22281d6.jsonl --at 2
 
 > 关于完整性：`state` 只隐藏 `__` 开头的内部 channel（如 `__interrupt__`）。这个示例 trace 里本来就没有 `pending` 之类的 channel，所以看起来「全都在」。
 
-⚠️ **重要**：这个视图重建的是**摘要**，不是完整状态。它取的是 `state_merge` 事件里那个经 `summarize_state` 截断过的字段。如果你的 channel 里塞了 500 字符的字符串或 40 项的列表，这里会看到 `…(500 chars)` / `…(+32 more)`。要**完整**状态请读 `traces/checkpoints/<id>.json`。原因见 [DESIGN.md](DESIGN.md) 第 11.4 节。
+**重要**：这个视图重建的是**摘要**，不是完整状态。它取的是 `state_merge` 事件里那个经 `summarize_state` 截断过的字段。如果你的 channel 里塞了 500 字符的字符串或 40 项的列表，这里会看到 `…(500 chars)` / `…(+32 more)`。要**完整**状态请读 `traces/checkpoints/<id>.json`。原因见 [DESIGN.md](DESIGN.md) 第 11.4 节。
 
 ### `watch` —— 跟随正在写入的 trace
 
@@ -766,7 +766,7 @@ export LENS_LLM_MODEL=qwen2.5-7b-instruct
 py -3.13 -m lens_harness run examples.agent:build --llm auto
 ```
 
-### ⚠️ `run` 的 `--llm` 会改变示例的行为
+### 注意：`run` 的 `--llm` 会改变示例的行为
 
 这一点容易踩：`examples/agent.py` 的 `build()` 在**不传** `llm_spec` 时用的是**自带的 3 条 scripted replies**（所以会跑满 5 个 superstep，算出 391 和 7）；一旦你传 `--llm mock` 或 `--llm auto`，它就走 `load_llm()`，得到的是一个 `default="ok"` 的纯 MockLLM，于是**只跑 1 个 superstep**就结束了：
 
@@ -873,15 +873,15 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 
 ### 界面
 
-- `/`（即 `/studio`）是三栏布局：左侧边栏（＋ 新编排、模板列表、运行记录、⚙ 设置），
+- `/`（即 `/studio`）是三栏布局：左侧边栏（＋ 新编排、模板列表、运行记录、设置），
   中间对话流 + 底部输入卡，右侧 lens（iframe 复用只读 lens 页）。lens 面板在第一次
   run 产出 trace 后才出现；侧边栏可折叠，lens 可放大到全屏（ESC 退出）。
-- **新手路径不需要写 JSON**：模板一键载入，图形化「编排」按钮（lens 面板里 ✎ 编排）
+- **新手路径不需要写 JSON**：模板一键载入，图形化「编排」按钮（lens 面板里 「编排」按钮）
   打开拖拽 builder——节点卡拖放、点端口连线、属性面板，应用到编排即整替换 spec
   （`load_spec`）；空画布会在 builder 内直接红条提示。
-- 模型配置在 ⚙ 设置弹窗：选 provider / 填 model / 填 key（或自定义 OpenAI 兼容端点），
+- 模型配置在 设置弹窗：选 provider / 填 model / 填 key（或自定义 OpenAI 兼容端点），
   ↻ 可拉取该厂商的在线模型列表。**key 只存进程内存，绝不回显到聊天流或任何状态里**。
-- 审批交互：run 结束为 `interrupted` 时聊天里出现「⏸ 等待人工审批」卡片和 ✓/✗ 按钮，
+- 审批交互：run 结束为 `interrupted` 时聊天里出现「等待人工审批」卡片和「批准/拒绝」按钮，
   点击即发 `resume`。
 - 全部界面文案中英双语（右上角切换，跟随 lens 页共享语言偏好）；模板自带中文
   提示词，zh 界面下模板输出也是中文。
@@ -891,7 +891,7 @@ JSON spec 上，每次运行都走普通内核路径（build_graph → Runtime �
 `lens_harness/plugins.py` 的 `registry()` 支持三种插件（能力工具并入 BUILTIN_TOOLS /
 UI 侧栏小部件 / 自定义节点类型），每个插件目录带 `plugin.json` 清单；扫描来源：内置
 `lens_harness/plugins/`、`~/.lens-plugins/`、`$LENS_PLUGIN_PATH`。单个坏插件不会拖垮
-启动。管理界面在 ⚙ 设置弹窗内（`plugins` / `plugin_toggle` 命令）。
+启动。管理界面在 设置弹窗内（`plugins` / `plugin_toggle` 命令）。
 
 要点：
 

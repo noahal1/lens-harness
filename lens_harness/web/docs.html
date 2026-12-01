@@ -99,7 +99,7 @@
   <p data-i18n="s1p2">输入框里可以改运行输入（留空用模板默认值），点 <b>▶ Run</b>。第一次运行后右侧出现
     <b>lens 面板</b>——它把这次执行的 trace 画成图：节点按顺序点亮、边上高亮走过的路径、STATE 面板显示每一步状态怎么变。</p>
   <div class="tip" data-i18n="s1tip">播放条可以拖动时间旅行：视图不是「撤销」，而是用更短的事件前缀重新计算，拖到哪都自洽。键盘 ← → 单步，空格播放，l 跳到最新。</div>
-  <p data-i18n="s1p3">想改图？点 lens 面板头部的 <b>✎ 编排</b> 打开拖拽 builder：拖节点卡、点端口连线、
+  <p data-i18n="s1p3">想改图？点 lens 面板头部的 <b>编排</b> 打开拖拽 builder：拖节点卡、点端口连线、
     属性面板改名称和写入模板，「应用到编排」后回 Studio 再跑一次即可看到新图。</p>
 </section>
 
@@ -133,8 +133,8 @@
 
 <section id="model">
   <h2 data-i18n="s3t">接入模型</h2>
-  <p class="lead" data-i18n="s3l">默认用内置 mock（离线可复现）；接真模型在 ⚙ 设置里两步完成。</p>
-  <p data-i18n="s3p1">打开 <b>⚙ 设置 → 模型</b>：选厂商、填模型名、粘贴 API key，保存。composer 上的模型圆片会变成
+  <p class="lead" data-i18n="s3l">默认用内置 mock（离线可复现）；接真模型在设置里两步完成。</p>
+  <p data-i18n="s3p1">打开 <b>设置 → 模型</b>：选厂商、填模型名、粘贴 API key，保存。composer 上的模型圆片会变成
     <code>● provider:model</code>。key 只保存在服务进程内存里，<b>绝不回显</b>到聊天或状态里，刷新即失。</p>
   <h3 data-i18n="s3h1">免费渠道</h3>
   <p data-i18n="s3p2">设置页里点一张免费渠道卡片，自动填好厂商和模型名，去对应平台领个免费 key 粘进去即可：</p>
@@ -298,7 +298,7 @@ I18N = {
     "s1p1": "In the Studio (the home page), click <b>＋ New orchestration</b> in the left sidebar and pick a template. Each teaches one thing: <code>sequential</code> is the simplest pipeline; <code>graph_state</code> shows reducers merging state across two nodes; <code>llm_tool_loop</code> is an agent calling tools; <code>approval</code> pauses for human sign-off.",
     "s1p2": "Edit the run input (leave empty for the template default) and hit <b>▶ Run</b>. After the first run the <b>lens panel</b> appears on the right — it draws the trace as a graph: nodes light up in order, walked edges highlight, and the STATE panel shows how state changed at each step.",
     "s1tip": "The playbar is real time travel: the view is not an undo, it is recomputed from a shorter event prefix — drag anywhere and it stays consistent. Keys: ← → step, space play, l jump to latest.",
-    "s1p3": "To edit the graph, hit <b>✎ Edit</b> in the lens panel head: drag node cards, click ports to wire edges, edit names and write-templates in the props panel, then apply and run again.",
+    "s1p3": "To edit the graph, hit <b>Edit</b> in the lens panel head: drag node cards, click ports to wire edges, edit names and write-templates in the props panel, then apply and run again.",
     "s2t": "Studio: conversational orchestration",
     "s2l": "Chat on the left, graph on the right. The wire format is structured commands, not natural language — a deliberate boundary.",
     "s2h1": "Templates (9)",
@@ -316,8 +316,8 @@ I18N = {
     "s2p1": "Template buttons cover 90% of cases; the advanced panel on the composer assembles JSON commands or accepts raw ones:",
     "s2p2": "Command errors are never swallowed — they echo verbatim into the chat. 「My orchestrations」 in the sidebar stores yours: click to load, Shift+click to delete. The runs list revisits any past run.",
     "s3t": "Connecting a model",
-    "s3l": "The built-in mock runs offline and reproducibly by default; a real model is two fields away in ⚙ Settings.",
-    "s3p1": "Open <b>⚙ Settings → Model</b>: pick a provider, type the model id, paste the API key, save. The model chip on the composer turns into <code>● provider:model</code>. The key lives only in the server process memory and is <b>never echoed</b>; it clears on restart.",
+    "s3l": "The built-in mock runs offline and reproducibly by default; a real model is two fields away in Settings.",
+    "s3p1": "Open <b>Settings → Model</b>: pick a provider, type the model id, paste the API key, save. The model chip on the composer turns into <code>● provider:model</code>. The key lives only in the server process memory and is <b>never echoed</b>; it clears on restart.",
     "s3h1": "Free tiers",
     "s3p2": "Click a free-tier card in Settings to auto-fill provider + model, then paste a free key from the provider console:",
     "thProv": "Provider", "thFree": "What's free", "thWhere": "Get the key",

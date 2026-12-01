@@ -189,10 +189,10 @@ def render_events(
             flush_tokens(data["node"], depth=2)
 
         elif kind == NODE_ERROR:
-            add(f"{opts.indent}{opts.indent}{pal.red('✖ ' + data['error_type'])}: {data['error']}")
+            add(f"{opts.indent}{opts.indent}{pal.red('x ' + data['error_type'])}: {data['error']}")
 
         elif kind == ERROR_REPORTED:
-            add(f"{opts.indent}{opts.indent}{pal.yellow('⚠ reported')} "
+            add(f"{opts.indent}{opts.indent}{pal.yellow('! reported')} "
                 f"{pal.dim(data['node'])}: {_short(data.get('problem'), 80)}")
 
         elif kind == STATE_MERGE and opts.show_state:
@@ -281,7 +281,7 @@ def render_checkpoint_dag(events: Sequence[Event], palette: Palette | None = Non
     def walk(cid: str, depth: int, last: bool) -> None:
         data = nodes[cid]
         status = data.get("status", "running")
-        marker = {"interrupted": "⏸", "failed": "✖", "complete": "●"}.get(status, "○")
+        marker = {"interrupted": "||", "failed": "x", "complete": "o"}.get(status, "o")
         color = {"interrupted": pal.yellow, "failed": pal.red, "complete": pal.green}.get(
             status, pal.dim
         )

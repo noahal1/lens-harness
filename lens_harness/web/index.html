@@ -676,8 +676,8 @@
   <div class="steps" id="steps"></div>
   <div class="scrub">
     <button class="ctl" id="prev" title="previous event (←)">◀</button>
-    <button class="ctl" id="play" title="play / pause (space)">▶</button>
-    <button class="ctl" id="next" title="next event (→)">▶</button>
+    <button class="ctl" id="play" title="play / pause (space)"></button>
+    <button class="ctl" id="next" title="next event (→)"></button>
     <input type="range" id="range" min="0" max="0" value="0" aria-label="scrub events">
     <span class="pos" id="pos"></span>
     <button class="ctl" id="live" title="follow the tip (l)">live</button>
@@ -706,8 +706,8 @@
     <button id="badd">＋ 添加节点</button>
     <span class="spacer"></span>
     <button id="bjson">{ } 生成 JSON</button>
-    <button id="bapply" class="pri">✓ 应用到编排</button>
-    <button id="bclose">✕ 退出</button>
+    <button id="bapply" class="pri">应用到编排</button>
+    <button id="bclose">退出</button>
   </div>
   <div style="flex:1;display:flex;min-height:0">
     <div id="bcanvas"><svg id="bwires"></svg></div>
@@ -720,7 +720,7 @@
         <option>router</option><option>human</option><option>side-effect</option>
       </select>
       <label>写通道（set，JSON）</label><textarea id="bpset" placeholder='{"out": "got: {x}"}'></textarea>
-      <button class="danger" id="bdel">🗑 删除节点</button>
+      <button class="danger" id="bdel">删除节点</button>
     </div>
   </div>
 </div>
@@ -1226,6 +1226,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
     code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
+    pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+    'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
+    database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
   };
   function setBuilderTitle() {
     var el = document.getElementById("bTitle"); if (el && !el.innerHTML) el.innerHTML = icon("puzzle") + " 拖拽编排";
@@ -1452,7 +1455,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var spec = bSpec();
     if (window.parent !== window) {
       window.parent.postMessage({ type: "lens:spec", spec: spec, input: B.input || {} }, "*");
-      bToast(true, "已发送到工作台 ✓ 稍候可在左侧对话看到确认");
+      bToast(true, "已发送到工作台，稍候可在左侧对话看到确认");
     } else {
       window.prompt("编排 JSON（复制到工作台使用）：", JSON.stringify(spec, null, 2));
     }
@@ -1460,7 +1463,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   /* studio acknowledges the applied spec */
   window.addEventListener("message", function (ev) {
     var d = ev.data || {};
-    if (d.type === "lens:applied") bToast(true, "✓ 工作台已载入：" + (d.summary || ""));
+    if (d.type === "lens:applied") bToast(true, "工作台已载入：" + (d.summary || ""));
   });
   document.getElementById("bclose").addEventListener("click", function () {
     document.getElementById("builder").classList.remove("open");
@@ -1753,7 +1756,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var running = Object.keys(vm.running || {});
     var html = '<span class="ssn">' + t("superstepLabel")(vm.currentSuperstep) + '</span>';
     if (running.length) {
-      html += '<span class="ssrun">⚡ ' + (zh ? "节点执行中 " : "running ") + esc(running.join(", ")) + '</span>';
+      html += '<span class="ssrun">' + (zh ? "节点执行中 " : "running ") + esc(running.join(", ")) + '</span>';
     }
     host.innerHTML = html;
     host.hidden = false;
@@ -1774,7 +1777,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var nb = anchor.getBoundingClientRect();
     var zh = (function () { try { return localStorage.getItem("lens-lang") !== "en"; } catch (e) { return true; } })();
     var short = cp.id.length > 18 ? cp.id.slice(0, 14) + "…" : cp.id;
-    host.innerHTML = '<span class="cpb-ic">⛁</span> ' + esc(short) +
+    host.innerHTML = '<span class="cpb-ic">' + icon("database",13) + '</span> ' + esc(short) +
       ' · ' + esc(t("evStatus")(cp.status)) + (cp.next && cp.next.length
         ? '<span class="cpb-next">' + (zh ? "下一步 " : "next ") + esc(cp.next.join(", ")) + '</span>' : "");
     host.hidden = false;
@@ -2121,7 +2124,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var errs = "";
     if (vm.errors.length && (vm.status === "error" || vm.status === "failed")) {
       var er = vm.errors[vm.errors.length - 1];
-      errs = '<div class="banner err"><span class="ic">✖</span><div>' + t("atNode") + " <b>" + esc(er.node) + "</b> " + t("nodeFailed") + " " +
+      errs = '<div class="banner err"><span class="ic">' + icon("x",14) + '</span><div>' + t("atNode") + " <b>" + esc(er.node) + "</b> " + t("nodeFailed") + " " +
              esc(er.error) + "</div></div>";
     }
     var banner = intr + errs;
@@ -2145,7 +2148,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     $("#pos").innerHTML = t("seq") + " <b>" + seq + "</b> / " + (total ? S.events[total - 1].seq : "–") +
       (S.wantTip ? ' <span style="color:var(--accent)">' + t("live") + "</span>" : "");
     $("#play").classList.toggle("on", S.playing);
-    $("#play").textContent = S.playing ? "❚❚" : "▶";
+    $("#play").innerHTML = S.playing ? icon("pause",14) : icon("play",14);
     $("#live").classList.toggle("on", S.wantTip);
   }
 
@@ -2283,7 +2286,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         setConn("err", "stream error");
         var pane = document.querySelector('[data-pane="' + S.tab + '"]');
         if (pane) pane.insertAdjacentHTML("afterbegin",
-          '<div class="banner err"><span class="ic">⚠</span><div>' + esc(e.data) + "</div></div>");
+          '<div class="banner err"><span class="ic">' + icon("triangle-alert",14) + '</span><div>' + esc(e.data) + "</div></div>");
       } else if (es.readyState === 2) {
         setConn("err", "disconnected");
       } else {

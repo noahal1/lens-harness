@@ -235,7 +235,7 @@ class StudioSession:
                 "runs": self.runs}
 
     def _fail(self, err: Exception, context: str) -> dict:
-        self.say("assistant", f"✗ {context}失败：{err}",
+        self.say("assistant", f"{context}失败：{err}",
                  {"error": True, "context": context})
         return {"ok": False, "messages": self.messages[-1:], "spec": self.spec}
 
@@ -274,7 +274,7 @@ class StudioSession:
             self.spec = spec
             self.runs = []
             self.say("user", f"init template={name}")
-            return self._ok(f"✓ 已载入保存的编排：**{name}**\n{rec.get('desc', '')}"
+            return self._ok(f"已载入保存的编排：**{name}**\n{rec.get('desc', '')}"
                             f"\n（{len(spec.get('nodes') or {})} 个节点，入口 {spec.get('entry')}）")
         if name not in _TEMPLATES:
             raise ValueError(f"未知模板 {name!r}；可用：{sorted(_TEMPLATES)}")
@@ -288,7 +288,7 @@ class StudioSession:
         self.spec = spec
         self.runs = []
         self.say("user", f"init template={name}")
-        note = f"✓ 已创建编排：**{name}**\n{desc}\n（{len(spec['nodes'])} 个节点，入口 {spec['entry']}）"
+        note = f"已创建编排：**{name}**\n{desc}\n（{len(spec['nodes'])} 个节点，入口 {spec['entry']}）"
         return self._ok(note)
 
     def _cmd_templates(self, payload: dict) -> dict:
@@ -314,7 +314,7 @@ class StudioSession:
         self.spec = None
         self.runs = []
         self.say("user", "reset")
-        return self._ok("✓ 会话已清空。")
+        return self._ok("会话已清空。")
 
     def _cmd_set_llm(self, payload: dict) -> dict:
         """Point the session at a real provider: {"cmd":"set_llm",
@@ -327,7 +327,7 @@ class StudioSession:
         if payload.get("clear"):
             self.llm_provider = self.llm_model = self.llm_key = None
             self.say("user", "set_llm clear")
-            return self._ok("✓ 已切回模板内置 mock 模型。")
+            return self._ok("已切回模板内置 mock 模型。")
         provider = str(payload.get("provider") or "").strip()
         model = str(payload.get("model") or "").strip()
         key = str(payload.get("key") or "").strip()
@@ -346,8 +346,8 @@ class StudioSession:
         self.llm_provider, self.llm_model, self.llm_key = provider, model, key
         self.say("user", f"set_llm provider={provider} model={model} key=***")
         return self._ok(
-            f"✓ 模型已切换：**{provider}:{model}**（key 已保存于本进程内存，"
-            "不会回显；下次「▶ 运行」起效）")
+            f"模型已切换：**{provider}:{model}**（key 已保存于本进程内存，"
+            "不会回显；下次「运行」起效）")
 
     def _cmd_providers(self, payload: dict) -> dict:
         """List built-in + user-defined providers (base URLs only, no keys)."""
@@ -432,7 +432,7 @@ class StudioSession:
             raise ValueError(f"节点 {name!r} 已存在——用 set_node 覆盖")
         self.say("user", f"add_node {name} type={cfg['type']}")
         spec["nodes"][str(name)] = cfg
-        return self._compile_ok(f"✓ 已添加节点 {name!r}（{cfg['type']}）")
+        return self._compile_ok(f"已添加节点 {name!r}（{cfg['type']}）")
 
     def _cmd_set_node(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -443,7 +443,7 @@ class StudioSession:
             raise ValueError(f"节点 {name!r} 不存在——用 add_node 添加")
         self.say("user", f"set_node {name}")
         spec["nodes"][str(name)] = cfg
-        return self._compile_ok(f"✓ 已更新节点 {name!r}")
+        return self._compile_ok(f"已更新节点 {name!r}")
 
     def _cmd_remove_node(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -461,7 +461,7 @@ class StudioSession:
                 for k, v in list(then.items()):
                     if v == name:
                         del then[k]
-        return self._compile_ok(f"✓ 已删除节点 {name!r} 及其关联边")
+        return self._compile_ok(f"已删除节点 {name!r} 及其关联边")
 
     def _cmd_set_entry(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -470,7 +470,7 @@ class StudioSession:
             raise ValueError(f"{entry!r} 不是已声明的节点")
         self.say("user", f"set_entry {entry}")
         spec["entry"] = entry
-        return self._compile_ok(f"✓ 入口改为 {entry!r}")
+        return self._compile_ok(f"入口改为 {entry!r}")
 
     def _cmd_set_edge(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -483,7 +483,7 @@ class StudioSession:
             spec["edges"].pop(src, None)
         else:
             spec["edges"][str(src)] = tgt
-        return self._compile_ok(f"✓ 已设置边 {src!r}")
+        return self._compile_ok(f"已设置边 {src!r}")
 
     def _cmd_remove_edge(self, payload: dict) -> dict:
         spec = self._require_spec()
@@ -492,7 +492,7 @@ class StudioSession:
             raise ValueError(f"{src!r} 没有出边")
         self.say("user", f"remove_edge {src}")
         del spec["edges"][src]
-        return self._compile_ok(f"✓ 已删除 {src!r} 的出边")
+        return self._compile_ok(f"已删除 {src!r} 的出边")
 
     def _compile_ok(self, note: str) -> dict:
         """Compile to fail loudly on a broken graph, then confirm."""
@@ -533,7 +533,7 @@ class StudioSession:
             "state": result.state, "ts": time.time(),
         }
         self.runs.append(record)
-        line = (f"▶ 运行完成：status={result.status} supersteps={result.supersteps}"
+        line = (f"运行完成：status={result.status} supersteps={result.supersteps}"
                 f"\ntrace: {trace_path}")
         if result.error:
             line += f"\nerror: {result.error}"
@@ -599,7 +599,7 @@ class StudioSession:
             "state": result.state, "ts": time.time(), "resumed_from": checkpoint_id,
         }
         self.runs.append(record)
-        line = (f"▶ 已{'批准' if decision == 'approve' else '拒绝'}并继续运行："
+        line = (f"已{'批准' if decision == 'approve' else '拒绝'}并继续运行："
                 f"status={result.status} supersteps={result.supersteps}\ntrace: {trace_path}")
         final = {k: v for k, v in (result.state or {}).items() if not k.startswith("__")}
         if final:
@@ -654,7 +654,7 @@ class StudioSession:
         self.runs = []
         self.say("user", "load_spec builder")
         n, e = len(spec["nodes"]), len(spec.get("edges") or {})
-        return self._ok(f"✓ 已从拖拽画布载入编排：{n} 个节点、{e} 条边，入口 {spec['entry']}。\n可直接 ▶ 运行，或点 💾 保存为模板。")
+        return self._ok(f"已从拖拽画布载入编排：{n} 个节点、{e} 条边，入口 {spec['entry']}。\n可直接 运行，或点「保存」存为模板。")
 
     def _cmd_save_orchestration(self, payload: dict) -> dict:
         """Save the current spec (plus its default input) as a named,
@@ -671,7 +671,7 @@ class StudioSession:
             json.dump(record, fh, ensure_ascii=False, indent=2)
         self.say("user", f"save_orchestration {name}")
         n_nodes = len(spec.get("nodes") or {})
-        return self._ok(f"✓ 已保存编排 **{name}**（{n_nodes} 个节点）\n"
+        return self._ok(f"已保存编排 **{name}**（{n_nodes} 个节点）\n"
                         "侧栏「我的编排」里可以随时再次运行。")
 
     def _cmd_list_orchestrations(self, payload: dict) -> dict:
@@ -696,7 +696,7 @@ class StudioSession:
             raise FileNotFoundError(f"没有名为 {name} 的已保存编排")
         os.remove(path)
         self.say("user", f"delete_orchestration {name}")
-        return self._ok(f"✓ 已删除编排 **{name}**。")
+        return self._ok(f"已删除编排 **{name}**。")
 
     def _cmd_plugins(self, payload: dict) -> dict:
         """List installed plugins (DSH-style capability packs)."""
@@ -715,9 +715,9 @@ class StudioSession:
                              f"{[p['name'] for p in registry().listing()]}")
         self.say("user", f"plugin_toggle {name}={enabled}")
         plug = registry().plugins[name]
-        note = (f"✓ 插件已{'启用' if enabled else '停用'}：**{name}**"
+        note = (f"插件已{'启用' if enabled else '停用'}：**{name}**"
                 f"\n{plug.desc}" if enabled else
-                f"✓ 插件已停用：**{name}**（其工具在下次「▶ 运行」时不再可用）")
+                f"插件已停用：**{name}**（其工具在下次「运行」时不再可用）")
         return self._ok(note)
 
 def create_session(trace_dir: str | None = None) -> StudioSession:

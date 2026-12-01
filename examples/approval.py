@@ -3,9 +3,9 @@
 这个图形是所有「带护栏的 agent」都需要的形状，我们把它完全摊开：
 
     START ─▶ plan ──(需要审批?)──▶ request_approval ⏸
-                  └──(安全)──────────────────▶ execute ✔
-    request_approval ─▶ decide ──(approve)──▶ execute ✔
-                              └──(deny)─────▶ reject ✘
+                  └──(安全)──────────────────▶ execute OK
+    request_approval ─▶ decide ──(approve)──▶ execute OK
+                              └──(deny)─────▶ reject X
 
 这个示例存在的意义有两点：
 

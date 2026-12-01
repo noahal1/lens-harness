@@ -398,7 +398,7 @@ body.zoomed main{gap:0}
 </head>
 <body>
 <header>
-  <button id="sbCollapse" title="收起边栏">☰</button>
+  <button id="sbCollapse" title="收起边栏" aria-label="menu"></button>
   <div class="dot"></div>
   <h1>lens-harness</h1>
   <span class="chip" id="chipSpec"></span>
@@ -488,7 +488,7 @@ body.zoomed main{gap:0}
 <div id="settings" aria-hidden="true">
     <div class="veil" id="settingsVeil"></div>
     <div class="dialog" role="dialog" aria-label="settings">
-      <button class="close" id="settingsClose">✕</button>
+      <button class="close" id="settingsClose" aria-label="close"></button>
       <h2 id="setTitle"></h2>
       <div class="body">
         <nav class="tabs" id="settingsTabs">
@@ -573,7 +573,7 @@ const I18N = {
     advNodeOp: "Node", advNodeType: "Type", advEdgeOp: "Edge",
     advApply: "Apply to graph", advNote: "then hit ▶ Run to see the new graph on the right",
     advFill: "Fill in a node name or both edge endpoints",
-    send: "Send", invalid: "✗ not valid JSON: ",
+    send: "Send", invalid: "not valid JSON: ",
     setTitle: "Settings", setModelTitle: "Model",
     tabModel: "Model", tabPlugins: "Plugins", tabGeneral: "General",
     genLangTitle: "Language", genLangHint: "Interface language; the choice follows you across the studio and the lens pages.",
@@ -597,14 +597,14 @@ const I18N = {
     clearedModel: "back to the template\u2019s built-in mock",
     clearModel: "Use built-in mock",
     mockNow: "mock (template built-in)",
-    requestFailed: "✗ request failed: ",
+    requestFailed: "request failed: ",
     heroTitle: "Start with a template",
     heroSteps: ["Click any **template** on the left — it becomes your orchestration",
                 "Fill the input (empty = template default) and press ▶ Run",
                 "The lens on the right replays the run live — lit nodes = executing"],
-    heroNote: "Build your own afterwards: drag in ✎ Edit · just say \"add a node n2 that doubles the result\" · JSON commands in the Advanced panel.\n7 node types: llm · tool_loop · interrupt · python · transform · map · subgraph.",
+    heroNote: "Build your own afterwards: drag in Edit · just say \"add a node n2 that doubles the result\" · JSON commands in the Advanced panel.\n7 node types: llm · tool_loop · interrupt · python · transform · map · subgraph.",
     help: `Three ways to build your own:
-Drag — after a run, open "✎ Edit" in the lens: drag cards, wire ports, apply back
+Drag — after a run, open "Edit" in the lens: drag cards, wire ports, apply back
 Chat — just say "add a node n2 that doubles the result"
 Advanced — expand the panel under the input for JSON commands
 
@@ -624,7 +624,7 @@ Advanced — expand the panel under the input for JSON commands
     advNodeOp: "节点", advNodeType: "类型", advEdgeOp: "边",
     advApply: "应用到编排", advNote: "改完点「▶ 运行」重跑即可在右侧看到新图",
     advFill: "先填节点名或边的两端",
-    send: "发送", invalid: "✗ 不是合法 JSON：",
+    send: "发送", invalid: "不是合法 JSON：",
     setTitle: "设置", setModelTitle: "模型",
     tabModel: "模型", tabPlugins: "插件", tabGeneral: "通用",
     genLangTitle: "界面语言", genLangHint: "界面语言选择会同步到 lens 页（共用同一个偏好）。",
@@ -648,14 +648,14 @@ Advanced — expand the panel under the input for JSON commands
     clearedModel: "已切回模板内置 mock 模型",
     clearModel: "用回内置 mock",
     mockNow: "mock（模板内置）",
-    requestFailed: "✗ 请求失败：",
+    requestFailed: "请求失败：",
     heroTitle: "从一个模板开始",
     heroSteps: ["点左侧任一**模板**，它就是你的编排",
                 "填输入（留空用模板默认值），按「▶ 运行」",
                 "右侧 lens 实时播放这次执行——节点亮起 = 正在执行"],
-    heroNote: "之后想自己搭：拖拽「✎ 编排」· 直接说「加一个节点 n2，把结果翻倍」· 高级面板写 JSON 命令。\n节点类型 7 种：llm · tool_loop · interrupt · python · transform · map · subgraph.",
+    heroNote: "之后想自己搭：拖拽「编排」· 直接说「加一个节点 n2，把结果翻倍」· 高级面板写 JSON 命令。\n节点类型 7 种：llm · tool_loop · interrupt · python · transform · map · subgraph.",
     help: `自己搭编排有三种方式：
-拖拽 — 运行后在右侧 lens 点「✎ 编排」，拖卡片、连线、一键应用
+拖拽 — 运行后在右侧 lens 点「编排」，拖卡片、连线、一键应用
 对话 — 直接说「加一个节点 n2，把结果翻倍」
 高级 — 展开输入框下的「高级」面板写 JSON 命令
 
@@ -851,8 +851,8 @@ function paintDecision(msg) {
     });
     return b;
   };
-  row.appendChild(mk("✓ 批准", "approve", "ok"));
-  row.appendChild(mk("✗ 拒绝", "reject", "no"));
+  row.appendChild(mk("批准", "approve", "ok"));
+  row.appendChild(mk("拒绝", "reject", "no"));
   document.getElementById("chat").appendChild(row);
   row.scrollIntoView({behavior: "smooth", block: "end"});
 }
@@ -894,6 +894,7 @@ function paintDecision(msg) {
     keyboard: '<rect width="20" height="16" x="2" y="4" rx="2"/><path d="M6 8h.001"/><path d="M10 8h.001"/><path d="M14 8h.001"/><path d="M18 8h.001"/><path d="M8 12h.001"/><path d="M12 12h.001"/><path d="M16 12h.001"/><path d="M7 16h10"/>',
     dna: '<path d="m10 16 1.5 1.5"/><path d="m14 8-1.5-1.5"/><path d="M15 2c-1.798 1.998-2.518 3.995-2.807 5.993"/><path d="m14.5 12.5 1 1"/><path d="M17 6h-5"/><path d="m16.192 4.808 1.5 1.5"/><path d="M19 10h-7"/><path d="m21.176 8.824 1.5 1.5"/><path d="M22 14c-1.798 1.998-2.518 3.995-2.807 5.993"/><path d="m8 22c1.798-1.998 2.518-3.995 2.807-5.993"/><path d="m9 18h5"/><path d="M9.5 11.5 8.5 10.5"/><path d="m11.5 15.5 1 1"/>',
     plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   };
   window.icon = function (name, size) {
     size = size || 14;
@@ -1048,7 +1049,7 @@ function paintDecision(msg) {
   exp.id = "sbExpand"; exp.textContent = "›"; exp.title = "展开边栏"; exp.type = "button";
   document.body.appendChild(exp);
   if (col) col.addEventListener("click", function () {
-    // ☰ toggles: collapse when open, expand when collapsed (the edge tab is small and easy to miss)
+    // sidebar toggle: collapse when open, expand when collapsed (the edge tab is small and easy to miss)
     document.body.classList.toggle("sbcollapsed");
   });
   exp.addEventListener("click", function () { document.body.classList.remove("sbcollapsed"); });
@@ -1408,6 +1409,11 @@ function addHero() {
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
 }
+const _sbC = document.getElementById("sbCollapse");
+if (_sbC) _sbC.innerHTML = icon("menu", 16);
+const _stC = document.getElementById("settingsClose");
+if (_stC) _stC.innerHTML = icon("x", 16);
+
 applyStatic();
 syncModelChip();
 addHero();
