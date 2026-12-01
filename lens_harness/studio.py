@@ -274,10 +274,14 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "input": {},
         "name": "studio-debate",
         "input": {"question": "要不要推广远程办公？"},
-        "state": {"question": "str", "rounds": "int", "log": ["list[str]", "add"]},
+        "state": {"question": "str", "rounds": "int", "steps": "int", "answer": "str",
+                  "messages": ["list[dict[str, str]]", "add"],
+                  "log": ["list[str]", "add"]},
         "nodes": {
-            "a": {"type": "python", "desc": "A 方发言", "kind": "llm", "fn": "examples.studio_routers:debate_a"},
-            "b": {"type": "python", "desc": "B 方反驳", "kind": "llm", "fn": "examples.studio_routers:debate_b"},
+            "a": {"type": "llm", "desc": "正方：先复述问题再亮出立场", "kind": "llm",
+                  "system": "你是一场辩论的正方。先看对话历史里的辩题和对方观点，然后给出你的论证（三点以内，简短有力）。"},
+            "b": {"type": "llm", "desc": "反方：针对正方反驳", "kind": "llm",
+                  "system": "你是一场辩论的反方。先看对话历史里对方刚说完的观点，然后逐点反驳（简短有力）。"},
         },
         "entry": "a",
         "edges": {

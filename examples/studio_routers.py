@@ -33,12 +33,6 @@ def plan_route(state: dict) -> str:
     return "execute"
 
 
-def handback_route(state: dict) -> str:
-    """Debate pattern: alternate between the two agents for N rounds."""
-    if state.get("rounds", 0) >= 4:
-        return "end"
-    return "reply"
-
 def pop_task(state, ctx):
     """supervisor: pop the first task into the current slot, bump rounds."""
     tasks = list(state.get("tasks") or [])
@@ -76,13 +70,23 @@ def make_plan(state, ctx):
     return {"plan": plan, "rounds": 0}
 
 def debate_a(state, ctx):
-    q = state.get("question") or "这个话题"
-    return {"log": [f"A 方发言：关于「{q}」，我支持。"],
-            "rounds": state.get("rounds", 0) + 1}
+    """正方发言：把辩题作为第一条用户消息注入对话（种子轮）。"""
+    msgs = list(state.get("messages") or [])
+    q = state.get("question") or ""
+    if not any(m.get("role") == "user" for m in msgs):
+        msgs.insert(0, {"role": "user", "content": f"辩题：{q}"})
+    return {"messages": msgs}
 
-def debate_b(state, ctx):
-    q = state.get("question") or "这个话题"
-    return {"log": [f"B 方反驳：关于「{q}」，我有不同意见。"]}
+def handback_route(state: dict) -> str:
+    """Debate pattern: alternate between the two agents for N rounds.
+
+    One round = one 正方(a) + one 反方(b) exchange = two assistant messages.
+    """
+    turns = sum(1 for m in (state.get("messages") or [])
+                if m.get("role") == "assistant")
+    if turns >= 8:  # 4 rounds × 2 speakers
+        return "end"
+    return "reply"
 
 
 def make_items(state: dict, ctx) -> dict:
