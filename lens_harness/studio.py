@@ -533,7 +533,10 @@ class StudioSession:
             return {"ok": True,
                     "llm": {"provider": self.llm_provider,
                             "model": self.llm_model, "key_set": True,
-                            "persisted": True},
+                            "persisted": True,
+                            **({"stale": True,
+                                "hint": "这个自定义厂商是在旧进程里注册的，重启后找不到它的接口地址了——请在设置里重新填一次接口地址（base_url），key 还在不用重填。"}
+                               if getattr(self, "_llm_orphan", False) else {})},
                     "providers": sorted(all_providers())}
         return {"ok": True, "llm": None, "providers": sorted(all_providers())}
 
