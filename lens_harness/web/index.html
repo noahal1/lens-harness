@@ -182,6 +182,12 @@
   text.elabel { fill: var(--ink-3); font-family: var(--sans); font-size: 10px; text-anchor: middle; }
   text.elabel.taken { fill: var(--accent); }
   text.elabel.hot { fill: var(--accent); }
+  g.elabel-pill rect { filter: drop-shadow(0 1px 2px rgba(28,32,36,.08)); }
+  g.elabel-pill text { fill: var(--ink-2); font-family: var(--sans); font-size: 9.5px; text-anchor: middle; dominant-baseline: middle; }
+  g.elabel-pill.taken rect { stroke: var(--accent); fill: var(--accent-bg); }
+  g.elabel-pill.taken text { fill: var(--accent); font-weight: 600; }
+  g.elabel-pill.hot rect { stroke: var(--accent); }
+  g.elabel-pill.hot text { fill: var(--accent); }
   .node rect.box {
     fill: var(--panel); stroke: var(--line-2); stroke-width: 1.4; rx: 7;
   }
@@ -675,7 +681,7 @@
 <footer>
   <div class="steps" id="steps"></div>
   <div class="scrub">
-    <button class="ctl" id="prev" title="previous event (←)">◀</button>
+    <button class="ctl" id="prev" title="previous event (←)"></button>
     <button class="ctl" id="play" title="play / pause (space)"></button>
     <button class="ctl" id="next" title="next event (→)"></button>
     <input type="range" id="range" min="0" max="0" value="0" aria-label="scrub events">
@@ -1255,6 +1261,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     code: '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
     pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+    'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+    'chevron-left': '<path d="m15 18-6-6 6-6"/>',
     'triangle-alert': '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
     database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
   };
@@ -1696,8 +1704,22 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     }
 
     drops.forEach(function (e) {
-      out.push('<text class="elabel" data-lbl="' + esc(e.key) + '" data-base="' + esc(e.label) + '" x="' +
-               e.mx + '" y="' + e.my + '">' + esc(e.label) + "</text>");
+      if (e.cond && e.label) {
+        /* conditional branch: render the return value as a pill on the edge, with the
+           prose (why this branch) underneath — visible at a glance, no hover needed */
+        var pillTxt = e.label === "__end__" ? t("endNode") : e.label;
+        var wTxt = 14;
+        for (var _c = 0; _c < pillTxt.length; _c++) wTxt += pillTxt.charCodeAt(_c) > 0x2e80 ? 11 : 5.6;
+        var tip = e.prose ? e.label + " — " + e.prose : e.label;
+        out.push('<g class="elabel-pill" data-lbl="' + esc(e.key) + '" data-base="' + esc(e.label) + '">' +
+                 '<title>' + esc(tip) + '</title>' +
+                 '<rect x="' + (e.mx - wTxt / 2) + '" y="' + (e.my - 9) + '" width="' + wTxt +
+                 '" height="15" rx="7.5" fill="var(--panel)" stroke="var(--line-2)"/>' +
+                 '<text x="' + e.mx + '" y="' + (e.my + 1) + '">' + esc(pillTxt) + '</text></g>');
+      } else if (e.label) {
+        out.push('<text class="elabel" data-lbl="' + esc(e.key) + '" data-base="' + esc(e.label) + '" x="' +
+                 e.mx + '" y="' + e.my + '">' + esc(e.label) + "</text>");
+      }
     });
 
     svg.innerHTML = out.join("");
@@ -1873,6 +1895,22 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       if (HOT_EDGES[lk]) lcls = "hot";
       lt.setAttribute("class", "elabel" + (lcls ? " " + lcls : ""));
       lt.textContent = uses ? (base ? base + " ×" + uses : "×" + uses) : base;
+    }
+    /* conditional-branch pills share the taken/hot state machine */
+    var pills = svg.querySelectorAll("g.elabel-pill");
+    for (var pq = 0; pq < pills.length; pq++) {
+      var pg = pills[pq], pk = pg.getAttribute("data-lbl");
+      var pBase = pg.getAttribute("data-base") || "";
+      var pUses = vm.edgeUse[pk] || 0;
+      var pcls = "";
+      if (pUses) pcls = "taken";
+      if (HOT_EDGES[pk]) pcls = "hot";
+      pg.setAttribute("class", "elabel-pill" + (pcls ? " " + pcls : ""));
+      var pTxt = pg.querySelector("text");
+      if (pTxt) {
+        var pShow = pBase === "__end__" ? t("endNode") : pBase;
+        pTxt.textContent = pUses ? (pShow ? pShow + " ×" + pUses : "×" + pUses) : pShow;
+      }
     }
     paintIoBubble(vm);
   }
@@ -2177,6 +2215,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       (S.wantTip ? ' <span style="color:var(--accent)">' + t("live") + "</span>" : "");
     $("#play").classList.toggle("on", S.playing);
     $("#play").innerHTML = S.playing ? icon("pause",14) : icon("play",14);
+    const _nxt = document.getElementById("next"); if (_nxt && !_nxt.innerHTML) _nxt.innerHTML = icon("chevron-right",14);
+    const _prv = document.getElementById("prev"); if (_prv && !_prv.innerHTML) _prv.innerHTML = icon("chevron-left",14);
     $("#live").classList.toggle("on", S.wantTip);
   }
 
