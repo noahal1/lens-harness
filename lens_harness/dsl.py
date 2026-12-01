@@ -98,6 +98,7 @@ from typing import Any, Callable
 
 from .graph import END, StateGraph
 from .llm import Message, load_llm
+from .plugins import registry
 from .state import add, add_unique, merge_dict, overwrite
 
 #: Reducers a spec may name. Nothing else is exposed — a typo must fail here,
@@ -330,6 +331,56 @@ def make_python_node(fn: Callable) -> Callable:
     return fn
 
 
+def _compile_inline_code(path: str, code: str) -> Callable:
+    """Compile an inline ``code`` string into a node function.
+
+    §10 update (user decision): specs may embed small snippets. The snippet
+    runs under ``exec`` with ``state`` (and ``ctx``) in scope; ``return`` a
+    patch dict (or a single expression whose value is the patch). Errors
+    surface as SpecError with the JSON path — same loudness as every other
+    spec mistake. Deliberately tiny: the sandbox stance (DESIGN §10
+    「不做权限/沙箱」) is unchanged — this is a learning tool on trusted specs.
+    """
+    src = code.strip()
+    if not src:
+        raise _err(path, "inline code must not be empty")
+    if "\n" not in src and not src.lstrip().startswith("return"):
+        # single expression: its value is the patch
+        src = f"return {src}"
+    if src.lstrip().startswith("return") or "\n    return" in src or "\nreturn" in src:
+        # wrap in a function so `return` works naturally
+        body = "\n".join(("    " + line) if line.strip() else line
+                          for line in src.split("\n"))
+        src = "def _snippet(state, ctx=None):\n" + body
+        mode = "exec"
+    else:
+        mode = "exec"
+    try:
+        compiled = compile(src, f"<spec:{path}>", mode)
+    except SyntaxError as exc:
+        raise _err(path, f"inline code has a syntax error: {exc}") from exc
+
+    def inline_node(state: dict[str, Any], ctx: Any = None) -> dict[str, Any]:
+        env: dict[str, Any] = {"state": state, "ctx": ctx}
+        try:
+            if src.lstrip().startswith("def _snippet"):
+                env["_fn"] = None
+                exec(compiled, env)  # noqa: S102 - documented §10 feature
+                out = env["_snippet"](state, ctx)
+            else:
+                exec(compiled, env)  # noqa: S102
+                out = env.get("__returned__")
+        except SpecError:
+            raise
+        except Exception as exc:  # runtime error inside the snippet
+            raise SpecError(f"{path}: inline code raised "
+                            f"{type(exc).__name__}: {exc}") from exc
+        return out or {}
+
+    inline_node.__name__ = "inline_node"
+    return inline_node
+
+
 # --------------------------------------------------------------------------
 # Declarative templates: transform / map / subgraph
 # --------------------------------------------------------------------------
@@ -449,7 +500,9 @@ CONDITIONS: dict[str, Callable[[dict[str, Any]], str]] = {
 
 def _build_condition(source: str, cond: str,
                      mapping: dict[str, str]) -> Callable:
-    if cond.startswith("python:"):
+    if isinstance(cond, dict) and "code" in cond:
+        fn = _compile_inline_code(f"edges.{source}.condition", str(cond["code"]))
+    elif cond.startswith("python:"):
         fn = _resolve_ref(cond[len("python:"):], f"edges.{source}.condition")
     elif cond in CONDITIONS:
         fn = CONDITIONS[cond]
@@ -537,11 +590,17 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 resume_into=str(resume_into),
             ), **_kw)
         elif ntype == "python":
-            ref = cfg.get("fn")
-            if not ref:
-                raise _err(f"{path}.fn", "python node needs fn: 'module:func'")
-            graph.add_node(node_name, make_python_node(
-                _resolve_ref(str(ref), f"{path}.fn")), **_kw)
+            ref, code = cfg.get("fn"), cfg.get("code")
+            if code is not None:
+                if ref:
+                    raise _err(path, "python node takes fn OR code, not both")
+                graph.add_node(node_name, make_python_node(
+                    _compile_inline_code(path, str(code))), **_kw)
+            elif ref:
+                graph.add_node(node_name, make_python_node(
+                    _resolve_ref(str(ref), f"{path}.fn")), **_kw)
+            else:
+                raise _err(f"{path}.fn", "python node needs fn: 'module:func' or code: '...'")
         elif ntype == "transform":
             writes = cfg.get("set")
             if not isinstance(writes, dict) or not writes:
@@ -587,9 +646,24 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 path, sub_graph.compile(), inputs=dict(inputs), outputs=dict(outputs),
                 record_run_channel=str(cfg["run_into"]) if cfg.get("run_into") else None), **_kw)
         else:
-            raise _err(f"{path}.type",
-                       "unknown node type "
-                       f"{ntype!r}; have llm | tool_loop | interrupt | python | transform | map | subgraph")
+            # §10 update: plugin-registered node types — a plugin manifest's
+            # ``node_types`` entry names a factory callable; the spec node's
+            # remaining keys are passed to it as keyword arguments (minus the
+            # shared desc/kind keys the kernel already consumed). A factory
+            # returns a node fn(state[, ctx]) -> patch, same contract as
+            # python nodes; unknown plugin types fail loudly with the full
+            # registry in the message.
+            factory = registry().node_types().get(ntype)
+            if factory is None:
+                raise _err(f"{path}.type",
+                           "unknown node type "
+                           f"{ntype!r}; have llm | tool_loop | interrupt | python | "
+                           "transform | map | subgraph + plugin types "
+                           f"{sorted(registry().node_types())}")
+            extra = {k: v for k, v in cfg.items()
+                     if k not in ("type", "desc", "description", "kind", "tags")}
+            node_fn = factory(**extra) if extra else factory()
+            graph.add_node(node_name, node_fn, **_kw)
 
     # -- edges ---------------------------------------------------------------
     edges = spec.get("edges")
@@ -629,7 +703,7 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                                    f"target node {real!r} is not declared")
                 mapping[key] = real
                 descriptions[key] = target_spec.get("descriptions", {}).get(key, key)
-            router = _build_condition(source, str(cond), mapping)
+            router = _build_condition(source, cond, mapping)
             graph.add_conditional_edges(
                 source, router, mapping,
                 name=f"route_after_{source}",

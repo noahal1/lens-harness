@@ -196,6 +196,70 @@ class TestNewTemplates(unittest.TestCase):
         with self._run_expect_failure(spec, {"x": "", "items": 42, "results": []}) as err:
             self.assertIn("must be a list", err)
 
+    def test_inline_code_python_node(self):
+        """§10 update: python nodes accept inline ``code`` — a snippet over state."""
+        spec = {
+            "name": "inline", "state": {"x": "str", "out": "str", "n": "int"},
+            "nodes": {"a": {"type": "python",
+                            "code": "return {\"out\": state[\"x\"].upper(), \"n\": len(state[\"x\"])}"},
+                      "b": {"type": "transform", "set": {"out": "{out}!"}}},
+            "entry": "a",
+            "edges": {"a": {"condition": {"code": "return 'b' if state.get('n', 0) > 3 else 'end'"},
+                            "then": {"b": "b", "end": "__end__"}},
+                      "b": "__end__"},
+        }
+        from lens_harness.runtime import Runtime, RunConfig
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+        g = build_graph(spec).compile()
+        rt = Runtime(g, CheckpointStore(tempfile.mkdtemp()), ListSink())
+        res = rt.invoke({"x": "hello"}, RunConfig(thread_id="t"))
+        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.state["out"], "HELLO!")
+        self.assertEqual(res.state["n"], 5)
+
+    def test_inline_code_expression_form(self):
+        """single-expression code: the value is the patch."""
+        spec = {"name": "e", "state": {"x": "str"},
+                "nodes": {"a": {"type": "python", "code": "{\"x\": state[\"x\"] + \"!\"}"}},
+                "entry": "a", "edges": {"a": "__end__"}}
+        from lens_harness.runtime import Runtime, RunConfig
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+        rt = Runtime(build_graph(spec).compile(), CheckpointStore(tempfile.mkdtemp()), ListSink())
+        res = rt.invoke({"x": "hi"}, RunConfig(thread_id="t"))
+        self.assertEqual(res.state["x"], "hi!")
+
+    def test_inline_code_syntax_error_is_spec_error(self):
+        with self.assertRaises(SpecError):
+            build_graph({"name": "s", "state": {"x": "str"},
+                         "nodes": {"a": {"type": "python", "code": "returhn {"}},
+                         "entry": "a", "edges": {"a": "__end__"}})
+        with self.assertRaises(SpecError):
+            build_graph({"name": "s2", "state": {"x": "str"},
+                         "nodes": {"a": {"type": "python", "fn": "examples.approval_actions:echo_x",
+                                         "code": "1"}},
+                         "entry": "a", "edges": {"a": "__end__"}})
+
+    def test_plugin_node_type(self):
+        """§10 update: plugin ``node`` kinds register custom types usable in specs."""
+        from lens_harness.runtime import Runtime, RunConfig
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+        spec = {"name": "plug", "state": {"x": "str", "out": "str"},
+                "nodes": {"a": {"type": "shout", "src": "x", "dst": "out", "bang": 2}},
+                "entry": "a", "edges": {"a": "__end__"}}
+        rt = Runtime(build_graph(spec).compile(), CheckpointStore(tempfile.mkdtemp()), ListSink())
+        res = rt.invoke({"x": "hello"}, RunConfig(thread_id="t"))
+        self.assertEqual(res.state["out"], "HELLO!!")
+
+    def test_unknown_node_type_lists_plugin_registry(self):
+        with self.assertRaises(SpecError) as cm:
+            build_graph({"name": "u", "state": {"x": "str"},
+                         "nodes": {"a": {"type": "nope"}},
+                         "entry": "a", "edges": {"a": "__end__"}})
+        self.assertIn("plugin types", str(cm.exception))
+
     def test_subgraph_runs_child_and_maps_outputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             child = os.path.join(tmp, "child.json")

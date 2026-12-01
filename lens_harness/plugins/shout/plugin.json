@@ -1,0 +1,13 @@
+{
+ "name": "shout-node",
+ "kind": "node",
+ "version": "1.0.0",
+ "desc": "自定义节点类型示例：shout 节点把通道文本大写加感叹号",
+ "desc_en": "example custom node type: shout uppercases a channel and adds !",
+ "node_types": [
+  {
+   "name": "shout",
+   "ref": "python:node.py:make_shout"
+  }
+ ]
+}

@@ -896,6 +896,16 @@ UI 侧栏小部件 / 自定义节点类型），每个插件目录带 `plugin.js
 `lens_harness/plugins/`、`~/.lens-plugins/`、`$LENS_PLUGIN_PATH`。单个坏插件不会拖垮
 启动。管理界面在 设置弹窗内（`plugins` / `plugin_toggle` 命令）。
 
+**自定义节点类型**（`kind: "node"`）：manifest 里 `"node_types": [{"name": "shout",
+"ref": "python:node.py:make_shout"}]`，工厂收到 spec 节点上的其余字段作关键字参数，
+返回普通节点函数；spec 里 `"type": "shout", "src": "x"` 即用。内置示例见
+`lens_harness/plugins/shout/`。条件边还支持内联 `code` 片段（`"condition": {"code":
+"return 'b' if state.get('n') else 'end'"}`）。
+
+**spec 内嵌代码**：`python` 节点除 `fn` 外接受 `code` 字段——片段以 `state`（及
+`ctx`）为作用域运行，`return` patch dict（单表达式其值即 patch）。`fn` 与 `code`
+互斥；语法错误在编译期报 `SpecError`，片段运行期异常 → `node_error` → run failed。
+
 要点：
 
 - **没有自己的执行器**——Studio 只是 `run_spec` 的远程面板，trace/checkpoint 与 CLI 完全同构；
