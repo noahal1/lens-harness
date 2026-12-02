@@ -113,6 +113,52 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
             "work": "dispatch",
         },
     },
+    "retry_loop": {
+        "cat": "容错与兜底",
+        "desc": "重试循环：同一个节点失败就重试，最多 3 次；3 次都失败走放弃分支",
+        "desc_en": "Retry loop: retry the same node on failure up to 3 times, then take the give-up branch.",
+        "input": {},
+        "name": "studio-retry-loop",
+        "state": {"attempts": "int", "status": "str", "result": "str"},
+        "nodes": {
+            "call": {"type": "python", "desc": "易失败的外部调用（模拟：前 2 次失败，第 3 次成功）", "kind": "tool",
+                     "code": "n = state.get('attempts', 0) + 1\n"
+                  "if n < 3:\n"
+                  "    return {'attempts': n, 'status': 'fail'}\n"
+                  "return {'attempts': n, 'status': 'ok', 'result': f'第 {n} 次调用成功'}"},
+            "give_up": {"type": "transform", "desc": "3 次都失败：记录放弃", "kind": "side-effect",
+                        "set": {"result": "3 次重试均失败，放弃"}},
+        },
+        "entry": "call",
+        "edges": {
+            "call": {"condition": {"code": "return 'end' if state.get('status') == 'ok' else ('give_up' if state.get('attempts', 0) >= 3 else 'retry')"},
+                     "then": {"end": "__end__", "give_up": "give_up", "retry": "call"}},
+            "give_up": "__end__",
+        },
+    },
+    "fallback": {
+        "cat": "容错与兜底",
+        "desc": "降级兜底：主链路失败时自动切换到备用链路，保证总有输出",
+        "desc_en": "Fallback: when the primary path fails, switch to a backup path so there is always an answer.",
+        "input": {},
+        "name": "studio-fallback",
+        "state": {"primary_ok": "bool", "answer": "str", "via": "str"},
+        "nodes": {
+            "primary": {"type": "python", "desc": "主链路（模拟：本次不可用）", "kind": "llm",
+                        "code": "return {'primary_ok': False}"},
+            "backup": {"type": "python", "desc": "备用链路：更简单但可用的做法", "kind": "llm",
+                       "code": "return {'answer': '备用链路的回答', 'via': 'backup'}"},
+            "done": {"type": "transform", "desc": "汇总最终回答", "kind": "side-effect",
+                     "set": {"via": "{answer}"}},
+        },
+        "entry": "primary",
+        "edges": {
+            "primary": {"condition": {"code": "return 'backup' if not state.get('primary_ok') else 'done'"},
+                        "then": {"backup": "backup", "done": "done"}},
+            "backup": "done",
+            "done": "__end__",
+        },
+    },
     "reflection": {
         "cat": "自我改进",
         "desc": "反思循环（LangGraph 经典）：先写初稿，评审员打回就修改重写，通过（或到上限）才结束",
