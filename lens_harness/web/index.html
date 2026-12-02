@@ -1718,6 +1718,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var el = [].slice.call(document.querySelectorAll(".bnode")).find(function (el) {
       return el.getAttribute("data-name") === B.drag.n.name; });
     if (el) { el.style.left = B.drag.n.x + "px"; el.style.top = B.drag.n.y + "px"; }
+    if (!B.posMap) B.posMap = {};
+    B.posMap[B.drag.n.name] = { x: B.drag.n.x, y: B.drag.n.y };
     bWires();
   });
   document.addEventListener("mouseup", function () {
