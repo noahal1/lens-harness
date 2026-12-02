@@ -94,6 +94,7 @@ import importlib
 import json
 import os
 import re
+import textwrap
 from typing import Any, Callable
 
 from .graph import END, StateGraph
@@ -353,6 +354,26 @@ def make_interrupt_node(*, question: str, payload: dict[str, Any] | None = None,
 
     interrupt_node.__name__ = "interrupt_node"
     return interrupt_node
+
+
+def _compile_map_item_code(path: str, src: str) -> Callable:
+    """Compile inline map ``code`` into a one-argument (item) function.
+
+    The snippet receives ``item`` (plus ``state`` for context) and returns the
+    transformed item — either via ``return`` or as a bare expression.
+    """
+    src = src.strip()
+    if not src:
+        raise _err(path, "inline code must not be empty")
+    if "\n" not in src and not src.lstrip().startswith("return"):
+        src = f"return {src}"
+    body = textwrap.indent(textwrap.dedent(src), "    ")
+    try:
+        ns: dict[str, Any] = {}
+        exec(f"def _map_item(item, state=None):\n{body}", ns)
+        return ns["_map_item"]
+    except SyntaxError as exc:
+        raise _err(path, f"inline code syntax error: {exc}") from exc
 
 
 def make_python_node(fn: Callable) -> Callable:
@@ -646,17 +667,25 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                                f"channel {ch!r} is not declared in state")
             graph.add_node(node_name, make_transform_node(path, dict(writes)), **_kw)
         elif ntype == "map":
-            ref = cfg.get("fn")
+            ref, map_code = cfg.get("fn"), cfg.get("code")
             over, into = cfg.get("over"), cfg.get("into")
-            if not ref:
-                raise _err(f"{path}.fn", "map needs fn: 'module:func(item) -> item'")
+            if not ref and map_code is None:
+                raise _err(f"{path}.fn",
+                           "map needs fn: 'module:func(item) -> item' or code: 'return ...'")
+            if ref and map_code is not None:
+                raise _err(f"{path}.fn", "map node takes fn OR code, not both")
             if not over or not into:
                 raise _err(f"{path}.over/.into", "map needs over (list channel) and into (result channel)")
             if over not in spec.get("state", {}) or into not in spec.get("state", {}):
                 raise _err(path, "over and into must be declared channels")
+            if map_code is not None:
+                # inline map code runs per item: compile a one-arg function
+                src = str(map_code).strip()
+                fn = _compile_map_item_code(f"{path}.code", src)
+            else:
+                fn = _resolve_ref(str(ref), f"{path}.fn")
             graph.add_node(node_name, make_map_node(
-                path, _resolve_ref(str(ref), f"{path}.fn"),
-                over=str(over), into=str(into)), **_kw)
+                path, fn, over=str(over), into=str(into)), **_kw)
         elif ntype == "subgraph":
             ref = cfg.get("spec")
             if isinstance(ref, dict):

@@ -1758,6 +1758,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         h += '<label>列表通道（over）</label><input id="bpover" class="rt-input" value="' + bEscAttr(n.over || "") + '">';
         h += '<label>结果通道（into）</label><input id="bpinto" class="rt-input" value="' + bEscAttr(n.into || "") + '">';
         h += '<label>处理函数（fn，module:func）</label><input id="bpfn" class="rt-input" value="' + bEscAttr(n.fn || "") + '">';
+        /* inline per-item code: visible and editable when the template shipped one */
+        h += '<label>内联处理代码（code，对每项执行；填了则优先于 fn）</label><textarea id="bpmapcode" spellcheck="false" placeholder="return item.upper()">' + bEscAttr(n.code || "") + '</textarea>';
       }
     } else if (n.type === "llm") {
       h += '<label>系统提示词（system）</label><textarea id="bpsystem" spellcheck="false">' + bEscAttr(n.system || "") + '</textarea>';
@@ -1805,6 +1807,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     if (cEl) cEl.addEventListener("change", function () { n.code = cEl.value; });
     var fnEl = document.getElementById("bpfn");
     if (fnEl) fnEl.addEventListener("change", function () { n.fn = fnEl.value.trim(); });
+    var mcEl = document.getElementById("bpmapcode");
+    if (mcEl) mcEl.addEventListener("change", function () { n.code = mcEl.value; });
     var ovEl = document.getElementById("bpover");
     if (ovEl) ovEl.addEventListener("change", function () { n.over = ovEl.value.trim(); });
     var inEl = document.getElementById("bpinto");
@@ -1893,8 +1897,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         else if (n.fn) cfg.fn = n.fn;
         else cfg.code = "return {}";
       } else if (n.type === "map") {
-        cfg = { type: "map", desc: n.desc, fn: n.fn || "examples.studio_routers:classify",
-                over: n.over || "", into: n.into || "" };
+        cfg = { type: "map", desc: n.desc, over: n.over || "", into: n.into || "" };
+        if (n.code) cfg.code = n.code;
+        else cfg.fn = n.fn || "examples.studio_routers:classify";
       } else if (n.type === "subgraph") {
         cfg = { type: "subgraph", desc: n.desc, spec: "child.json" };
       } else if (n.type === "transform" && n.fn) {

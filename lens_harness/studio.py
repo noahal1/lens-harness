@@ -111,13 +111,16 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "log": ["list[str]", "add"]},
         "nodes": {
             "dispatch": {"type": "python", "desc": "从队列取出下一个任务", "kind": "router",
-                         "fn": "examples.studio_routers:pop_task"},
+                         "code": "tasks = list(state.get('tasks') or [])\n"
+                      "cur = tasks.pop(0) if tasks else ''\n"
+                      "return {'tasks': tasks, 'current': cur, 'rounds': state.get('rounds', 0) + 1}"},
             "work": {"type": "python", "desc": "处理当前任务并记录", "kind": "side-effect",
-                     "fn": "examples.studio_routers:do_work"},
+                     "code": "return {'result': f\"done: {state.get('current', '')}\",\n"
+                     "        'log': [f\"已处理 {state.get('current', '')}\"]}"},
         },
         "entry": "dispatch",
         "edges": {
-            "dispatch": {"condition": "python:examples.studio_routers:supervisor_route",
+            "dispatch": {"condition": {"code": "return 'end' if not state.get('tasks') or state.get('rounds', 0) >= 6 else 'work'"},
                          "then": {"work": "work", "end": "__end__"}},
             "work": "dispatch",
         },
@@ -131,16 +134,20 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "rounds": "int"},
         "nodes": {
             "write": {"type": "python", "desc": "写初稿", "kind": "llm",
-                      "fn": "examples.studio_routers:draft_v1"},
+                      "code": "return {'draft': 'v0: 初稿', 'rounds': 0, 'verdict': 'reject'}"},
             "critic": {"type": "python", "desc": "评审初稿：通过还是打回？", "kind": "policy",
-                       "fn": "examples.studio_routers:critique"},
+                       "code": "r = state.get('rounds', 0)\n"
+                      "ok = r >= 2\n"
+                      "return {'verdict': 'pass' if ok else 'reject',\n"
+                      "        'notes': f\"第 {r} 轮评审: \" + ('通过' if ok else '需要再改')}"},
             "rewrite": {"type": "python", "desc": "按评审意见修改重写", "kind": "llm",
-                        "fn": "examples.studio_routers:revise"},
+                        "code": "return {'draft': f\"v{state.get('rounds', 0) + 1}: 修改后的稿子\",\n"
+                      "        'rounds': state.get('rounds', 0) + 1}"},
         },
         "entry": "write",
         "edges": {
             "write": "critic",
-            "critic": {"condition": "python:examples.studio_routers:reflection_route",
+            "critic": {"condition": {"code": "return 'done' if state.get('verdict') == 'pass' else 'retry'"},
                        "then": {"retry": "rewrite", "done": "__end__"}},
             "rewrite": "critic",
         },
@@ -154,14 +161,18 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "results": ["list[str]", "add"], "rounds": "int"},
         "nodes": {
             "planner": {"type": "python", "desc": "把目标拆成步骤清单", "kind": "llm",
-                        "fn": "examples.studio_routers:make_plan"},
+                        "code": "plan = [x.strip() for x in str(state.get('goal', '')).split('然后') if x.strip()]\n"
+                      "return {'plan': plan, 'rounds': 0}"},
             "step": {"type": "python", "desc": "执行一步；重复直到清单清空", "kind": "side-effect",
-                     "fn": "examples.studio_routers:next_step"},
+                     "code": "plan = list(state.get('plan') or [])\n"
+                     "step = plan.pop(0) if plan else ''\n"
+                     "return {'plan': plan, 'results': [f\"已执行 {step}\"],\n"
+                     "        'rounds': state.get('rounds', 0) + 1}"},
         },
         "entry": "planner",
         "edges": {
             "planner": "step",
-            "step": {"condition": "python:examples.studio_routers:plan_route",
+            "step": {"condition": {"code": "return 'finish' if not state.get('plan') or state.get('rounds', 0) >= 8 else 'execute'"},
                      "then": {"execute": "step", "finish": "__end__"}},
         },
     },
@@ -196,12 +207,15 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "results": ["list[str]", "add"], "final": "str"},
         "nodes": {
             "split": {"type": "python", "desc": "把目标拆成待办清单", "kind": "router",
-                      "fn": "examples.studio_routers:make_items"},
+                      "code": "goal = state.get('goal', '')\n"
+                     "parts = [p.strip() for p in goal.replace('，', ' ').replace('然后', ' ').split() if p.strip()]\n"
+                     "return {'items': parts or [goal]}"},
             "work": {"type": "map", "desc": "逐项处理清单（fan-out）", "kind": "side-effect",
-                     "fn": "examples.approval_actions:upper_item",
+                     "code": "return item.upper()",
                      "over": "items", "into": "results"},
             "sum": {"type": "python", "desc": "汇总全部结果（fan-in）", "kind": "llm",
-                    "fn": "examples.studio_routers:fan_in"},
+                    "code": "results = state.get('results') or []\n"
+                  "return {'final': f\"共处理 {len(results)} 项：\" + '；'.join(results)}"},
         },
         "entry": "split",
         "edges": {"split": "work", "work": "sum", "sum": "__end__"},
@@ -216,19 +230,22 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "rounds": "int", "log": ["list[str]", "add"]},
         "nodes": {
             "orch": {"type": "python", "desc": "从队列取下一个任务交给子编排", "kind": "router",
-                     "fn": "examples.studio_routers:brief_task"},
+                     "code": "tasks = list(state.get('tasks') or [])\n"
+                      "cur = tasks.pop(0) if tasks else ''\n"
+                      "return {'tasks': tasks, 'q': cur, 'rounds': state.get('rounds', 0) + 1}"},
             "sub": {"type": "subgraph", "desc": "嵌套子编排：独立运行、独立 trace", "kind": "side-effect",
                     "spec": "worker_child.json",
                     "inputs": {"q": "q"}, "outputs": {"marker": "marker"},
                     "run_into": "sub_run"},
             "collect": {"type": "python", "desc": "回收子编排结果", "kind": "side-effect",
-                        "fn": "examples.studio_routers:collect_sub"},
+                        "code": "sub = state.get('sub_run') or ''\n"
+                       "return {'log': [f\"子编排 {sub} 完成：{state.get('marker', '')}\"]}"},
         },
         "entry": "orch",
         "edges": {
             "orch": "sub",
             "sub": "collect",
-            "collect": {"condition": "python:examples.studio_routers:orch_route",
+            "collect": {"condition": {"code": "return 'dispatch' if state.get('tasks') else 'end'"},
                         "then": {"dispatch": "orch", "end": "__end__"}},
         },
     },
@@ -240,7 +257,16 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "state": {"question": "str", "route": "str", "log": ["list[str]", "add"]},
         "nodes": {
             "classify": {"type": "python", "desc": "根据输入内容选择子编排", "kind": "router",
-                         "fn": "examples.studio_routers:classify"},
+                         "code": "q = str(state.get('question', '')).lower()\n"
+                     "if any(k in q for k in ('计算', '算', 'math', 'calc')) or any(c.isdigit() for c in q):\n"
+                     "    route = 'llm_tool_loop'\n"
+                     "elif any(k in q for k in ('知识', '是什么', '搜索', '资料', '查')):\n"
+                     "    route = 'kb_rag'\n"
+                     "elif any(k in q for k in ('计划', '步骤', '规划', '然后')):\n"
+                     "    route = 'plan_execute'\n"
+                     "else:\n"
+                     "    route = 'llm_tool_loop'\n"
+                     "return {'route': route, 'log': [f\"router → {route}\"]}"},
             # each branch really runs its sub-orchestration (inline subgraph);
             # the child's answer comes back into our "answer" channel
             "llm_tool_loop": {"type": "subgraph", "desc": "工具循环 agent：模型边想边调工具",
@@ -260,7 +286,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "answer": "str", "sub_results": ["list[str]", "overwrite"]},
         "entry": "classify",
         "edges": {
-            "classify": {"condition": "python:examples.studio_routers:master_route",
+            "classify": {"condition": {"code": "return state.get('route') or 'end'"},
                          "then": {"llm_tool_loop": "llm_tool_loop", "kb_rag": "kb_rag",
                                   "plan_execute": "plan_execute", "end": "__end__"}},
             "llm_tool_loop": "__end__",
@@ -286,7 +312,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "entry": "a",
         "edges": {
             "a": "b",
-            "b": {"condition": "python:examples.studio_routers:handback_route",
+            "b": {"condition": {"code": "turns = sum(1 for m in (state.get('messages') or []) if m.get('role') == 'assistant')\n"
+                       "return 'end' if turns >= 8 else 'reply'"},
                   "then": {"reply": "a", "end": "__end__"}},
         },
     },
