@@ -1571,7 +1571,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         if (B._waiting) {
           B._waiting = false;
           if (B.nodes.length) { bPaint(); }
-          else if (!g) { bToast(false, "还没有编排：先创建或运行一个模板"); }
+          else if (!g && !B._invoked) { bToast(false, "还没有编排：先创建或运行一个模板"); }
+          /* B._invoked = opened directly from the studio's 编辑 entry: an
+             empty canvas is the intended starting point, no nudge needed */
         }
         bWires();
       }, 600);
@@ -2146,6 +2148,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   window.addEventListener("message", function (ev) {
     var d = ev.data || {};
     if (d.type === "lens:applied") bToast(true, "工作台已载入：" + (d.summary || ""));
+    if (d.type === "lens:openBuilder" && typeof bOpen === "function") { B._invoked = true; bOpen(); }
   });
   var bInputEl = document.getElementById("binput");
   if (bInputEl && !bInputEl.value && B.input && Object.keys(B.input).length) {

@@ -396,3 +396,11 @@ body.lensClosed #right { display: none; }
 }
 .switchrow-t { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: var(--gray-12); }
 .switchrow-s { font-size: 11px; color: var(--gray-9); font-weight: 400; }
+
+.sb-edit-link {
+  display: inline-flex; align-items: center; gap: 4px; border: none; background: transparent;
+  color: var(--accent-11, #0b7a6f); font-size: 11.5px; cursor: pointer; padding: 2px 6px;
+  border-radius: 6px;
+}
+.sb-edit-link:hover { background: rgba(0, 198, 157, 0.12); }
+.sb-edit-link svg { width: 11px; height: 11px; }

@@ -124,6 +124,7 @@ export default function StudioApp() {
   const [lensClosed, setLensClosed] = useState(false)
   const [realLlm, setRealLlm] = useState(false)
   const [tplEdit, setTplEdit] = useState(null)
+  const [builderMode, setBuilderMode] = useState(false)
   // zoom state must land on <body> for the CSS collapse rules to apply
   useEffect(() => {
     document.body.classList.toggle('zoomed', zoomed)
@@ -290,6 +291,19 @@ export default function StudioApp() {
     setCurTplName(tp.name)
     sendRaw([JSON.stringify({ cmd: 'init', template: tp.name })])
   }, [sendRaw])
+
+  // open the lens pane in builder mode without running anything first
+  const openBuilderEdit = useCallback(() => {
+    if (lensFrame.current) {
+      lensFrame.current.src = '/lens?studio=builder&nocache=' + Date.now()
+      // once the lens page loads it asks for the spec; the existing
+      // lens:needSpec handler feeds it get_spec, then it opens the builder
+    }
+    setLensClosed(false)
+    setZoomed(false)
+    setBuilderMode(true)
+    setLastTrace((tr) => tr || 'builder')  // reveal the right pane
+  }, [])
 
   const chipSpecLabel = curSpec
     ? curSpec.name + ' · ' + Object.keys(curSpec.nodes || {}).length + t('nodes')
@@ -626,7 +640,12 @@ export default function StudioApp() {
           <button className="sb-new" onClick={() => sendRaw([JSON.stringify({ cmd: 'init', template: 'sequential' })])}>
             <Ic name="plus" /> {t('sbNew')}
           </button>
-          <div className="sb-sec">{t('sbTemplates')}</div>
+          <div className="sb-sec" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <span>{t('sbTemplates')}</span>
+            <button className="sb-edit-link" title={zh ? '跳过模板，直接在画布上编辑编排' : 'Skip templates — edit the orchestration on the canvas directly'} onClick={openBuilderEdit}>
+              <Ic name="pencil" /> {zh ? '直接编辑' : 'Edit'}
+            </button>
+          </div>
           <div className="sb-tpl">
             {(() => {
               // group builtin templates by their learning category (cat)
@@ -867,7 +886,8 @@ export default function StudioApp() {
               <button id="zoomBtn" title={zoomed ? t('zoomOut') : t('zoomIn')} onClick={() => setZoomed(!zoomed)}>{zoomed ? t('zoomOut') : t('zoomIn')}</button>
               <button id="lensClose" title={t('hideLensTitle')} onClick={() => setLensClosed(true)}>{t('lensClose')}</button>
             </div>
-            <iframe id="lens" ref={lensFrame} title="lens trace view" />
+            <iframe id="lens" ref={lensFrame} title="lens trace view"
+              onLoad={() => { if (builderMode && lensFrame.current) { try { lensFrame.current.contentWindow.postMessage({ type: 'lens:openBuilder' }, '*') } catch (e) {} } }} />
             </div>
           </div>
         </main>
