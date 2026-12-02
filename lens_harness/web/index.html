@@ -424,6 +424,9 @@
   .btool-row .btool-name { flex:1; min-width:0; display:flex; flex-direction:column; overflow:hidden; }
   .btool-row small { color:var(--ink-2); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .btool-none { font-size:11px; color:var(--ink-2); padding:2px 4px; }
+  .bnode .btools { display:flex; flex-wrap:wrap; gap:4px; padding:0 10px 8px; }
+  .bnode .btool-chip { font-size:10px; padding:1px 7px; border-radius:8px;
+    background:rgba(18,165,148,.12); color:var(--accent-solid, #0b7a6f); }
   .bpal-mini { border:1px solid var(--line); background:var(--panel); border-radius:6px; font-size:11px; padding:1px 6px; cursor:pointer; }
   .bpal-mini:hover { border-color:var(--accent-solid); color:var(--accent-solid); }
   #btoolEditor { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:12; width:min(320px,90%); }
@@ -1629,6 +1632,10 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
           '<span class="bchip" style="background:' + ty.col + '22;color:' + ty.col + '">' + esc(bTypeName(n.type)) + '</span>' +
           (n.desc ? esc(n.desc) : "") +
         '</div>' +
+        (n.type === "tool_loop" && B.extra && B.extra.tools
+          ? '<div class="btools">' + Object.keys(B.extra.tools).map(function (tn) {
+              return '<span class="btool-chip">' + esc(tn) + '</span>';
+            }).join("") + '</div>' : "") +
         '<div class="port" title="拖到目标节点连线"></div>';
       // drag
       d.addEventListener("mousedown", function (ev) {
