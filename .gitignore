@@ -21,3 +21,5 @@ traces/*
 # Python
 __pycache__/
 *.py[cod]
+
+webapp/node_modules/
