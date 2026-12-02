@@ -121,7 +121,6 @@ export default function StudioApp() {
   const [orchMenuOpen, setOrchMenuOpen] = useState(false)
   const [orchMenuPos, setOrchMenuPos] = useState({ left: 12, bottom: 90 })
   const [zoomed, setZoomed] = useState(false)
-  const [lensClosed, setLensClosed] = useState(false)
   const [realLlm, setRealLlm] = useState(false)
   const [tplEdit, setTplEdit] = useState(null)
   const [builderMode, setBuilderMode] = useState(false)
@@ -299,7 +298,6 @@ export default function StudioApp() {
       // once the lens page loads it asks for the spec; the existing
       // lens:needSpec handler feeds it get_spec, then it opens the builder
     }
-    setLensClosed(false)
     setZoomed(false)
     setBuilderMode(true)
     setLastTrace((tr) => tr || 'builder')  // reveal the right pane
@@ -878,13 +876,12 @@ export default function StudioApp() {
             </div>
           </div>
 
-          <div id="right" className={hasTrace ? 'hasTrace' : ''} style={lensClosed ? { display: 'none' } : undefined}>
+          <div id="right" className={hasTrace ? 'hasTrace' : ''} >
             <div className="lens-frame">
             <div className="bar">
               <span id="lensLabel">{t('lensBar')}</span>
               <span id="lensTrace">{runId ? 'trace ' + runId : ''}</span>
               <button id="zoomBtn" title={zoomed ? t('zoomOut') : t('zoomIn')} onClick={() => setZoomed(!zoomed)}>{zoomed ? t('zoomOut') : t('zoomIn')}</button>
-              <button id="lensClose" title={t('hideLensTitle')} onClick={() => setLensClosed(true)}>{t('lensClose')}</button>
             </div>
             <iframe id="lens" ref={lensFrame} title="lens trace view"
               onLoad={() => { if (builderMode && lensFrame.current) { try { lensFrame.current.contentWindow.postMessage({ type: 'lens:openBuilder' }, '*') } catch (e) {} } }} />
@@ -892,10 +889,6 @@ export default function StudioApp() {
           </div>
         </main>
       </div>
-
-      {lensClosed && hasTrace && (
-        <button id="reopenLens" onClick={() => setLensClosed(false)}>{t('showLens')}</button>
-      )}
 
       {tplEdit && (
         <div className="tpl-edit-dia">
