@@ -426,6 +426,14 @@
   .btool-none { font-size:11px; color:var(--ink-2); padding:2px 4px; }
   .bpal-mini { border:1px solid var(--line); background:var(--panel); border-radius:6px; font-size:11px; padding:1px 6px; cursor:pointer; }
   .bpal-mini:hover { border-color:var(--accent-solid); color:var(--accent-solid); }
+  #btoolEditor { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:12; width:min(320px,90%); }
+  .btool-card { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+    padding:12px; box-shadow:0 8px 24px rgba(15,17,21,.16); }
+  .btool-card-h { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; font-size:12.5px; }
+  .btool-card .bpal-lbl { margin-top:8px; }
+  .btool-card textarea { min-height:64px; font-family:var(--mono); font-size:11px; }
+  .btool-card-btns { display:flex; justify-content:flex-end; margin-top:10px; }
+  .btool-card-btns .bpal-mini { background:var(--accent-solid); color:#fff; border-color:var(--accent-solid); padding:3px 12px; }
   #builder svg#bwires { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   #bwires path { fill:none; stroke:var(--ink-2); stroke-width:2; }
   #bwires path.cond { stroke:var(--violet); stroke-dasharray:6 4; }
@@ -835,6 +843,7 @@
       <div id="bpalList"></div>
       <div class="bpal-h" style="margin-top:14px">自定义工具 <button id="btoolAdd" class="bpal-mini" title="添加一个自定义工具">+</button></div>
       <div id="btoolList" class="btool-list"></div>
+      <div id="btoolEditor" style="display:none"></div>
       <div class="bpal-h" style="margin-top:14px">编排</div>
       <label class="bpal-lbl">入口节点</label>
       <select id="bentry" class="rt-input"></select>
@@ -1729,36 +1738,63 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     }
   }
   function bToolEditor(name) {
+    /* in-page editor card (no window.prompt) — anchored over the canvas */
     var tools = B.extra.tools || (B.extra.tools = {});
-    var cur = name ? tools[name] : "";
+    var cur = name ? tools[name] : null;
     var isCode = cur && typeof cur === "object";
-    var code = isCode ? cur.code : (typeof cur === "string" && cur.indexOf("code:") === 0 ? cur.slice(5) : "");
-    var ref = (!name || isCode) ? "" : String(cur);
-    var kind = name ? (isCode || (typeof cur === "string" && cur.indexOf("code:") === 0) ? "code"
-              : cur.indexOf("builtin:") === 0 ? "builtin" : "ref") : "code";
-    var old = name;
-    var nm = window.prompt(name ? "工具名（可改名）" : "工具名", name || "my_tool");
-    if (nm === null) return;
-    nm = String(nm).trim();
-    if (!nm) return;
-    if (old && nm !== old) { delete tools[old]; }
-    var kd = window.prompt("类型：code=内联 Python（参数 arg，返回字符串）/ builtin=内置 / ref=module:func", kind);
-    if (kd === null) return;
-    kd = String(kd).trim().toLowerCase() || "code";
-    if (kd === "code") {
-      var src = window.prompt("Python 代码（参数 arg，return 字符串）", code || "return arg[::-1]");
-      if (src === null) return;
-      tools[nm] = { code: src };
-    } else if (kd === "builtin") {
-      var bn = window.prompt("内置工具名", (typeof cur === "string" && cur.indexOf("builtin:") === 0) ? cur.slice(8) : "calculator");
-      if (bn === null) return;
-      tools[nm] = "builtin:" + bn;
-    } else {
-      var rf = window.prompt("外部函数（module:func）", ref || "my_module:my_func");
-      if (rf === null) return;
-      tools[nm] = rf;
+    var kind = !cur ? "code"
+      : isCode || (typeof cur === "string" && cur.indexOf("code:") === 0) ? "code"
+      : String(cur).indexOf("builtin:") === 0 ? "builtin" : "ref";
+    var code = kind === "code"
+      ? (isCode ? cur.code : (typeof cur === "string" ? cur.slice(5) : "")) : "";
+    var refv = kind === "builtin" ? String(cur).slice(8)
+      : kind === "ref" ? String(cur) : "";
+    var old = name || "";
+
+    var host = document.getElementById("btoolEditor");
+    var kinds = [["code", "内联 Python"], ["builtin", "内置工具"], ["ref", "外部 module:func"]];
+    var kindOpts = kinds.map(function (k) {
+      return '<option value="' + k[0] + '"' + (k[0] === kind ? " selected" : "") + ">" + k[1] + "</option>";
+    }).join("");
+    host.innerHTML =
+      '<div class="btool-card">' +
+      '<div class="btool-card-h"><b>' + (name ? "编辑工具 " + esc(name) : "添加自定义工具") + '</b>' +
+      '<button class="bpal-mini" id="btCancel">×</button></div>' +
+      '<label class="bpal-lbl">工具名</label>' +
+      '<input id="btName" class="rt-input" value="' + esc(name || "my_tool") + '" spellcheck="false"/>' +
+      '<label class="bpal-lbl">类型</label>' +
+      '<select id="btKind" class="rt-input">' + kindOpts + '</select>' +
+      '<div id="btCodeWrap"><label class="bpal-lbl">Python 代码（参数 arg，return 字符串）</label>' +
+      '<textarea id="btCode" class="rt-input" rows="4" spellcheck="false">' + esc(code || "return arg[::-1]") + '</textarea></div>' +
+      '<div id="btBuiltinWrap"><label class="bpal-lbl">内置工具名</label>' +
+      '<input id="btBuiltin" class="rt-input" value="' + esc(refv || "calculator") + '" spellcheck="false"/></div>' +
+      '<div id="btRefWrap"><label class="bpal-lbl">外部函数（module:func）</label>' +
+      '<input id="btRef" class="rt-input" value="' + esc(refv || "my_module:my_func") + '" spellcheck="false"/></div>' +
+      '<div class="btool-card-btns"><button class="bpal-mini" id="btSave">保存</button></div>' +
+      '</div>';
+    host.style.display = "block";
+    var $ = function (id) { return document.getElementById(id); };
+    function syncKind() {
+      var k = $("btKind").value;
+      $("btCodeWrap").style.display = k === "code" ? "" : "none";
+      $("btBuiltinWrap").style.display = k === "builtin" ? "" : "none";
+      $("btRefWrap").style.display = k === "ref" ? "" : "none";
     }
-    bPaintTools();
+    $("btKind").addEventListener("change", syncKind);
+    syncKind();
+    $("btCancel").addEventListener("click", function () { host.style.display = "none"; host.innerHTML = ""; });
+    $("btSave").addEventListener("click", function () {
+      var nm = $("btName").value.trim();
+      if (!nm) { bToast(false, "工具名不能为空"); return; }
+      if (old && nm !== old) delete tools[old];
+      var k = $("btKind").value;
+      if (k === "code") tools[nm] = { code: $("btCode").value };
+      else if (k === "builtin") tools[nm] = "builtin:" + $("btBuiltin").value.trim();
+      else tools[nm] = $("btRef").value.trim();
+      host.style.display = "none"; host.innerHTML = "";
+      bPaintTools();
+      bToast(true, "已保存工具 " + nm);
+    });
   }
   function bPaintEntry() {
     var sel = document.getElementById("bentry");
