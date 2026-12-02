@@ -387,3 +387,12 @@ body.lensClosed #right { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .studio-page * { animation: none !important; transition: none !important; }
 }
+
+/* Radix form controls in the settings dialog */
+.settings-grid > .rt-TextFieldRoot, .settings-grid > .rt-TextArea,
+.settings-grid > .rt-SelectTrigger { width: 100%; }
+.switchrow {
+  display: flex; align-items: center; gap: 10px; margin-top: 12px; cursor: pointer;
+}
+.switchrow-t { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: var(--gray-12); }
+.switchrow-s { font-size: 11px; color: var(--gray-9); font-weight: 400; }

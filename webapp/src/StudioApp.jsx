@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { Button, Switch, TextArea, TextField, Select } from '@radix-ui/themes'
 import { I18N, curLang, esc, renderMsgText } from './studio-i18n.js'
 
 /* Studio React port of web/studio.html. Same wire protocol (POST /api/studio),
@@ -926,25 +927,28 @@ export default function StudioApp() {
                   <div className="fchead"><Ic name="settings" size={13} /> {t('fcModelHead')}</div>
                   <div className="settings-grid">
                     <label>{t('modelProv')}</label>
-                    <select id="llmProvider" className="rt-input" value={llmProvider} onChange={(e) => setLlmProvider(e.target.value)}>
-                      {llmProviders.map((p) => (
-                        <option key={p} value={p}>
-                          {p === 'mock' ? t('mockNow') : p === '__custom' ? t('customProv') : p}
-                        </option>
-                      ))}
-                    </select>
+                    <Select.Root id="llmProvider" value={llmProvider} onValueChange={(v) => setLlmProvider(v)}>
+                      <Select.Trigger style={{ width: '100%' }} />
+                      <Select.Content>
+                        {llmProviders.map((p) => (
+                          <Select.Item key={p} value={p}>
+                            {p === 'mock' ? t('mockNow') : p === '__custom' ? t('customProv') : p}
+                          </Select.Item>
+                        ))}
+                      </Select.Content>
+                    </Select.Root>
                     {llmProvider === '__custom' && (
-                      <input id="llmBaseUrl" className="rt-input span-full" placeholder={t('baseUrlPh')} spellCheck={false} value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)} />
+                      <TextField.Root id="llmBaseUrl" placeholder={t('baseUrlPh')} spellCheck={false} value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)} />
                     )}
                     <label>{t('setModelLbl')}</label>
                     <div style={{ display: 'flex', gap: 6 }}>
-                      <input id="llmModel" className="rt-input" placeholder={t('modelPh')} spellCheck={false} style={{ flex: 1 }} autoComplete="off" value={llmModel} onChange={(e) => setLlmModel(e.target.value)} />
-                      <button className="act" id="fetchModels" title={t('fetchModels')} onClick={fetchModels}>{t('fetchModels')}</button>
+                      <TextField.Root id="llmModel" placeholder={t('modelPh')} spellCheck={false} style={{ flex: 1 }} autoComplete="off" value={llmModel} onChange={(e) => setLlmModel(e.target.value)} />
+                      <Button variant="soft" id="fetchModels" title={t('fetchModels')} onClick={fetchModels}>{t('fetchModels')}</Button>
                     </div>
                     {mpOpen && (
                       <div id="modelPicker">
                         <div className="mp-toolbar">
-                          <input id="mpSearch" className="rt-input" placeholder={t('mpSearch')} spellCheck={false} autoComplete="off" value={mp.query} onChange={(e) => setMp({ ...mp, query: e.target.value })} />
+                          <TextField.Root id="mpSearch" placeholder={t('mpSearch')} spellCheck={false} autoComplete="off" value={mp.query} onChange={(e) => setMp({ ...mp, query: e.target.value })} />
                           {[['all', t('mpAll')], ['free', t('mpFree')], ['paid', t('mpPaid')]].map(([f, label]) => (
                             <button key={f} className={'mp-chip' + (mp.filter === f ? ' on' : '')} onClick={() => setMp({ ...mp, filter: f })}>{label}</button>
                           ))}
@@ -965,24 +969,21 @@ export default function StudioApp() {
                       </div>
                     )}
                     <label>{t('setKeyLbl')}</label>
-                    <input id="llmKey" className="rt-input" type="password" placeholder={t('keyPh')} spellCheck={false} autoComplete="off" value={llmKey} onChange={(e) => setLlmKey(e.target.value)} />
+                    <TextField.Root id="llmKey" type="password" placeholder={t('keyPh')} spellCheck={false} autoComplete="off" value={llmKey} onChange={(e) => setLlmKey(e.target.value)} />
                   </div>
                   <div className="row" style={{ marginTop: 14 }}>
-                    <button className="act primary" onClick={saveLlm}>{t('saveModel')}</button>
-                    <button className="act" onClick={clearLlm}>{t('clearModel')}</button>
+                    <Button onClick={saveLlm}>{t('saveModel')}</Button>
+                    <Button variant="soft" color="gray" onClick={clearLlm}>{t('clearModel')}</Button>
                   </div>
-                  <div className="row" style={{ marginTop: 10, alignItems: 'center' }}>
-                    <button
-                      className={'act' + (realLlm ? ' primary' : '')}
-                      onClick={toggleRealLlm}
-                      title={zh ? '模板里标为 LLM 的节点（如反思循环的写稿/评审）切为真实模型调用；关闭则用内置 mock 看结构' : 'Template nodes labeled llm (e.g. draft/critic) run as real model calls; off = built-in mock to inspect structure'}
-                    >
-                      {realLlm ? (zh ? '✓ 已接入真实模型（点击关闭）' : '✓ Real model ON (click to disable)') : (zh ? '接入真实模型' : 'Use real model')}
-                    </button>
-                    <span style={{ fontSize: 11, color: 'var(--gray-9)' }}>
-                      {zh ? '未配置模型时不可用；关闭=确定性 mock，便于看结构' : 'Needs a configured model; off = deterministic mock'}
+                  <label className="switchrow" title={zh ? '模板里标为 LLM 的节点（如反思循环的写稿/评审）切为真实模型调用；关闭则用内置 mock 看结构' : 'Template nodes labeled llm (e.g. draft/critic) run as real model calls; off = built-in mock to inspect structure'}>
+                    <Switch checked={realLlm} onCheckedChange={toggleRealLlm} />
+                    <span className="switchrow-t">
+                      {zh ? '接入真实模型' : 'Use real model'}
+                      <span className="switchrow-s">
+                        {zh ? '未配置模型时不可用；关闭=确定性 mock，便于看结构' : 'Needs a configured model; off = deterministic mock'}
+                      </span>
                     </span>
-                  </div>
+                  </label>
                   <div className={'status' + (llmStatus.ok ? ' ok' : '')} id="setStatus">{llmStatus.text}</div>
                 </div>
                 <div className="freewrap" id="freeGuide">
@@ -1018,15 +1019,15 @@ export default function StudioApp() {
                   <div className="fchead"><Ic name="wrench" size={13} /> {t('fcToolsHead')}</div>
                   <div className="settings-grid">
                     <label>{t('toolNameLbl')}</label>
-                    <input id="toolName" className="rt-input" placeholder="rev" spellCheck={false} autoComplete="off" value={toolName} onChange={(e) => setToolName(e.target.value)} />
+                    <TextField.Root id="toolName" placeholder="rev" spellCheck={false} autoComplete="off" value={toolName} onChange={(e) => setToolName(e.target.value)} />
                     <label>{t('toolDescLbl')}</label>
-                    <input id="toolDesc" className="rt-input" spellCheck={false} autoComplete="off" value={toolDesc} onChange={(e) => setToolDesc(e.target.value)} />
+                    <TextField.Root id="toolDesc" spellCheck={false} autoComplete="off" value={toolDesc} onChange={(e) => setToolDesc(e.target.value)} />
                     <label>{t('toolCodeLbl')}</label>
-                    <textarea id="toolCode" className="rt-input span-full" rows={4} placeholder="return arg[::-1]" spellCheck={false} style={{ fontFamily: 'var(--code-font-family)', fontSize: 11 }} value={toolCode} onChange={(e) => setToolCode(e.target.value)} />
+                    <TextArea id="toolCode" rows={4} placeholder="return arg[::-1]" spellCheck={false} style={{ fontFamily: 'var(--code-font-family)', fontSize: 11 }} value={toolCode} onChange={(e) => setToolCode(e.target.value)} />
                   </div>
                   <div className="row" style={{ marginTop: 14 }}>
-                    <button className="act primary" onClick={saveTool}>{t('toolSave')}</button>
-                    <button className="act" onClick={genTool}>{t('toolGen')}</button>
+                    <Button onClick={saveTool}>{t('toolSave')}</Button>
+                    <Button variant="soft" onClick={genTool}>{t('toolGen')}</Button>
                   </div>
                   <div className="status" id="toolStatus">{toolStatus}</div>
                 </div>
@@ -1076,10 +1077,10 @@ export default function StudioApp() {
                         {(pl.inject || []).length > 0 && <div className="pdeps"><Ic name="link" size={11} /> {esc(pl.inject.join(' · '))}</div>}
                         {(pl.hooks || []).length > 0 && <div className="pdeps"><Ic name="zap" size={11} /> {esc(pl.hooks.join(' · '))}</div>}
                       </div>
-                      <button
-                        className={'plugswitch' + (pl.enabled ? ' on' : '')}
+                      <Switch
+                        checked={!!pl.enabled}
                         title={zh ? (pl.enabled ? '停用' : '启用') : (pl.enabled ? 'disable' : 'enable')}
-                        onClick={() => togglePlugin(pl)}
+                        onCheckedChange={() => togglePlugin(pl)}
                       />
                     </div>
                   ))}
@@ -1105,15 +1106,15 @@ export default function StudioApp() {
                     </div>
                     <div className="kbadd">
                       {!kbForm && (
-                        <button className="act" onClick={() => setKbForm({ title: '', text: '' })}><Ic name="plus" /> {t('kbAdd')}</button>
+                        <Button variant="soft" onClick={() => setKbForm({ title: '', text: '' })}><Ic name="plus" /> {t('kbAdd')}</Button>
                       )}
                       {kbForm && (
                         <div className="kbform">
-                          <input className="rt-input" placeholder={t('kbTitlePh')} value={kbForm.title} onChange={(e) => setKbForm({ ...kbForm, title: e.target.value })} />
-                          <textarea className="rt-input" placeholder={t('kbTextPh')} value={kbForm.text} onChange={(e) => setKbForm({ ...kbForm, text: e.target.value })} />
+                          <TextField.Root placeholder={t('kbTitlePh')} value={kbForm.title} onChange={(e) => setKbForm({ ...kbForm, title: e.target.value })} />
+                          <TextArea placeholder={t('kbTextPh')} value={kbForm.text} onChange={(e) => setKbForm({ ...kbForm, text: e.target.value })} />
                           <div className="kbformbtns">
-                            <button className="act" onClick={() => setKbForm(null)}>{t('kbCancel')}</button>
-                            <button className="act primary" onClick={kbSave}>{t('kbSave')}</button>
+                            <Button variant="soft" color="gray" onClick={() => setKbForm(null)}>{t('kbCancel')}</Button>
+                            <Button onClick={kbSave}>{t('kbSave')}</Button>
                           </div>
                         </div>
                       )}
@@ -1137,8 +1138,8 @@ export default function StudioApp() {
                 <h3 className="panehead">{t('genLangTitle')}</h3>
                 <p className="hint">{t('genLangHint')}</p>
                 <div className="langrow">
-                  <button className={'act' + (langState === 'zh' ? ' primary' : '')} onClick={() => setLangChoice('zh')}>{t('langBtnZh')}</button>
-                  <button className={'act' + (langState !== 'zh' ? ' primary' : '')} onClick={() => setLangChoice('en')}>{t('langBtnEn')}</button>
+                  <Button variant={langState === 'zh' ? 'solid' : 'soft'} color="gray" onClick={() => setLangChoice('zh')}>{t('langBtnZh')}</Button>
+                  <Button variant={langState !== 'zh' ? 'solid' : 'soft'} color="gray" onClick={() => setLangChoice('en')}>{t('langBtnEn')}</Button>
                 </div>
                 <h3 className="panehead" style={{ marginTop: 22 }}>{t('genAboutTitle')}</h3>
                 <div className="aboutline">lens-harness — {t('genAboutDesc')}</div>
