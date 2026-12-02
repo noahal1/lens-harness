@@ -43,27 +43,27 @@ _SPEC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 _TEMPLATES: dict[str, dict[str, Any]] = {
     "sequential": {
         "desc": "流水线：数据从入口节点一路改写到最后，最简单的入门模板",
-        "desc_en": "Pipeline: data flows from the entry node through template rewrites to the end — the simplest starter.",
+        "desc_en": "Pipeline: data flows from the entry node through template rewrites to the end. The simplest starter.",
         "input": {"x": "hello"},
         "name": "studio-flow",
         "state": {"x": "str", "out": "str"},
-        "nodes": {"a": {"type": "transform", "desc": "把 x 改写成 out——一条直通的流水线",
+        "nodes": {"a": {"type": "transform", "desc": "把 x 改写成 out，一条直通的流水线",
                         "kind": "transform", "set": {"out": "got: {x}"}}},
         "entry": "a",
         "edges": {"a": "__end__"},
     },
     "graph_state": {
-        "desc": "结果怎么攒：两种收结果的口袋——out 口袋每次装新东西会顶掉旧的，log 口袋只进不出越攒越多。运行两次亲眼看区别",
-        "desc_en": "How results accumulate: two pockets — out replaces whatever was in it (last write wins), log only grows. Run twice and watch the difference.",
+        "desc": "结果怎么攒：两种收结果的口袋。out 口袋每次装新东西会顶掉旧的，log 口袋只进不出、越攒越多。运行两次就能看出区别",
+        "desc_en": "How results accumulate: two pockets. out replaces whatever was in it (last write wins); log only grows. Run twice and watch the difference.",
         "input": {"x": "hello"},
         "name": "studio-graph-state",
         "state": {"x": "str", "out": "str", "log": ["list[str]", "add"]},
         "nodes": {
-            "split": {"type": "transform", "desc": "把输入写进 out——out 是覆盖式，写几次都只有最后一次的值",
-                      "desc_en": "write input into out — out is overwrite-style, only the last write survives",
+            "split": {"type": "transform", "desc": "把输入写进 out。out 是覆盖式，写几次都只有最后一次的值",
+                      "desc_en": "write input into out. out is overwrite-style: only the last write survives",
                       "kind": "transform", "set": {"out": "got: {x}"}},
-            "logit": {"type": "transform", "desc": "把结果记进 log——log 是追加式，每次运行都多一条",
-                      "desc_en": "record the result into log — log is append-style, one more entry each run",
+            "logit": {"type": "transform", "desc": "把结果记进 log。log 是追加式，每次运行都多一条",
+                      "desc_en": "record the result into log. log is append-style: one more entry each run",
                       "kind": "side-effect", "set": {"log": ["out={out}"]}},
         },
         "entry": "split",
@@ -166,8 +166,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         },
     },
     "kb_rag": {
-        "desc": "本地知识库问答：agent 先查知识库（kb_search），拿到资料再回答——RAG 的最小可跑版",
-        "desc_en": "Local KB Q&A: the agent searches the knowledge base first, then answers from what it found — a minimal runnable RAG.",
+        "desc": "本地知识库问答：agent 先查知识库（kb_search），拿到资料再回答，RAG 的最小可跑版",
+        "desc_en": "Local KB Q&A: the agent searches the knowledge base first, then answers from what it found. A minimal runnable RAG.",
         "input": {"question": "什么是知识图谱？"},
         "llm": {"replies": ["我先查一下知识库。TOOL: kb_search | 知识图谱",
                             "FINAL: 根据知识库的检索结果作答（见上方 kb_search 的输出）。"]},
@@ -207,8 +207,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "edges": {"split": "work", "work": "sum", "sum": "__end__"},
     },
     "orchestrator_workers": {
-        "desc": "编排套编排（orchestrator-worker）：协调节点把任务交给嵌套子编排执行并回收结果——编排本身也可以是一个节点",
-        "desc_en": "Orchestrator-workers: the coordinator hands each task to a nested sub-orchestration and collects its result — an orchestration as a node.",
+        "desc": "编排套编排（orchestrator-worker）：协调节点把任务交给嵌套子编排执行并回收结果，编排本身也可以是一个节点",
+        "desc_en": "Orchestrator-workers: the coordinator hands each task to a nested sub-orchestration and collects its result. An orchestration can itself be a node.",
         "input": {"tasks": ["整理资料", "写初稿"]},
         "name": "studio-orchestrator",
         "state": {"tasks": ["list[str]", "overwrite"], "q": "str",
@@ -233,8 +233,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         },
     },
     "master_router": {
-        "desc": "总管路由（完整 agent 形态）：根据你的输入自动选出最合适的子编排（工具循环 agent / 知识库问答 / 计划执行），再以子编排的管道处理——对话框只需要说话",
-        "desc_en": "Master router (full-agent shape): classifies your input and dispatches to the best sub-orchestration — tool agent, KB Q&A, or plan-execute.",
+        "desc": "总管路由（完整 agent 形态）：根据你的输入自动选出最合适的子编排（工具循环 agent / 知识库问答 / 计划执行），再以子编排的管道处理；对话框里只需要说话",
+        "desc_en": "Master router (full-agent shape): classifies your input and dispatches to the best sub-orchestration: tool agent, KB Q&A, or plan-execute.",
         "input": {"question": "帮我计算 17*23"},
         "name": "studio-master-router",
         "state": {"question": "str", "route": "str", "log": ["list[str]", "add"]},
@@ -415,7 +415,7 @@ class StudioSession:
     def _require_spec(self) -> dict[str, Any]:
         if self.spec is None:
             raise ValueError(
-                "还没有创建编排——先在左侧「模板」里选一个开始"
+                "还没有创建编排。先在左侧「模板」里选一个开始"
                 "（或点输入框上方的编排芯片）。")
         return self.spec
 
@@ -437,7 +437,7 @@ class StudioSession:
             return self._ok(f"已载入保存的编排：**{name}**\n{rec.get('desc', '')}"
                             f"\n（{len(spec.get('nodes') or {})} 个节点，入口 {spec.get('entry')}）")
         if name not in _TEMPLATES:
-            raise ValueError(f"没有叫 {name!r} 的模板——看看左侧模板列表，"
+            raise ValueError(f"没有叫 {name!r} 的模板。看看左侧模板列表，"
                              f"可用：{', '.join(sorted(_TEMPLATES))}")
         import copy
         self.cur_template = name
@@ -501,12 +501,12 @@ class StudioSession:
             self._custom_base_url = custom_base
         if provider not in all_providers():
             raise ValueError(
-                f"厂商 {provider!r} 不认识——在下拉里选一个，"
+                f"厂商 {provider!r} 不认识。在下拉里选一个，"
                 "或选「自定义厂商」并填 base_url。")
         if not model:
             raise ValueError("缺 model，如 deepseek-chat / gpt-4o-mini / kimi-k2")
         if provider != "ollama" and not key:
-            raise ValueError("缺 key —— 粘贴该厂商的 API key（ollama 本地无需）")
+            raise ValueError("缺 key。粘贴该厂商的 API key（ollama 本地无需）")
         self.llm_provider, self.llm_model, self.llm_key = provider, model, key
         self._save_llm_config()
         self.say("user", f"set_llm provider={provider} model={model} key=***")
@@ -540,7 +540,7 @@ class StudioSession:
             register_provider(provider or "custom", base_url)
         if provider not in all_providers():
             raise ValueError(
-                f"厂商 {provider!r} 不认识——在下拉里选一个，"
+                f"厂商 {provider!r} 不认识。在下拉里选一个，"
                 "或选「自定义厂商」并填 base_url。")
         key = str(payload.get("key") or "").strip() or self.llm_key
         if provider != "ollama" and not key:
@@ -575,7 +575,7 @@ class StudioSession:
                             "model": self.llm_model, "key_set": True,
                             "persisted": True,
                             **({"stale": True,
-                                "hint": "这个自定义厂商是在旧进程里注册的，重启后找不到它的接口地址了——请在设置里重新填一次接口地址（base_url），key 还在不用重填。"}
+                                "hint": "这个自定义厂商是在旧进程里注册的，重启后找不到它的接口地址了。请在设置里重新填一次接口地址（base_url），key 还在不用重填。"}
                                if getattr(self, "_llm_orphan", False) else {})},
                     "providers": sorted(all_providers())}
         return {"ok": True, "llm": None, "providers": sorted(all_providers())}
@@ -598,7 +598,7 @@ class StudioSession:
         if str(cfg["type"]) not in NODE_TYPES:
             raise ValueError(f"节点类型 {cfg['type']!r} 不认识；可用：{NODE_TYPES}")
         if name in spec["nodes"]:
-            raise ValueError(f"节点 {name!r} 已存在——用 set_node 覆盖")
+            raise ValueError(f"节点 {name!r} 已存在，用 set_node 覆盖")
         self.say("user", f"add_node {name} type={cfg['type']}")
         before = json.loads(json.dumps(spec, ensure_ascii=False))
         spec["nodes"][str(name)] = cfg
@@ -611,7 +611,7 @@ class StudioSession:
         if not name or not isinstance(cfg, dict):
             raise ValueError('需要 {"name": "...", "node": {...完整节点配置...}}')
         if name not in spec["nodes"]:
-            raise ValueError(f"节点 {name!r} 不存在——用 add_node 添加")
+            raise ValueError(f"节点 {name!r} 不存在，用 add_node 添加")
         self.say("user", f"set_node {name}")
         before = json.loads(json.dumps(spec, ensure_ascii=False))
         spec["nodes"][str(name)] = cfg
@@ -835,7 +835,7 @@ class StudioSession:
         if decision not in ("approve", "reject"):
             raise ValueError('decision 必须是 "approve" 或 "reject"')
         if not checkpoint_id:
-            raise ValueError("缺 checkpoint_id —— 它在 interrupt 提示里给出")
+            raise ValueError("缺 checkpoint_id ， 它在 interrupt 提示里给出")
         from .events import ListSink
         from .checkpoint import CheckpointStore
         from .runtime import RunConfig, Runtime
@@ -929,13 +929,13 @@ class StudioSession:
         name = payload.get("template")
         prefix = self._safe_name(payload.get("prefix") or name or "part")
         if name not in _TEMPLATES:
-            raise ValueError(f"没有叫 {name!r} 的模板，无法合并——"
+            raise ValueError(f"没有叫 {name!r} 的模板，无法合并，"
                              f"可用：{', '.join(sorted(_TEMPLATES))}")
         src = copy.deepcopy(_TEMPLATES[name])
         src.pop("desc", None); src.pop("desc_en", None)
         src_input = src.pop("input", {}) or {}
         if not spec.get("nodes"):
-            raise ValueError("当前还没有编排——先 init 一个模板再合并")
+            raise ValueError("当前还没有编排，先 init 一个模板再合并")
         # state channels: copy source channels under prefixed names
         chan_map: dict[str, str] = {}
         for ch in (src.get("state") or {}):
@@ -1067,7 +1067,7 @@ class StudioSession:
         # tool is reachable, wiring it after the entry llm node when possible
         if not any((n or {}).get("type") == "tool_loop"
                    for n in (spec.get("nodes") or {}).values()):
-            raise ValueError("当前编排没有 tool_loop 节点——自定义工具要靠它被调用；"
+            raise ValueError("当前编排没有 tool_loop 节点，自定义工具要靠它被调用；"
                              "可以先 init llm_tool_loop 或合并一个工具循环进来")
         d = self._spec_diff(before, spec)
         return self._compile_ok(
@@ -1079,7 +1079,7 @@ class StudioSession:
         """Ask the configured provider to write the tool body from a description."""
         if not self.llm_provider:
             raise ValueError(
-                "自动生成代码需要真实模型——请先在设置里保存厂商和 API key；"
+                "自动生成代码需要真实模型，请先在设置里保存厂商和 API key；"
                 "或者直接把代码贴给我（{\"code\": \"...python...\"}）")
         import os as _os
         _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""

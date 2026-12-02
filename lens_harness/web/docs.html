@@ -97,7 +97,7 @@
     <code>sequential</code> 是最简流水线；<code>graph_state</code> 用两个节点演示 reducer 怎么合并状态；
     <code>llm_tool_loop</code> 是 agent 调工具；<code>approval</code> 演示人工审批暂停。</p>
   <p data-i18n="s1p2">输入框里可以改运行输入（留空用模板默认值），点 <b>▶ Run</b>。第一次运行后右侧出现
-    <b>lens 面板</b>——它把这次执行的 trace 画成图：节点按顺序点亮、边上高亮走过的路径、STATE 面板显示每一步状态怎么变。</p>
+    <b>lens 面板</b>，它把这次执行的 trace 画成图：节点按顺序点亮、边上高亮走过的路径、STATE 面板显示每一步状态怎么变。</p>
   <div class="tip" data-i18n="s1tip">播放条可以拖动时间旅行：视图不是「撤销」，而是用更短的事件前缀重新计算，拖到哪都自洽。键盘 ← → 单步，空格播放，l 跳到最新。</div>
   <p data-i18n="s1p3">想改图？点 lens 面板头部的 <b>编排</b> 打开拖拽 builder：拖节点卡、点端口连线、
     属性面板改名称和写入模板，「应用到编排」后回 Studio 再跑一次即可看到新图。</p>
@@ -105,7 +105,7 @@
 
 <section id="studio">
   <h2 data-i18n="s2t">Studio：对话式编排</h2>
-  <p class="lead" data-i18n="s2l">左聊天右图。发给后端的是结构化命令，不是自然语言——这是刻意划定的边界。</p>
+  <p class="lead" data-i18n="s2l">左聊天右图。发给后端的是结构化命令，不是自然语言。这是刻意划定的边界。</p>
   <h3 data-i18n="s2h1">模板（12 个）</h3>
   <table>
     <tr><th data-i18n="thTpl">模板</th><th data-i18n="thWhat">教什么</th></tr>
@@ -130,7 +130,7 @@
 {"cmd":"set_edge","from":"a","to":"b"}    {"cmd":"set_entry","entry":"a"}
 {"cmd":"get_spec"}                      // 导出当前编排
 {"cmd":"save_orchestration","name":"我的编排"}  // 保存到磁盘</code></pre>
-  <p data-i18n="s2p2">命令出错不会吞掉——错误原样回显在聊天流里。左侧栏的「我的编排」保存你自己的编排：
+  <p data-i18n="s2p2">命令出错不会吞掉，错误原样回显在聊天流里。左侧栏的「我的编排」保存你自己的编排：
     点按载入，Shift+点按删除。右侧的运行记录列表可以回到任何一次历史运行。</p>
 </section>
 
@@ -162,7 +162,7 @@
     <tr><td><code>kb_search</code></td><td><code>TOOL: kb_search | 关键词</code></td><td data-i18n="k2">关键词检索，按命中数排序返回前 5 条</td></tr>
     <tr><td><code>kb_graph</code></td><td><code>TOOL: kb_graph | [标题]</code></td><td data-i18n="k3">输出知识图谱：所有 [[目标]] 双链派生的 A → B 边</td></tr>
   </table>
-  <p data-i18n="s4p2">知识图谱不需要单独维护——写文档时用 <code>[[目标]]</code> 双链标记，图谱自动生长。
+  <p data-i18n="s4p2">知识图谱不需要单独维护：写文档时用 <code>[[目标]]</code> 双链标记，图谱自动生长。
     <code>kb_graph</code> 会列出未落笔的悬空节点，引导你补全。数据存在
     <code>~/.lens-kb/kb.json</code>（<code>LENS_KB_PATH</code> 可改路径）。</p>
   <p data-i18n="s4p3">跑 <code>kb_rag</code> 模板就是最小范例：agent 先查库、拿资料再回答。
@@ -176,7 +176,7 @@ t["kb_graph"]("")</code></pre>
 
 <section id="lens">
   <h2 data-i18n="s5t">读懂 lens：一份 trace 怎么读</h2>
-  <p class="lead" data-i18n="s5l">lens 是 trace 的纯函数——只读事件流，从不 import 内核。</p>
+  <p class="lead" data-i18n="s5l">lens 是 trace 的纯函数：只读事件流，从不 import 内核。</p>
   <p data-i18n="s5p1">图上每样东西都来自事件：节点点亮 = <code>node_start/node_end</code>；
     边高亮 = 路由决策（<code>route_decision</code> 会记录全部候选、路由器返回值、最终选择三个值）；
     STATE 面板 = 每步的状态合并 diff（谁写了哪个通道、reducer 怎么合并、之前和之后的值）。
@@ -212,7 +212,7 @@ python3 -m lens_harness serve traces/&lt;run_id&gt;.jsonl    # 起服务（本�
   <h3 data-i18n="q2t">为什么 writes 和 state changed 不一样？</h3>
   <p data-i18n="q2">writes 是节点交上来的 patch；state changed 是 reducer 合并后真正发生变化的通道。写入但没变化（如 add_unique 遇到重复）不会出现在后者。</p>
   <h3 data-i18n="q3t">服务重启后编排/配置没了？</h3>
-  <p data-i18n="q3">会话（含模型 key）只存在进程内存里，重启即清空——这是刻意的安全设计。用「保存编排」把 spec 落盘就不会丢。</p>
+  <p data-i18n="q3">会话（含模型 key）只存在进程内存里，重启即清空，这是刻意的安全设计。用「保存编排」把 spec 落盘就不会丢。</p>
   <h3 data-i18n="q4t">能建 venv 装依赖吗？</h3>
   <p data-i18n="q4">不需要：项目零依赖，纯标准库，任何 Python 3.13+ 直接跑。</p>
 </section>

@@ -793,10 +793,10 @@ Advanced — expand the panel under the input for JSON commands
     tabModel: "模型", tabTools: "自定义工具", tabPlugins: "插件", tabGeneral: "通用",
     tabModelSub: "厂商 · 密钥", tabToolsSub: "TOOL: 调用", tabPluginsSub: "能力包", tabGeneralSub: "语言 · 关于",
     fcModelHead: "连接配置", fcToolsHead: "定义一个工具",
-    plugHint: "插件是一个带 plugin.json 的文件夹——可以加工具、自定义节点类型或侧栏挂件。放到服务器的 ~/.lens-plugins/ 即生效；停用会卸载它的全部注册。",
+    plugHint: "插件是一个带 plugin.json 的文件夹，里面可以放工具、自定义节点类型或侧栏挂件。放到服务器的 ~/.lens-plugins/ 即生效；停用会卸载它的全部注册。",
     kbTitle: "知识库",
     kbHint: "本地知识库的数据就在这里管：文档存 ~/.lens-kb/kb.json，写文档时用 [[目标]] 双链，知识图谱自动生长。agent 编排里也能让模型调 kb_search / kb_write。",
-    kbEmpty: "知识库还是空的——写下第一篇文档吧。",
+    kbEmpty: "知识库还是空的。写下第一篇文档吧。",
     kbAdd: "写一篇",
     kbTitlePh: "标题",
     kbTextPh: "正文（可含 [[链接]] 连到别的文档）",
@@ -816,9 +816,9 @@ Advanced — expand the panel under the input for JSON commands
     genAboutTitle: "关于", genAboutDesc: "一个可读的、LangGraph 风格的编排内核，配一份能被回放的 trace。",
     genSession: "会话说明：配置只保存在服务进程内存中，服务重启即清空。",
     langBtnZh: "中文", langBtnEn: "English",
-    freeTitle: "免费渠道 —— 不花钱也能把模型跑起来",
+    freeTitle: "免费渠道：不花钱也能把模型跑起来",
     freeHint: "点一张卡片自动填好厂商和模型名；去对应平台注册个免费 API key，粘到上面保存即可。",
-    freeWhere: "key 在这里领：openrouter.ai/keys · bigmodel.cn（智谱开放平台）· bailian.console.aliyun.com（百炼）· siliconflow.cn —— ollama 本地跑，无需 key。",
+    freeWhere: "key 在这里领：openrouter.ai/keys · bigmodel.cn（智谱开放平台）· bailian.console.aliyun.com（百炼）· siliconflow.cn。ollama 本地跑，无需 key。",
     freeOr: "带 :free 后缀的模型，如 deepseek/deepseek-chat-v3:free",
     freeZhipu: "glm-4-flash 免费、不限量",
     freeQwen: "百炼新账号有免费额度（qwen-turbo / qwen-plus）",
@@ -840,10 +840,10 @@ Advanced — expand the panel under the input for JSON commands
     heroTitle: "从一个模板开始",
     heroSteps: ["点左侧任一**模板**，它就是你的编排",
                 "填输入（留空用模板默认值），按「▶ 运行」",
-                "右侧 lens 实时播放这次执行——节点亮起 = 正在执行"],
+                "右侧 lens 实时播放这次执行。节点亮起 = 正在执行"],
     heroNote: "之后想自己搭：拖拽「编排」· 直接说「加一个节点 n2，把结果翻倍」· 高级面板写 JSON 命令。\n节点类型 7 种：llm · tool_loop · interrupt · python · transform · map · subgraph.",
     help: `自己搭编排有三种方式：
-拖拽 — 运行后在右侧 lens 点「编排」，拖卡片、连线、一键应用
+拖拽 — 运行后在右侧 lens 点「编排」，拖卡片、连线，点「应用到编排」
 对话 — 直接说「加一个节点 n2，把结果翻倍」
 高级 — 展开输入框下的「高级」面板写 JSON 命令
 

@@ -2,7 +2,7 @@
 
 一个**可读的 LangGraph 风格 agent 编排内核**，配一个网页工作台和一份能回放、diff、时间旅行的 trace。
 
-它想回答的问题不是「怎么把 agent 跑起来」——而是：
+它想回答的问题不是「怎么把 agent 跑起来」，而是：
 
 > 一个 agent 框架在两次 `await` 之间，到底替你做了什么决定？
 
@@ -18,9 +18,9 @@
 
 三条设计原则（详见 [DESIGN.md](DESIGN.md)）：
 
-1. **Trace 是唯一事实来源** —— 状态在哪、谁写了什么、路由为什么这样选、checkpoint 何时落盘，全部只通过事件表达，没有旁路。
-2. **UI 是 trace 的纯函数** —— 渲染器只吃 `list[Event]`，从不 import `graph` / `runtime`。这是验收标准，不是洁癖。
-3. **回放不需要重跑 LLM** —— 第 k 步的界面状态只是「前 k 条事件」的函数。拖进度条、单步、跳转全部零成本，只有真正点「运行」才调模型。
+1. **Trace 是唯一事实来源**：状态在哪、谁写了什么、路由为什么这样选、checkpoint 何时落盘，全部只通过事件表达，没有旁路。
+2. **UI 是 trace 的纯函数**：渲染器只吃 `list[Event]`，从不 import `graph` / `runtime`。这是验收标准，不是洁癖。
+3. **回放不需要重跑 LLM**：第 k 步的界面状态只是「前 k 条事件」的函数。拖进度条、单步、跳转全部零成本，只有真正点「运行」才调模型。
 
 ---
 
@@ -71,7 +71,7 @@ g.set_entry("agent")
 
 ### 2. JSON spec（DSL）
 
-一个 JSON 文件就是整个程序，`lens_harness/dsl.py` 把它编译成普通的 `StateGraph`——trace、checkpoint、diff 全部照旧，编排只是一个新入口，不是新内核：
+一个 JSON 文件就是整个程序，`lens_harness/dsl.py` 把它编译成普通的 `StateGraph`，trace、checkpoint、diff 全部照旧，编排只是一个新入口，不是新内核：
 
 ```jsonc
 {
@@ -90,7 +90,7 @@ g.set_entry("agent")
 | `tools` | 工具注册表：`builtin:calculator`、`builtin:word_count`、`python:module:func`，或 `{"code": "..."}` 内联函数体 |
 | `edges` | `"节点": "目标"` 静态边，或 `{"condition": "tool_call" / "python:mod:fn" / {"code":...}, "then": {key: 目标}}` 条件边；`"__end__"` 结束 |
 | `entry` | 入口节点 |
-| `llm` | `"spec": "mock"` 或内联脚本 `"replies": [...]` / `"script": [{...}]`——离线可复现 |
+| `llm` | `"spec": "mock"` 或内联脚本 `"replies": [...]` / `"script": [{...}]`，离线可复现 |
 
 spec 问题（未知类型、边指向幽灵节点、无法导入的 `module:func`）编译期抛 `SpecError`，消息带出错 JSON 路径（如 `edges.a.then.tools: target node 'ghost' is not declared`），绝不静默降级。完整示例见 `examples/calc-agent.json`、`examples/approval-flow.json`。
 
@@ -110,33 +110,33 @@ spec 问题（未知类型、边指向幽灵节点、无法导入的 `module:fun
 | `set_llm {provider, model, key, base_url}` | 配置模型厂商（支持自定义 OpenAI 兼容端点） |
 | `resume {checkpoint_id, decision}` | 审批续跑（approve / reject） |
 
-**自然输入**：输入框直接打「帮我算 17*23」，纯文本会自动落到编排里第一个未被写入的字符串通道——新手路径完全不需要写 JSON。
+**自然输入**：输入框直接打「帮我算 17*23」，纯文本会自动落到编排里第一个未被写入的字符串通道，新手完全不用写 JSON。
 
-**拖拽 builder**：lens 面板的「编排」按钮打开画布——节点卡拖放、点端口连线、属性面板改名称/描述/通道/set，「应用到编排」整替换 spec；空画布会在画布内直接提示。
+**拖拽 builder**：lens 面板的「编排」按钮打开画布：节点卡拖放、点端口连线、属性面板改名称/描述/通道/set，「应用到编排」整替换 spec；空画布会在画布内直接提示。
 
 ### 模型配置与 key 持久化
 
-设置弹窗选厂商、填 model / key，或自定义端点（base_url）；「拉取模型列表」可在线查询该厂商的可用模型并筛选。key 落盘在 `<trace_dir>/.llm-config.json`（权限 0600，**不回显**到聊天或任何状态里），服务重启自动恢复——自定义厂商的 base_url 与 key 一并保存重注册，不会出现「重启后不认识厂商」。
+设置弹窗选厂商、填 model / key，或自定义端点（base_url）；「拉取模型列表」可在线查询该厂商的可用模型并筛选。key 落盘在 `<trace_dir>/.llm-config.json`（权限 0600，**不回显**到聊天或任何状态里），服务重启自动恢复；自定义厂商的 base_url 与 key 一并保存重注册，不会出现「重启后不认识厂商」。
 
 ---
 
 ## 模板（12 个）
 
-每个模板是一个可跑的编排 + 一课。无 key 时走 MockLLM 照样完整跑通；配了真实厂商即走真模型：
+每个模板是一份可运行的编排，各自演示一个模式。无 key 时走 MockLLM 照样完整跑通；配了真实厂商即走真模型：
 
 | 模板 | 一句话 | 拆开看 |
 | --- | --- | --- |
-| `sequential` | 一条直通流水线 | 单个 transform 节点把输入改写进输出通道——最小的图 |
-| `graph_state` | 认识通道与 reducer | 结果怎么攒：`split` 写 `out`（**overwrite**：新值顶掉旧值，只留最后一次），`logit` 写 `log`（**add**：越攒越多）——运行两次就能看出区别 |
-| `llm_tool_loop` | 工具循环 | agent 想算数就发 `TOOL: calculator \| 17*23`，tools 节点执行后回到 agent，直到 `FINAL:` 给出答案——`condition: tool_call` 条件边驱动 |
+| `sequential` | 一条直通流水线 | 单个 transform 节点把输入改写进输出通道，最小的图 |
+| `graph_state` | 认识通道与 reducer | 结果怎么攒：`split` 写 `out`（**overwrite**：新值顶掉旧值，只留最后一次），`logit` 写 `log`（**add**：越攒越多）。运行两次就能看出区别 |
+| `llm_tool_loop` | 工具循环 | agent 想算数就发 `TOOL: calculator \| 17*23`，tools 节点执行后回到 agent，直到 `FINAL:` 给出答案；`condition: tool_call` 条件边驱动 |
 | `approval` | 人工审批 | `interrupt` 节点暂停整次运行等你在界面上点「批准/拒绝」，`resume_into` 决定恢复后走哪条路 |
-| `supervisor` | 主管分派 | 路由节点从任务队列取下一项交给工人节点执行，队列清空才结束——一个路由函数 + 轮数上限 |
+| `supervisor` | 主管分派 | 路由节点从任务队列取下一项交给工人节点执行，队列清空才结束；一个路由函数 + 轮数上限 |
 | `reflection` | 反思循环 | 写初稿 → 评审员打分 → 不合格就带着意见重写，通过或到轮数上限为止 |
 | `plan_execute` | 先规划后执行 | planner 把目标拆成步骤清单，executor 每轮做一步、划掉一项 |
 | `map_reduce` | fan-out / fan-in | `map` 节点对清单逐项调用处理函数，结果经 add reducer 收集，最后汇总 |
 | `orchestrator_workers` | 编排套编排 | `subgraph` 节点内嵌另一份 spec 作为子编排执行，inputs/outputs 通道映射负责交接 |
 | `kb_rag` | 最小 RAG | agent 先 `kb_search` 查本地知识库（JSON 文件 + 关键词检索，零依赖），拿着资料再回答 |
-| `master_router` | 完整 agent 形态 | 分类节点按你的输入自动选子编排（工具循环 / 知识库 / 计划执行），以 inline subgraph 真跑分支，答案回流父编排——对话框里只需要说话 |
+| `master_router` | 完整 agent 形态 | 分类节点按你的输入自动选子编排（工具循环 / 知识库 / 计划执行），以 inline subgraph 真跑分支，答案回流父编排；对话框里只需要说话 |
 | `debate` | 多 agent 辩论 | 正反方都是真 LLM 节点：A 立论、B 逐点反驳，条件边交替，轮数由对话中的发言数决定 |
 
 ---
@@ -153,12 +153,12 @@ spec 问题（未知类型、边指向幽灵节点、无法导入的 `module:fun
 
 时间轴是真的时间旅行：
 
-- **拖回去**：视图立刻变成「只重放前 N 条事件」的样子——不是撤销，是用更短的前缀重算，拖到哪都自洽。
-- **播放**：教学化节拍（550ms/步，生成中的 token 流合并为一步——agent 的一次生成本质上是一个事件）；手动拖动仍可逐事件细看。
+- **拖回去**：视图立刻变成「只重放前 N 条事件」的样子。不是撤销，是用更短的前缀重算，拖到哪都自洽。
+- **播放**：教学化节拍（550ms/步，生成中的 token 流合并为一步，因为 agent 的一次生成本质上是一个事件）；手动拖动仍可逐事件细看。
 - **图自由移动**：画布可拖拽平移（grab 光标）、缩放（缩放的是布局盒本身，滚动区随缩放增长，永远有余量）。
 - **键盘**：`←`/`→` 单步，空格播放，`End` 跳最新。
 
-**回放零成本**：lens 纯读 trace JSONL，不重调任何模型——看十遍和看一遍的价格一样。`--follow` 可看一段正在写入的 trace（live 模式）；刷新页面不重复事件（`seq` 稠密 + `Last-Event-ID` 续传）。
+**回放零成本**：lens 纯读 trace JSONL，不重调任何模型，看十遍和看一遍的成本一样。`--follow` 可看一段正在写入的 trace（live 模式）；刷新页面不重复事件（`seq` 稠密 + `Last-Event-ID` 续传）。
 
 ---
 
@@ -209,7 +209,7 @@ python3 -m lens_harness run examples.agent:build --llm deepseek:deepseek-chat
 
 **内联代码**：`python` 节点接受 `code` 字段（以 `state`/`ctx` 为作用域，`return` patch dict，与 `fn` 互斥）；条件边接受 `"condition": {"code": "return 'b' if state.get('n') else 'end'"}`。
 
-**本地知识库**：一个 JSON 文件（默认 `~/.lens-kb/kb.json`，`LENS_KB_PATH` 可改）。工具三件套：`kb_write` 存文档、`kb_search` 关键词检索、`kb_graph` 输出知识图谱。图谱是**派生的、不存储的**——正文里每个 `[[Target]]` 双链就是一条有向边，写文档图谱自动生长。
+**本地知识库**：一个 JSON 文件（默认 `~/.lens-kb/kb.json`，`LENS_KB_PATH` 可改）。工具三件套：`kb_write` 存文档、`kb_search` 关键词检索、`kb_graph` 输出知识图谱。图谱是**派生的、不存储的**：正文里每个 `[[Target]]` 双链就是一条有向边，写文档图谱自动生长。
 
 ---
 
@@ -244,7 +244,7 @@ lens_harness/
 ├── state.py       # channel、reducer（overwrite/add/add_unique/merge_dict）、patch
 ├── graph.py       # StateGraph 声明与编译、NodeContext、START/END
 ├── runtime.py     # superstep 循环（整套东西的心脏）
-├── checkpoint.py  # Checkpoint / CheckpointStore——时间旅行靠它
+├── checkpoint.py  # Checkpoint / CheckpointStore，时间旅行靠它
 ├── dsl.py         # JSON spec → StateGraph，SpecError 带 JSON 路径
 ├── studio.py      # Studio 会话：命令 → 改 spec → run_spec；12 模板；工具管理
 ├── serve.py       # SSE 推 trace；/studio、/lens、/compare、/api/diff 路由
@@ -253,7 +253,7 @@ lens_harness/
 ├── llm.py         # Mock / OpenAI 兼容 / Recording
 ├── plugins.py     # 插件注册表 + plugins/（kb、web_search、clock、shout）
 ├── cli.py         # run / show / dag / summary / checkpoints / state / watch / diff / serve
-└── web/           # index.html（lens）、studio.html、compare.html、docs.html——全部单文件零依赖
+└── web/           # index.html（lens）、studio.html、compare.html、docs.html，全部单文件零依赖
 examples/          # agent.py、approval.py、studio_routers.py、JSON spec 示例
 tests/             # 六套契约测试，纯标准库断言
 DESIGN.md          # 设计文档（12 章 + 已知落差自查）
@@ -261,7 +261,7 @@ DESIGN.md          # 设计文档（12 章 + 已知落差自查）
 
 源码阅读顺序：`events.py` → `state.py` → `graph.py` → `runtime.py` → `checkpoint.py` → `render.py` → `serve.py` → `web/index.html`。前六个看机制怎么跑，后两个看同一份事件怎么变成眼睛能看到的东西。
 
-**页面纯度**：`web/` 里的页面不 import 内核——只通过 HTTP/SSE 拿 trace。`test_serve.py` 用「在 HTML 文本里 grep 内核符号」这种最笨的办法钉住这条线。
+**页面纯度**：`web/` 里的页面不 import 内核，只通过 HTTP/SSE 拿 trace。`test_serve.py` 用「在 HTML 文本里 grep 内核符号」这种最笨的办法钉住这条线。
 
 ### CLI 命令速查
 
@@ -279,7 +279,7 @@ DESIGN.md          # 设计文档（12 章 + 已知落差自查）
 
 ## 部署与安全
 
-- 默认只绑 `127.0.0.1`；绑 `0.0.0.0` 会打一行警告——**Studio 没有认证**，会写文件、执行编排引用的函数，只应在回环地址或可信网络暴露。
+- 默认只绑 `127.0.0.1`；绑 `0.0.0.0` 会打一行警告：**Studio 没有认证**，会写文件、执行编排引用的函数，只应在回环地址或可信网络暴露。
 - 会话在进程内存里（单用户设计）；模型配置（`.llm-config.json`，0600）与已保存编排落盘，重启不丢。
 - 生产部署参考：固定目录 + systemd 托管 `serve`，重启即加载落盘的模型配置。
 
@@ -293,13 +293,13 @@ python3 -m tests.test_compare                             # 8 项对比契约
 python3 -m unittest tests.test_dsl tests.test_studio      # 26 + 33 项 DSL / Studio 契约
 ```
 
-不用 pytest，全是标准库断言。测试即契约——特别推荐 `test_parallel_writes_accumulate_not_overwrite`（并行写经 reducer 累加）、`test_every_event_validates_and_seq_is_dense`（`seq` 稠密）、`test_replay_state_at_rebuilds_state_from_trace_alone`（回放不重跑）。
+不用 pytest，全是标准库断言。测试即契约。特别推荐 `test_parallel_writes_accumulate_not_overwrite`（并行写经 reducer 累加）、`test_every_event_validates_and_seq_is_dense`（`seq` 稠密）、`test_replay_state_at_rebuilds_state_from_trace_alone`（回放不重跑）。
 
 ---
 
 ## 设计文档
 
-完整的设计推导——事件契约、状态模型、页面纯度、与 LangGraph 的对照、明确不做的清单、已知落差自查——见 [DESIGN.md](DESIGN.md)。
+完整的设计推导（事件契约、状态模型、页面纯度、与 LangGraph 的对照、明确不做的清单、已知落差自查）见 [DESIGN.md](DESIGN.md)。
 
 ## License
 
