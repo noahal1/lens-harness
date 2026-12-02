@@ -807,7 +807,7 @@
     </div>
     <div id="bcanvas"><svg id="bwires"></svg></div>
     <div id="bprops" hidden>
-      <h4 id="bpropsTitle">节点属性</h4>
+      <h4 id="bpropsTitle">节点属性<button id="bpropsClose" title="关闭（Esc 也可）" style="float:right;border:none;background:none;cursor:pointer;color:var(--ink-3);padding:2px;display:flex"></button></h4>
       <label>名称</label><input id="bpname" class="rt-input">
       <label>说明</label><input id="bpdesc" class="rt-input">
       <label>类型</label><select id="bptype" class="rt-input"></select>
@@ -1466,6 +1466,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var n = spec.nodes[name];
       var p = bSeedPos(name, i);
       B.nodes.push({ name: name, type: n.type || n.kind || "transform",
+                     fn: n.fn || "",
                      desc: n.desc || n.description || "", set: n.set || {},
                      system: n.system || "", question: n.question || "",
                      resume_into: n.resume_into || "", code: n.code || "",
@@ -1514,7 +1515,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         if (n.name === "__start__" || n.name === "__end__") return;
         var p = bSeedPos(n.name, i);
         B.nodes.push({ name: n.name, type: (n.tags && n.tags[0]) || "transform",
-                       desc: n.description || "", set: {},
+                       desc: n.description || "", set: {}, fn: n.fn || "",
                        x: p.x, y: p.y });
       });
       (g.edges || []).forEach(function (e) {
@@ -1749,6 +1750,10 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     if (n.type === "transform" || n.type === "map") {
       h += '<label>写通道（set，JSON）</label><textarea id="bpset" spellcheck="false" placeholder=\'{\"out\": \"got: {x}\"}\'>' +
            bEscAttr(JSON.stringify(n.set || {}, null, 1)) + '</textarea>';
+      if (n.type === "transform") {
+        /* external fn reference: visible and editable even when the template shipped one */
+        h += '<label>外部函数（fn，module:func，可选——填了则优先于 set）</label><input id="bpfn" class="rt-input" value="' + bEscAttr(n.fn || "") + '" placeholder="my_module:my_func">';
+      }
       if (n.type === "map") {
         h += '<label>列表通道（over）</label><input id="bpover" class="rt-input" value="' + bEscAttr(n.over || "") + '">';
         h += '<label>结果通道（into）</label><input id="bpinto" class="rt-input" value="' + bEscAttr(n.into || "") + '">';
@@ -1827,6 +1832,10 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       bProps(); bWires();
     });
   }
+  document.getElementById("bpropsClose").innerHTML = icon("x", 14);
+  document.getElementById("bpropsClose").addEventListener("click", function () {
+    document.getElementById("bprops").hidden = true; B.sel = null; bPaint();
+  });
   ["bpname", "bpdesc", "bptype"].forEach(function (id) {
     document.getElementById(id).addEventListener("change", function () {
       var n = B.nodes.find(function (x) { return x.name === B.sel; });
@@ -1888,6 +1897,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
                 over: n.over || "", into: n.into || "" };
       } else if (n.type === "subgraph") {
         cfg = { type: "subgraph", desc: n.desc, spec: "child.json" };
+      } else if (n.type === "transform" && n.fn) {
+        /* external function beats the declarative set — emitted as python/fn */
+        cfg = { type: "python", desc: n.desc, fn: n.fn };
       } else {  /* transform and anything unknown */
         cfg = { type: "transform", desc: n.desc, set: n.set || {} };
       }
