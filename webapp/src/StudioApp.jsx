@@ -19,6 +19,7 @@ const TPL_LIST = [
 
 /* inline lucide icons (subset the studio chrome needs) */
 const ICONS = {
+  pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
   settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
@@ -120,6 +121,8 @@ export default function StudioApp() {
   const [orchMenuPos, setOrchMenuPos] = useState({ left: 12, bottom: 90 })
   const [zoomed, setZoomed] = useState(false)
   const [lensClosed, setLensClosed] = useState(false)
+  const [realLlm, setRealLlm] = useState(false)
+  const [tplEdit, setTplEdit] = useState(null)
   // zoom state must land on <body> for the CSS collapse rules to apply
   useEffect(() => {
     document.body.classList.toggle('zoomed', zoomed)
@@ -459,6 +462,21 @@ export default function StudioApp() {
     setLlmStatus({ text: t('clearedModel'), ok: false })
   }
 
+  const saveTplEdit = async () => {
+    if (!tplEdit) return
+    const p = { cmd: 'edit_template', name: tplEdit.orig }
+    if (tplEdit.name && tplEdit.name !== tplEdit.orig) p.set_name = tplEdit.name
+    if (tplEdit.cat != null) p.cat = tplEdit.cat
+    if (tplEdit.desc != null) p.desc = tplEdit.desc
+    if (tplEdit.desc_en != null) p.desc_en = tplEdit.desc_en
+    const res = await api(p)
+    if (res.ok !== false) {
+      setTplEdit(null)
+      const t2 = await api({ cmd: 'templates' })
+      if (t2.templates) setTpls(Object.entries(t2.templates).map(([name, v]) => ({ name, ...v })))
+    }
+  }
+
   const toggleRealLlm = async () => {
     const on = !realLlm
     const res = await api({ cmd: 'real_llm', on })
@@ -629,7 +647,17 @@ export default function StudioApp() {
                       title={(zh ? tp.desc : (tp.desc_en || tp.desc)) + '\n' + (zh ? '默认输入: ' : 'default input: ') + JSON.stringify(tp.input || {})}
                       onClick={() => pickTemplate(tp)}
                     >
-                      <span className="tpl-name"><Ic name={TPL_ICON[tp.name] || 'puzzle'} /> {tp.name}</span>
+                      <span className="tpl-name">
+                        <Ic name={TPL_ICON[tp.name] || 'puzzle'} /> {tp.name}
+                        <span
+                          className="tpl-edit"
+                          title={zh ? '编辑名称/分类/描述' : 'edit name/category/description'}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            setTplEdit({ orig: tp.name, name: tp.name, cat: tp.cat || '', desc: tp.desc || '', desc_en: tp.desc_en || '' })
+                          }}
+                        ><Ic name="pencil" /></span>
+                      </span>
                       <span className="tpl-desc">{(zh ? tp.desc : (tp.desc_en || tp.desc) || '').slice(0, 30)}</span>
                     </button>
                   ))}
@@ -846,6 +874,35 @@ export default function StudioApp() {
 
       {lensClosed && hasTrace && (
         <button id="reopenLens" onClick={() => setLensClosed(false)}>{t('showLens')}</button>
+      )}
+
+      {tplEdit && (
+        <div className="tpl-edit-dia">
+          <div className="settings-dialog tpl-edit-card">
+            <div className="settings-head">
+              <b>{zh ? '编辑模板' : 'Edit template'}</b>
+              <button className="x" onClick={() => setTplEdit(null)}>×</button>
+            </div>
+            {[
+              [zh ? '名称' : 'Name', 'name'],
+              [zh ? '分类' : 'Category', 'cat'],
+              [zh ? '描述' : 'Description', 'desc'],
+              [zh ? '描述（英文）' : 'Description (EN)', 'desc_en'],
+            ].map(([label, k]) => (
+              <label key={k} className="tpl-edit-row">
+                <span>{label}</span>
+                <input
+                  value={tplEdit[k]}
+                  onChange={(e) => setTplEdit({ ...tplEdit, [k]: e.target.value })}
+                />
+              </label>
+            ))}
+            <div className="tpl-edit-actions">
+              <button className="act primary" onClick={saveTplEdit}>{zh ? '保存' : 'Save'}</button>
+              <button className="act" onClick={() => setTplEdit(null)}>{zh ? '取消' : 'Cancel'}</button>
+            </div>
+          </div>
+        </div>
       )}
 
       {settingsOpen && (

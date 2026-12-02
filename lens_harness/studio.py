@@ -484,10 +484,19 @@ class StudioSession:
 
     def _cmd_templates(self, payload: dict) -> dict:
         """List the built-in templates with descriptions — for the UI buttons."""
+        ov = self._load_overrides()
         listing = {name: {"desc": t.get("desc", ""), "desc_en": t.get("desc_en", ""),
                           "cat": t.get("cat", ""), "input": t.get("input", {}),
                           "saved": False}
                    for name, t in _TEMPLATES.items()}
+        renamed_from = {o.get("name"): k for k, o in ov.items() if o.get("name")}
+        for name, o in ov.items():
+            if name in listing:
+                disp = {k: v for k, v in o.items() if v}
+                target = disp.get("name") or name
+                entry = listing.pop(name)
+                entry.update(disp)
+                listing[target] = entry
         d = self._saved_dir()
         for fn in sorted(os.listdir(d)):
             if fn.endswith(".json"):
@@ -501,6 +510,31 @@ class StudioSession:
                     continue
         return {"ok": True, "templates": listing, "spec": self.spec,
                 "runs": self.runs, "cur": getattr(self, "cur_template", None)}
+
+    def _cmd_edit_template(self, payload: dict) -> dict:
+        """Rename/relabel a BUILT-IN template's display fields: {name, set_name?,
+        desc?, desc_en?, cat?}. Renames point `name` at a new key; the original
+        stays runnable and the override lives in template_overrides.json."""
+        name = payload.get("name")
+        if name not in _TEMPLATES:
+            raise ValueError(f"没有叫 {name!r} 的内置模板")
+        ov = self._load_overrides()
+        o = ov.get(name) or {}
+        new_name = str(payload.get("set_name") or "").strip()
+        if new_name and new_name != name:
+            if new_name in _TEMPLATES or any(
+                    (ov.get(k) or {}).get("name") == new_name for k in ov):
+                raise ValueError(f"模板名 {new_name!r} 已被占用")
+            o["name"] = new_name  # overrides stay keyed by the ORIGINAL id
+        for k in ("desc", "desc_en", "cat"):
+            v = payload.get(k)
+            if isinstance(v, str) and v.strip():
+                o[k] = v.strip()
+        if o:
+            ov[name] = o
+        self._save_overrides(ov)
+        self.say("user", f"已更新模板「{name}」的展示信息")
+        return {"ok": True, "overrides": ov}
 
     def _cmd_reset(self, payload: dict) -> dict:
         self.spec = None
@@ -949,6 +983,20 @@ class StudioSession:
         d = os.path.join(self.trace_dir, "saved")
         os.makedirs(d, exist_ok=True)
         return d
+
+    def _overrides_path(self) -> str:
+        return os.path.join(self.trace_dir, "template_overrides.json")
+
+    def _load_overrides(self) -> dict:
+        try:
+            with open(self._overrides_path(), encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:
+            return {}
+
+    def _save_overrides(self, ov: dict) -> None:
+        with open(self._overrides_path(), "w", encoding="utf-8") as fh:
+            json.dump(ov, fh, ensure_ascii=False, indent=2)
 
     def _safe_name(self, name: str) -> str:
         import re as _re
