@@ -430,6 +430,30 @@
   #bprops .bfield { font-size:10.5px; color:var(--ink-3); margin-top:2px; }
   #bprops .danger { color:var(--bad); border-color:var(--bad); background:transparent; margin-top:14px; width:100%; height:28px;
       border-radius:var(--rt-radius); cursor:pointer; font:500 12.5px var(--sans); }
+  /* ---- inline python code editor: highlight layer behind a clear textarea ---- */
+  .code-edit { position:relative; margin-top:3px; border:1px solid var(--line-2); border-radius:var(--rt-radius);
+      background:#fbfcfd; overflow:hidden; }
+  .code-edit textarea, .code-edit pre { margin:0; padding:6px 8px; font-family:var(--mono); font-size:11.5px;
+      line-height:1.55; letter-spacing:0; tab-size:4; white-space:pre; word-wrap:normal; overflow:auto;
+      border:none; background:none; box-sizing:border-box; width:100%; min-height:110px; }
+  .code-edit textarea { display:block; resize:vertical; overflow:hidden;
+      color:transparent; caret-color:var(--ink); position:relative; z-index:2; outline:none;
+      -webkit-text-fill-color:transparent; }
+  .code-edit textarea::selection { background:rgba(0,130,109,.22); -webkit-text-fill-color:transparent; }
+  .code-edit pre { position:absolute; top:0; left:0; right:0; bottom:auto; height:100%; z-index:1;
+      pointer-events:none; color:var(--ink); overflow:hidden; }
+  .code-edit .tok-kw { color:#7c3aed; font-weight:600; }
+  .code-edit .tok-str { color:#0a7d5c; }
+  .code-edit .tok-com { color:#9aa1a9; font-style:italic; }
+  .code-edit .tok-num { color:#b25e09; }
+  .code-edit .tok-fn { color:#1d4ed8; }
+  .code-edit .code-bar { display:flex; align-items:center; gap:6px; padding:3px 6px; background:var(--panel);
+      border-top:1px solid var(--line); position:relative; z-index:3; }
+  .code-edit .code-bar button { border:1px solid var(--gray-a5); background:#fff; color:var(--ink);
+      border-radius:var(--rt-radius); padding:0 8px; height:22px; font:500 11px var(--sans); cursor:pointer;
+      display:inline-flex; align-items:center; gap:4px; }
+  .code-edit .code-bar button:hover { border-color:var(--accent-solid); color:var(--accent-solid); }
+  .code-edit .code-bar .csaved { font-size:10px; color:var(--ink-3); margin-left:auto; }
   #bprops .danger:hover { background:var(--bad-bg); }
 
   /* ---------- inspector (de-emphasized: state strip on the graph is primary) ---------- */
@@ -1389,6 +1413,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   /* ---- inline icon set (Lucide path data, ISC license, embedded - no CDN) ---- */
   var ICONS = {
     plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/>',
     trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
     pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.108a.5.5 0 0 0 .623.622l4.108-1.321a2 2 0 0 0 .83-.49z"/>',
     save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/>',
@@ -1731,6 +1756,94 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     }
   });
   function bEscAttr(s) { return esc(String(s == null ? "" : s)); }
+
+  /* ---- inline python: syntax highlight + light auto-format ---- */
+  var PY_KW = /\b(False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b/;
+  function pyHighlight(src) {
+    /* tokenize in one pass; HTML-escape each chunk so the highlight layer
+       always matches the textarea text exactly */
+    var out = "", i = 0, s = String(src == null ? "" : src);
+    while (i < s.length) {
+      var rest = s.slice(i);
+      var m;
+      if ((m = rest.match(/^#[^\n]*/))) { out += '<span class="tok-com">' + esc(m[0]) + '</span>'; i += m[0].length; continue; }
+      if ((m = rest.match(/^(f|r|rf|fr)?("""|[\'"])/))) {
+        var q = m[2], fpre = m[1] || "", end = s.indexOf(q, i + m[0].length);
+        if (end < 0) end = s.length;
+        if (q.length === 3) end = s.indexOf(q, i + m[0].length); end = (end < 0) ? s.length : end + q.length;
+        out += '<span class="tok-str">' + esc(s.slice(i, end)) + '</span>'; i = end; continue;
+      }
+      if ((m = rest.match(/^\b(def|class)\s+([A-Za-z_]\w*)/))) {
+        out += '<span class="tok-kw">' + m[1] + '</span> <span class="tok-fn">' + esc(m[2]) + '</span>'; i += m[0].length; continue;
+      }
+      if ((m = rest.match(/^\b\d+(\.\d+)?\b/))) { out += '<span class="tok-num">' + esc(m[0]) + '</span>'; i += m[0].length; continue; }
+      if ((m = rest.match(/^\b(False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b/))) { out += '<span class="tok-kw">' + esc(m[0]) + '</span>'; i += m[0].length; continue; }
+      out += esc(s[i]); i += 1;
+    }
+    return out;
+  }
+  function pyFormat(src) {
+    /* light formatter: strip trailing ws, normalize indentation to 4-space
+       steps from leading structure, collapse >1 blank lines, trim edges */
+    var lines = String(src == null ? "" : src).replace(/\t/g, "    ").split("\n");
+    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+    var out = [], depth = 0, blanks = 0;
+    lines.forEach(function (raw) {
+      var line = raw.replace(/\s+$/, "");
+      var t = line.trim();
+      if (!t) { if (out.length) blanks += 1; return; }
+      if (depth && /^(return|raise|pass|break|continue)\b/.test(t)) { /* keep depth */ }
+      if (/^(elif|else|except|finally)\b/.test(t)) depth = Math.max(0, depth - 1);
+      if (blanks && out.length) { out.push(""); }
+      blanks = 0;
+      out.push("    ".repeat(depth) + t.replace(/\s+([,:])$/, "$1").replace(/\s{2,}/g, " "));
+      var opens = (t.match(/\(|\[|\{/g) || []).length, closes = (t.match(/\)|\]|\}/g) || []).length;
+      if (/:\s*$/.test(t) && opens <= closes) depth += 1;
+      else if (/^(return|raise|pass|break|continue)\b/.test(t) && depth) depth = Math.max(0, depth - 1);
+      depth = Math.max(0, depth + closes - opens);
+    });
+    return out.join("\n") + "\n";
+  }
+  /* build the highlighted editor: textarea (transparent text) over pre (colors) */
+  function codeEditor(id, value, onInput) {
+    var wrap = document.createElement("div");
+    wrap.className = "code-edit";
+    var pre = document.createElement("pre");
+    var ta = document.createElement("textarea");
+    ta.id = id; ta.spellcheck = false; ta.value = value == null ? "" : value;
+    function sync() {
+      pre.innerHTML = pyHighlight(ta.value) + "\n";
+      pre.style.height = ta.scrollHeight + "px";
+    }
+    ta.addEventListener("scroll", function () { pre.style.top = (-ta.scrollTop) + "px"; });
+    ta.addEventListener("input", function () { sync(); onInput && onInput(ta.value); });
+    /* Tab inserts spaces instead of leaving the field */
+    ta.addEventListener("keydown", function (e) {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        var st = ta.selectionStart, en = ta.selectionEnd;
+        ta.value = ta.value.slice(0, st) + "    " + ta.value.slice(en);
+        ta.selectionStart = ta.selectionEnd = st + 4;
+        sync(); onInput && onInput(ta.value);
+      }
+    });
+    var bar = document.createElement("div");
+    bar.className = "code-bar";
+    var fmt = document.createElement("button");
+    fmt.type = "button";
+    fmt.innerHTML = icon("sparkles", 12) + (tLang() === "zh" ? "格式化" : "Format");
+    fmt.title = "自动缩进 / 去行尾空白 / 合并空行";
+    fmt.addEventListener("click", function () {
+      ta.value = pyFormat(ta.value); sync(); onInput && onInput(ta.value);
+    });
+    var saved = document.createElement("span");
+    saved.className = "csaved";
+    saved.textContent = tLang() === "zh" ? "改动即保存" : "saved as you type";
+    bar.appendChild(fmt); bar.appendChild(saved);
+    wrap.appendChild(pre); wrap.appendChild(ta); wrap.appendChild(bar);
+    sync();
+    return wrap;
+  }
   function bProps() {
     var n = B.nodes.find(function (x) { return x.name === B.sel; });
     if (!n) return;
@@ -1759,7 +1872,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         h += '<label>结果通道（into）</label><input id="bpinto" class="rt-input" value="' + bEscAttr(n.into || "") + '">';
         h += '<label>处理函数（fn，module:func）</label><input id="bpfn" class="rt-input" value="' + bEscAttr(n.fn || "") + '">';
         /* inline per-item code: visible and editable when the template shipped one */
-        h += '<label>内联处理代码（code，对每项执行；填了则优先于 fn）</label><textarea id="bpmapcode" spellcheck="false" placeholder="return item.upper()">' + bEscAttr(n.code || "") + '</textarea>';
+        h += '<label>内联处理代码（code，对每项执行；填了则优先于 fn）</label><div id="bpmapcodeSlot"></div>';
       }
     } else if (n.type === "llm") {
       h += '<label>系统提示词（system）</label><textarea id="bpsystem" spellcheck="false">' + bEscAttr(n.system || "") + '</textarea>';
@@ -1771,7 +1884,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       h += '<label>审批问题（question）</label><input id="bpquestion" class="rt-input" value="' + bEscAttr(n.question || "") + '" placeholder="要执行这个操作吗？">';
       h += '<label>批准后继续到（resume_into）</label><input id="bpresume" class="rt-input" value="' + bEscAttr(n.resume_into || "") + '" placeholder="节点名">';
     } else if (n.type === "python") {
-      h += '<label>内联代码（code，return 补丁 dict）</label><textarea id="bpcode" spellcheck="false" placeholder="return {\"out\": state.get(\"x\", \"\")}">' + bEscAttr(n.code || "") + '</textarea>';
+      h += '<label>内联代码（code，return 补丁 dict）</label><div id="bpcodeSlot"></div>';
       h += '<div class="bfield">或者填 fn: module:func 引用外部函数</div>';
       h += '<label>外部函数（fn，module:func）</label><input id="bpfn" class="rt-input" value="' + bEscAttr(n.fn || "") + '">';
     } else if (n.type === "subgraph") {
@@ -1803,12 +1916,18 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     if (qEl) qEl.addEventListener("change", function () { n.question = qEl.value; });
     var rEl = document.getElementById("bpresume");
     if (rEl) rEl.addEventListener("change", function () { n.resume_into = rEl.value.trim(); });
-    var cEl = document.getElementById("bpcode");
-    if (cEl) cEl.addEventListener("change", function () { n.code = cEl.value; });
+    var codeSlot = document.getElementById("bpcodeSlot");
+    if (codeSlot) {
+      var ce = codeEditor("bpcode", n.code || "", function (v) { n.code = v; });
+      codeSlot.parentNode.replaceChild(ce, codeSlot);
+    }
     var fnEl = document.getElementById("bpfn");
     if (fnEl) fnEl.addEventListener("change", function () { n.fn = fnEl.value.trim(); });
-    var mcEl = document.getElementById("bpmapcode");
-    if (mcEl) mcEl.addEventListener("change", function () { n.code = mcEl.value; });
+    var mcSlot = document.getElementById("bpmapcodeSlot");
+    if (mcSlot) {
+      var mce = codeEditor("bpmapcode", n.code || "", function (v) { n.code = v; });
+      mcSlot.parentNode.replaceChild(mce, mcSlot);
+    }
     var ovEl = document.getElementById("bpover");
     if (ovEl) ovEl.addEventListener("change", function () { n.over = ovEl.value.trim(); });
     var inEl = document.getElementById("bpinto");
