@@ -425,6 +425,7 @@ export default function StudioApp() {
         setLlmModel(st.llm.model)
         setLlmStatus({ text: '✓ ' + st.llm.provider + ':' + st.llm.model, ok: true })
       }
+      if (typeof st.real_llm === 'boolean') setRealLlm(st.real_llm)
     } catch (e) {}
   }, [])
 
@@ -458,6 +459,14 @@ export default function StudioApp() {
     await sendRaw([JSON.stringify({ cmd: 'set_llm', clear: true })])
     setProvider('mock'); setModel('')
     setLlmStatus({ text: t('clearedModel'), ok: false })
+  }
+
+  const toggleRealLlm = async () => {
+    const on = !realLlm
+    const res = await api({ cmd: 'real_llm', on })
+    const msg = (res.messages || []).slice(-1)[0]
+    if (res.ok !== false) setRealLlm(on)
+    setLlmStatus({ text: (msg && msg.text) || (on ? 'real llm on' : 'mock'), ok: res.ok !== false })
   }
 
   const fetchModels = async () => {
@@ -891,6 +900,18 @@ export default function StudioApp() {
                   <div className="row" style={{ marginTop: 14 }}>
                     <button className="act primary" onClick={saveLlm}>{t('saveModel')}</button>
                     <button className="act" onClick={clearLlm}>{t('clearModel')}</button>
+                  </div>
+                  <div className="row" style={{ marginTop: 10, alignItems: 'center' }}>
+                    <button
+                      className={'act' + (realLlm ? ' primary' : '')}
+                      onClick={toggleRealLlm}
+                      title={zh ? '模板里标为 LLM 的节点（如反思循环的写稿/评审）切为真实模型调用；关闭则用内置 mock 看结构' : 'Template nodes labeled llm (e.g. draft/critic) run as real model calls; off = built-in mock to inspect structure'}
+                    >
+                      {realLlm ? (zh ? '✓ 已接入真实模型（点击关闭）' : '✓ Real model ON (click to disable)') : (zh ? '接入真实模型' : 'Use real model')}
+                    </button>
+                    <span style={{ fontSize: 11, color: 'var(--gray-9)' }}>
+                      {zh ? '未配置模型时不可用；关闭=确定性 mock，便于看结构' : 'Needs a configured model; off = deterministic mock'}
+                    </span>
                   </div>
                   <div className={'status' + (llmStatus.ok ? ' ok' : '')} id="setStatus">{llmStatus.text}</div>
                 </div>

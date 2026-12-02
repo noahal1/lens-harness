@@ -118,6 +118,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                      "code": "return {'result': f\"done: {state.get('current', '')}\",\n"
                      "        'log': [f\"已处理 {state.get('current', '')}\"]}"},
         },
+        "real_llm": {"work": {"system": "你是工人节点。current 是当前任务，模拟完成它并汇报：输出 JSON {\"result\": \"done: <任务>\", \"log\": [\"已处理 <任务>\"]}"}},
         "entry": "dispatch",
         "edges": {
             "dispatch": {"condition": {"code": "return 'end' if not state.get('tasks') or state.get('rounds', 0) >= 6 else 'work'"},
@@ -144,6 +145,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                         "code": "return {'draft': f\"v{state.get('rounds', 0) + 1}: 修改后的稿子\",\n"
                       "        'rounds': state.get('rounds', 0) + 1}"},
         },
+        "real_llm": {"write": {"system": "你是写作助手。根据评审意见写一份简短初稿（第一次没有意见就写第一版）。只输出初稿正文，50字以内。"}, "rewrite": {"system": "你是写作助手。按照评审意见（notes 通道）修改重写初稿，只输出修改后的正文，50字以内。"}},
         "entry": "write",
         "edges": {
             "write": "critic",
@@ -169,6 +171,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                      "return {'plan': plan, 'results': [f\"已执行 {step}\"],\n"
                      "        'rounds': state.get('rounds', 0) + 1}"},
         },
+        "real_llm": {"planner": {"system": "你是规划助手。把 goal 里的目标拆成 3-5 个清晰步骤，输出 JSON：{\"plan\": [\"步骤1\", \"步骤2\", ...]}。"}},
+
         "entry": "planner",
         "edges": {
             "planner": "step",
@@ -217,6 +221,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                     "code": "results = state.get('results') or []\n"
                   "return {'final': f\"共处理 {len(results)} 项：\" + '；'.join(results)}"},
         },
+        "real_llm": {"work": {"system": "你是逐项处理器。items 是清单，对每一项做简要处理（如概括/扩展一句），输出 JSON {\"results\": [处理后的每项]}。实际执行由 map 节点逐项调用你。"}},
         "entry": "split",
         "edges": {"split": "work", "work": "sum", "sum": "__end__"},
     },
@@ -347,6 +352,7 @@ class StudioSession:
         self.llm_provider: str | None = None
         self.llm_model: str | None = None
         self.llm_key: str | None = None
+        self.real_llm: bool = False  # 「接入真实模型」开关：mock 节点(kind-llm)切真 LLM
         self._load_llm_config()  # survives page refresh AND service restarts
 
     # -- llm config persistence ------------------------------------------
@@ -365,6 +371,7 @@ class StudioSession:
             self.llm_provider = rec.get("provider") or None
             self.llm_model = rec.get("model") or None
             self.llm_key = rec.get("key") or None
+            self.real_llm = bool(rec.get("real_llm"))
             # custom providers are registered in-process at set_llm time; the
             # config file outlives the process, so re-register at boot or the
             # persisted provider name resolves to nothing after a restart.
@@ -384,7 +391,8 @@ class StudioSession:
     def _save_llm_config(self) -> None:
         path = self._llm_config_path()
         rec = {"provider": self.llm_provider, "model": self.llm_model,
-               "key": self.llm_key, "ts": time.time()}
+               "key": self.llm_key, "real_llm": self.real_llm,
+               "ts": time.time()}
         if self.llm_provider:
             from .llm import all_providers
             p = all_providers().get(self.llm_provider)
@@ -541,6 +549,23 @@ class StudioSession:
             f"模型已切换：**{provider}:{model}**（key 已保存在服务器本地，"
             "不会回显；刷新页面、重启服务后仍然生效）")
 
+    def _cmd_real_llm(self, payload: dict) -> dict:
+        """Toggle the「接入真实模型」switch: {"cmd":"real_llm","on":true}.
+
+        When on AND a provider is configured, template nodes that merely wear
+        the llm label (type python, kind llm) run as real LLM calls using the
+        template's real_llm system prompts. Off (or no provider) = mock.
+        """
+        on = bool(payload.get("on"))
+        if on and not self.llm_provider:
+            return {"ok": False, "messages": [{"role": "assistant", "text": "先在设置里配置模型（provider + key），再打开「接入真实模型」。", "error": True}]}
+        self.real_llm = on
+        self._save_llm_config()
+        self.say("user", f"real_llm {'on' if on else 'off'}")
+        if on:
+            return self._ok("已接入真实模型：模板里标为 LLM 的节点现在会真的调用模型（其余确定性节点保持不变）。")
+        return self._ok("已切回内置 mock：所有节点确定性运行，方便看结构。")
+
     def _cmd_providers(self, payload: dict) -> dict:
         """List built-in + user-defined providers (base URLs only, no keys)."""
         from .llm import all_providers, CUSTOM_PROVIDERS
@@ -598,6 +623,7 @@ class StudioSession:
         from .llm import all_providers
         if self.llm_provider:
             return {"ok": True,
+                    "real_llm": self.real_llm,
                     "llm": {"provider": self.llm_provider,
                             "model": self.llm_model, "key_set": True,
                             "persisted": True,
@@ -796,6 +822,20 @@ class StudioSession:
             for _n in (spec.get("nodes") or {}).values():
                 if isinstance(_n, dict) and isinstance(_n.get("spec"), dict):
                     _n["spec"].pop("llm", None)  # nested subgraph mocks too
+            if self.real_llm:
+                # 「接入真实模型」on: template nodes that only PRETEND to be the
+                # model (type python, kind llm) become real llm nodes using the
+                # template's real_llm system prompts; missing entry = leave mock.
+                real = spec.get("real_llm") or {}
+                for _name, _n in (spec.get("nodes") or {}).items():
+                    if (isinstance(_n, dict) and _n.get("type") == "python"
+                            and _n.get("kind") == "llm" and _name in real):
+                        _n = dict(_n)
+                        _n["type"] = "llm"
+                        _n["system"] = real[_name].get("system") or _n.get("desc", "")
+                        _n.pop("code", None)
+                        _n.pop("fn", None)
+                        spec["nodes"][_name] = _n
             import os as _os
             _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
         # dsh-style lifecycle hooks: enabled plugins may inspect/patch the
