@@ -120,6 +120,11 @@ export default function StudioApp() {
   const [orchMenuPos, setOrchMenuPos] = useState({ left: 12, bottom: 90 })
   const [zoomed, setZoomed] = useState(false)
   const [lensClosed, setLensClosed] = useState(false)
+  // zoom state must land on <body> for the CSS collapse rules to apply
+  useEffect(() => {
+    document.body.classList.toggle('zoomed', zoomed)
+    if (zoomed) document.body.classList.remove('sbcollapsed')
+  }, [zoomed])
   const hasTrace = !!lastTrace
 
   const add = useCallback((role, text, extra = {}) => {

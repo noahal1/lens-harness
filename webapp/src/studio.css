@@ -265,7 +265,7 @@ body.lensClosed #right { display: none; }
   line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
 }
 .settings-tabs button:hover { color: var(--gray-12); background: #f5f6f7; }
-.settings-tabs button.active { color: var(--gray-12); font-weight: 600; border-left-color: var(--accent-9); background: var(--accent-a3); }
+.settings-tabs button.active { color: var(--gray-12); font-weight: 600; background: var(--accent-a3); }
 .settings-pane { flex: 1; padding: 20px 26px; overflow: auto; display: none; }
 .settings-pane.active { display: block; }
 .settings-pane .hint { font-size: 12px; line-height: 1.55; color: var(--gray-9); margin: 2px 0 14px; }

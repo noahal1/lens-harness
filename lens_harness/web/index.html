@@ -1464,12 +1464,13 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var i = 0;
     Object.keys(spec.nodes || {}).forEach(function (name) {
       var n = spec.nodes[name];
+      var p = bSeedPos(name, i);
       B.nodes.push({ name: name, type: n.type || n.kind || "transform",
                      desc: n.desc || n.description || "", set: n.set || {},
                      system: n.system || "", question: n.question || "",
                      resume_into: n.resume_into || "", code: n.code || "",
                      max_steps: n.max_steps, fn: n.fn || "",
-                     x: 40 + (i % 4) * 300, y: 60 + Math.floor(i / 4) * 170 });
+                     x: p.x, y: p.y });
       i++;
     });
     Object.keys(spec.edges || {}).forEach(function (src) {
@@ -1494,6 +1495,14 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     setTimeout(function () { if (typeof bWires === "function") bWires(); }, 0);
     return true;
   }
+  function bSeedPos(name, i) {
+    /* keep a node where the user left it across re-opens; new nodes get grid slots */
+    if (!B.posMap) B.posMap = {};
+    if (B.posMap[name]) return { x: B.posMap[name].x, y: B.posMap[name].y };
+    var p = { x: 40 + (i % 4) * 300, y: 60 + Math.floor(i / 4) * 170 };
+    B.posMap[name] = p;
+    return p;
+  }
   function bOpen() {
     /* seed from the currently displayed graph (event-derived) — names/kinds/edges */
     B.nodes = []; B.edges = []; B.conds = {}; B.sel = null; B.extra = {};
@@ -1503,9 +1512,10 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       B.entry = g.entry && g.entry !== "__start__" ? g.entry : "";
       (g.nodes || []).forEach(function (n, i) {
         if (n.name === "__start__" || n.name === "__end__") return;
+        var p = bSeedPos(n.name, i);
         B.nodes.push({ name: n.name, type: (n.tags && n.tags[0]) || "transform",
                        desc: n.description || "", set: {},
-                       x: 40 + (i % 4) * 300, y: 60 + Math.floor(i / 4) * 170 });
+                       x: p.x, y: p.y });
       });
       (g.edges || []).forEach(function (e) {
         if (e.source === "__start__") return;
@@ -1573,8 +1583,12 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       // drag
       d.addEventListener("mousedown", function (ev) {
         if (ev.target.classList.contains("port")) return;
-        B.sel = n.name; B.drag = { n: n, dx: ev.offsetX, dy: ev.offsetY };
-        bPaint(); ev.preventDefault();
+        /* grab offset from the card's own rect — offsetX would be relative to
+           whichever child was hit and makes the node jump on grab */
+        var r = d.getBoundingClientRect();
+        B.sel = n.name; B.drag = { n: n, dx: ev.clientX - r.left, dy: ev.clientY - r.top };
+        document.body.classList.add("drag");
+        ev.preventDefault();
       });
       // link: mousedown on port, mouseup on another node
       d.querySelector(".port").addEventListener("mousedown", function (ev) {
@@ -1706,7 +1720,13 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     if (el) { el.style.left = B.drag.n.x + "px"; el.style.top = B.drag.n.y + "px"; }
     bWires();
   });
-  document.addEventListener("mouseup", function () { if (B.drag) { B.drag = null; document.body.classList.remove("drag"); } });
+  document.addEventListener("mouseup", function () {
+    if (B.drag) {
+      if (!B.posMap) B.posMap = {};
+      B.posMap[B.drag.n.name] = { x: B.drag.n.x, y: B.drag.n.y };
+      B.drag = null; document.body.classList.remove("drag");
+    }
+  });
   function bEscAttr(s) { return esc(String(s == null ? "" : s)); }
   function bProps() {
     var n = B.nodes.find(function (x) { return x.name === B.sel; });

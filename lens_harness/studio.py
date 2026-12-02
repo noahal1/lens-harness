@@ -188,8 +188,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "kb": "agent"},
     },
     "map_reduce": {
-        "desc": "map-reduce：把目标拆成清单逐项并行处理（map 节点 fan-out），结果经 add reducer 收集后汇总（fan-in）",
-        "desc_en": "Map-reduce: split the goal into a list, process each item through a map node (fan-out), collect via the add reducer, then summarize (fan-in).",
+        "desc": "map-reduce：把目标拆成清单逐项并行处理（map 节点 fan-out），结果经 add reducer 收集后汇总（fan-in）——LangGraph 用 send/reducer 实现，无需 Hadoop 式 shuffle",
+        "desc_en": "Map-reduce: split the goal into a list, process each item through a map node (fan-out), collect via the add reducer, then summarize (fan-in) — LangGraph does this with send/reducer, no Hadoop-style shuffle.",
         "input": {"goal": "查找资料 然后 提取要点 然后 写总结"},
         "name": "studio-map-reduce",
         "state": {"goal": "str", "items": ["list[str]", "overwrite"],
