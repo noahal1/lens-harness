@@ -418,6 +418,14 @@
   .bnode.end-node .bhead { background:rgba(28,32,36,.06); border-radius:11px 11px 0 0; }
   .bnode.end-node .bic { background:var(--gray-9); }
   .bnode.end-node .bn { color:var(--ink-2); }
+  .btool-list { display:flex; flex-direction:column; gap:2px; margin-top:4px; }
+  .btool-row { display:flex; align-items:center; gap:6px; font-size:11.5px; padding:3px 4px; border-radius:6px; }
+  .btool-row:hover { background:rgba(15,17,21,.05); }
+  .btool-row .btool-name { flex:1; min-width:0; display:flex; flex-direction:column; overflow:hidden; }
+  .btool-row small { color:var(--ink-2); font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .btool-none { font-size:11px; color:var(--ink-2); padding:2px 4px; }
+  .bpal-mini { border:1px solid var(--line); background:var(--panel); border-radius:6px; font-size:11px; padding:1px 6px; cursor:pointer; }
+  .bpal-mini:hover { border-color:var(--accent-solid); color:var(--accent-solid); }
   #builder svg#bwires { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
   #bwires path { fill:none; stroke:var(--ink-2); stroke-width:2; }
   #bwires path.cond { stroke:var(--violet); stroke-dasharray:6 4; }
@@ -825,6 +833,8 @@
     <div id="bpal">
       <div class="bpal-h">节点类型</div>
       <div id="bpalList"></div>
+      <div class="bpal-h" style="margin-top:14px">自定义工具 <button id="btoolAdd" class="bpal-mini" title="添加一个自定义工具">+</button></div>
+      <div id="btoolList" class="btool-list"></div>
       <div class="bpal-h" style="margin-top:14px">编排</div>
       <label class="bpal-lbl">入口节点</label>
       <select id="bentry" class="rt-input"></select>
@@ -1641,7 +1651,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       if (B.linking) { B.linking = null; bWires(); }
     });
     bPaintPalette();
-    bPaintEntry();
+    bPaintEntry(); bPaintTools();
     bWires();
   }
   /* the fixed END card: every link dropped on it becomes a __end__ edge */
@@ -1685,6 +1695,70 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     [].slice.call(host.querySelectorAll(".bpal-item")).forEach(function (b) {
       b.addEventListener("click", function () { bAdd(b.getAttribute("data-ty")); });
     });
+  }
+  function bPaintTools() {
+    var host = document.getElementById("btoolList");
+    if (!host) return;
+    var tools = (B.extra && B.extra.tools) || {};
+    var names = Object.keys(tools);
+    var html = names.length ? "" : '<div class="btool-none">暂无自定义工具</div>';
+    names.forEach(function (name) {
+      var ref = tools[name];
+      var isCode = typeof ref === "object" && ref && ref.code;
+      var label = isCode ? String(ref.code).split("\n")[0].slice(0, 18) : String(ref).slice(0, 24);
+      html += '<div class="btool-row" data-name="' + esc(name) + '">' +
+        '<span class="btool-name" title="' + esc(isCode ? ref.code : ref) + '"><b>' + esc(name) + '</b><small>' + esc(label) + '</small></span>' +
+        '<button class="bpal-mini" data-act="edit" title="编辑">✎</button>' +
+        '<button class="bpal-mini" data-act="del" title="删除">×</button></div>';
+    });
+    host.innerHTML = html;
+    [].slice.call(host.querySelectorAll(".btool-row")).forEach(function (row) {
+      var name = row.getAttribute("data-name");
+      row.querySelector('[data-act="del"]').addEventListener("click", function () {
+        delete B.extra.tools[name];
+        bPaintTools();
+      });
+      row.querySelector('[data-act="edit"]').addEventListener("click", function () {
+        bToolEditor(name);
+      });
+    });
+    var add = document.getElementById("btoolAdd");
+    if (add && !add.dataset.bound) {
+      add.dataset.bound = "1";
+      add.addEventListener("click", function () { bToolEditor(""); });
+    }
+  }
+  function bToolEditor(name) {
+    var tools = B.extra.tools || (B.extra.tools = {});
+    var cur = name ? tools[name] : "";
+    var isCode = cur && typeof cur === "object";
+    var code = isCode ? cur.code : (typeof cur === "string" && cur.indexOf("code:") === 0 ? cur.slice(5) : "");
+    var ref = (!name || isCode) ? "" : String(cur);
+    var kind = name ? (isCode || (typeof cur === "string" && cur.indexOf("code:") === 0) ? "code"
+              : cur.indexOf("builtin:") === 0 ? "builtin" : "ref") : "code";
+    var old = name;
+    var nm = window.prompt(name ? "工具名（可改名）" : "工具名", name || "my_tool");
+    if (nm === null) return;
+    nm = String(nm).trim();
+    if (!nm) return;
+    if (old && nm !== old) { delete tools[old]; }
+    var kd = window.prompt("类型：code=内联 Python（参数 arg，返回字符串）/ builtin=内置 / ref=module:func", kind);
+    if (kd === null) return;
+    kd = String(kd).trim().toLowerCase() || "code";
+    if (kd === "code") {
+      var src = window.prompt("Python 代码（参数 arg，return 字符串）", code || "return arg[::-1]");
+      if (src === null) return;
+      tools[nm] = { code: src };
+    } else if (kd === "builtin") {
+      var bn = window.prompt("内置工具名", (typeof cur === "string" && cur.indexOf("builtin:") === 0) ? cur.slice(8) : "calculator");
+      if (bn === null) return;
+      tools[nm] = "builtin:" + bn;
+    } else {
+      var rf = window.prompt("外部函数（module:func）", ref || "my_module:my_func");
+      if (rf === null) return;
+      tools[nm] = rf;
+    }
+    bPaintTools();
   }
   function bPaintEntry() {
     var sel = document.getElementById("bentry");
@@ -2162,7 +2236,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   // builder entry always available; standalone "apply" falls back to copy JSON
   document.body.classList.add("canEdit");
   document.getElementById("builderBtn").style.display = "";
-  window.B = B; window.bOpen = bOpen; window.bSpec = bSpec;
+  window.B = B; window.bOpen = bOpen; window.bSpec = bSpec; window.bPaintTools = bPaintTools;
   window.LENS_DEBUG = { get S() { return S; }, viewGraph: viewGraph, subPath: function(){ return S.subPath; } };
 
   function paintHeader(vm, total) {

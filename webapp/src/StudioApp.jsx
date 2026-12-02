@@ -293,10 +293,16 @@ export default function StudioApp() {
 
   // open the lens pane in builder mode without running anything first
   const openBuilderEdit = useCallback(() => {
-    if (lensFrame.current) {
-      lensFrame.current.src = '/lens?studio=builder&nocache=' + Date.now()
-      // once the lens page loads it asks for the spec; the existing
-      // lens:needSpec handler feeds it get_spec, then it opens the builder
+    const fr = lensFrame.current
+    if (fr) {
+      if (fr.src) {
+        // already-loaded lens page: just tell it to open the builder — no
+        // reload, no grey flash
+        try { fr.contentWindow.postMessage({ type: 'lens:openBuilder' }, '*') } catch (e) {}
+      } else {
+        // first open: load once; onLoad posts lens:openBuilder
+        fr.src = '/lens?studio=builder'
+      }
     }
     setZoomed(false)
     setBuilderMode(true)
