@@ -91,7 +91,8 @@ body.sbcollapsed #sbExpand { display: block; }
   flex: 1; min-width: 0; background: #fff; display: flex; flex-direction: column;
   transition: all 0.45s cubic-bezier(0.4, 0, 0.2, 1);
 }
-body.zoomed .studio-left { width: 0; min-width: 0; flex: 0 0 0; padding: 0; border: none; opacity: 0; overflow: hidden; pointer-events: none; }
+body.zoomed .studio-left { width: 0; min-width: 0; max-width: 0; flex: 0 0 0; padding: 0; border: none; opacity: 0; overflow: hidden; pointer-events: none; }
+body.zoomed .studio-sidebar { visibility: hidden; }
 #chat { flex: 1; overflow-y: auto; padding: 24px 0 12px; display: flex; flex-direction: column; gap: 12px; }
 #chat > * { width: min(92%, 680px); margin-left: auto; margin-right: auto; }
 .msg {
