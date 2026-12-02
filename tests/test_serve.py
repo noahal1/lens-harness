@@ -332,7 +332,7 @@ def test_index_is_served_and_not_cached():
         assert_eq(status, 200, "index status")
         assert_eq(headers["Content-Type"], "text/html; charset=utf-8", "content type")
         assert_eq(headers["Cache-Control"], "no-store", "never cached")
-        assert_true(b"<script>" in body, "it is the lens page")
+        assert_true(b"text/javascript" in body or b"<script" in body, "it is the studio page (built bundle or single-file)")
     finally:
         fx.cleanup()
 

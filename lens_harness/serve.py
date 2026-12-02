@@ -345,13 +345,13 @@ class LensHandler(BaseHTTPRequestHandler):
         path = self._route_path()
         try:
             if path == "/":
-                self._serve_file(_STUDIO_PATH)
+                self._serve_studio_built()
             elif path == "/lens":
                 self._serve_index()
             elif path == "/compare":
                 self._serve_compare()
             elif path == "/studio":
-                self._serve_file(_STUDIO_PATH)
+                self._serve_studio_built()
             elif path == "/docs":
                 self._serve_docs_built()
             elif path.startswith("/assets/"):
@@ -515,6 +515,11 @@ class LensHandler(BaseHTTPRequestHandler):
         built = os.path.join(_DIST_DIR, "docs.html")
         return built if os.path.isfile(built) else _DOCS_PATH
 
+    def _studio_html_path(self) -> str:
+        """The built studio page when present, else the single-file fallback."""
+        built = os.path.join(_DIST_DIR, "studio.html")
+        return built if os.path.isfile(built) else _STUDIO_PATH
+
     def _asset_path(self, url_path: str) -> str:
         """Resolve /assets/<name> inside webapp/dist; refuse traversal."""
         name = os.path.basename(url_path)  # basename kills any .. segment
@@ -532,6 +537,9 @@ class LensHandler(BaseHTTPRequestHandler):
 
     def _serve_docs_built(self) -> None:
         self._serve_file(self._docs_html_path())
+
+    def _serve_studio_built(self) -> None:
+        self._serve_file(self._studio_html_path())
 
     def _serve_asset(self, url_path: str) -> None:
         try:

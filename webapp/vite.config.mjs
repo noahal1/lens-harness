@@ -11,6 +11,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         docs: resolve(__dirname, 'docs.html'),
+        studio: resolve(__dirname, 'studio.html'),
       },
     },
   },
