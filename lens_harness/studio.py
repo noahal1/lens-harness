@@ -42,6 +42,7 @@ _SPEC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 
 _TEMPLATES: dict[str, dict[str, Any]] = {
     "sequential": {
+        "cat": "基础流程",
         "desc": "流水线：数据从入口节点一路改写到最后，最简单的入门模板",
         "desc_en": "Pipeline: data flows from the entry node through template rewrites to the end. The simplest starter.",
         "input": {"x": "hello"},
@@ -52,24 +53,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "entry": "a",
         "edges": {"a": "__end__"},
     },
-    "graph_state": {
-        "desc": "结果怎么攒：两种收结果的口袋。out 口袋每次装新东西会顶掉旧的，log 口袋只进不出、越攒越多。运行两次就能看出区别",
-        "desc_en": "How results accumulate: two pockets. out replaces whatever was in it (last write wins); log only grows. Run twice and watch the difference.",
-        "input": {"x": "hello"},
-        "name": "studio-graph-state",
-        "state": {"x": "str", "out": "str", "log": ["list[str]", "add"]},
-        "nodes": {
-            "split": {"type": "transform", "desc": "把输入写进 out。out 是覆盖式，写几次都只有最后一次的值",
-                      "desc_en": "write input into out. out is overwrite-style: only the last write survives",
-                      "kind": "transform", "set": {"out": "got: {x}"}},
-            "logit": {"type": "transform", "desc": "把结果记进 log。log 是追加式，每次运行都多一条",
-                      "desc_en": "record the result into log. log is append-style: one more entry each run",
-                      "kind": "side-effect", "set": {"log": ["out={out}"]}},
-        },
-        "entry": "split",
-        "edges": {"split": "logit", "logit": "__end__"},
-    },
     "llm_tool_loop": {
+        "cat": "模型与工具",
         "desc": "会算数的 agent：模型想用计算器就调工具，拿到结果继续想，直到给出最终答案",
         "desc_en": "A computing agent: the model calls the calculator tool when it wants, keeps reasoning, then gives a final answer.",
         "input": {"question": "17*23"},
@@ -89,6 +74,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "tools": "agent"},
     },
     "approval": {
+        "cat": "人工介入",
         "desc": "人工审批：跑到关键步骤会暂停等你在界面上确认，批准后才继续执行",
         "desc_en": "Human approval: the run pauses at the gate until you approve in the UI, then continues.",
         "input": {"action": "delete prod db"},
@@ -102,6 +88,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "edges": {"gate": "apply", "apply": "__end__"},
     },
     "supervisor": {
+        "cat": "多智能体",
         "desc": "主管模式（LangGraph 经典）：主管把任务队列逐个分派给工人节点执行，全部做完才收工",
         "desc_en": "Supervisor (LangGraph classic): a supervisor hands tasks from a queue to a worker node one by one, and ends when the queue is empty.",
         "input": {"tasks": ["collect data", "clean data", "write report"]},
@@ -127,6 +114,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         },
     },
     "reflection": {
+        "cat": "自我改进",
         "desc": "反思循环（LangGraph 经典）：先写初稿，评审员打回就修改重写，通过（或到上限）才结束",
         "desc_en": "Reflection (LangGraph classic): draft first; if the critic rejects, revise and try again until it passes or hits the cap.",
         "input": {},
@@ -155,6 +143,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         },
     },
     "plan_execute": {
+        "cat": "自我改进",
         "desc": "先规划再执行（LangGraph 经典）：把目标拆成步骤清单，然后逐步执行到清单清空",
         "desc_en": "Plan-and-execute (LangGraph classic): split the goal into a step list, then execute steps until the plan is empty.",
         "input": {"goal": "查找资料 然后 提取要点 然后 写总结"},
@@ -181,6 +170,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         },
     },
     "kb_rag": {
+        "cat": "模型与工具",
         "desc": "本地知识库问答：agent 先查知识库（kb_search），拿到资料再回答，RAG 的最小可跑版",
         "desc_en": "Local KB Q&A: the agent searches the knowledge base first, then answers from what it found. A minimal runnable RAG.",
         "input": {"question": "什么是知识图谱？"},
@@ -203,6 +193,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "kb": "agent"},
     },
     "map_reduce": {
+        "cat": "基础流程",
         "desc": "map-reduce：把目标拆成清单逐项并行处理（map 节点 fan-out），结果经 add reducer 收集后汇总（fan-in）——LangGraph 用 send/reducer 实现，无需 Hadoop 式 shuffle",
         "desc_en": "Map-reduce: split the goal into a list, process each item through a map node (fan-out), collect via the add reducer, then summarize (fan-in) — LangGraph does this with send/reducer, no Hadoop-style shuffle.",
         "input": {"goal": "查找资料 然后 提取要点 然后 写总结"},
@@ -226,6 +217,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "edges": {"split": "work", "work": "sum", "sum": "__end__"},
     },
     "orchestrator_workers": {
+        "cat": "多智能体",
         "desc": "编排套编排（orchestrator-worker）：协调节点把任务交给嵌套子编排执行并回收结果，编排本身也可以是一个节点",
         "desc_en": "Orchestrator-workers: the coordinator hands each task to a nested sub-orchestration and collects its result. An orchestration can itself be a node.",
         "input": {"tasks": ["整理资料", "写初稿"]},
@@ -255,6 +247,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         },
     },
     "master_router": {
+        "cat": "多智能体",
         "desc": "总管路由（完整 agent 形态）：根据你的输入自动选出最合适的子编排（工具循环 agent / 知识库问答 / 计划执行），再以子编排的管道处理；对话框里只需要说话",
         "desc_en": "Master router (full-agent shape): classifies your input and dispatches to the best sub-orchestration: tool agent, KB Q&A, or plan-execute.",
         "input": {"question": "帮我计算 17*23"},
@@ -300,6 +293,7 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         },
     },
     "debate": {
+        "cat": "多智能体",
         "desc": "两个 agent 辩论（多 agent 交互）：A 发言、B 反驳，交替几轮后结束",
         "desc_en": "Two-agent debate: A argues, B rebuts, alternating for a few rounds before ending.",
         "input": {},
@@ -491,7 +485,8 @@ class StudioSession:
     def _cmd_templates(self, payload: dict) -> dict:
         """List the built-in templates with descriptions — for the UI buttons."""
         listing = {name: {"desc": t.get("desc", ""), "desc_en": t.get("desc_en", ""),
-                          "input": t.get("input", {}), "saved": False}
+                          "cat": t.get("cat", ""), "input": t.get("input", {}),
+                          "saved": False}
                    for name, t in _TEMPLATES.items()}
         d = self._saved_dir()
         for fn in sorted(os.listdir(d)):
@@ -806,8 +801,8 @@ class StudioSession:
         raw_input = payload.get("input")
         if isinstance(raw_input, str):
             raw_input = {"question": raw_input}
-        inputs = raw_input or self.default_input or {}
-        inputs = self._natural_input(spec, inputs)
+        inputs = self._natural_input(spec, raw_input or {})
+        inputs = {**(self.default_input or {}), **inputs}
         self.say("user", f"run input={json.dumps(inputs, ensure_ascii=False)}")
         os.makedirs(self.trace_dir, exist_ok=True)
         from .events import ListSink
@@ -888,6 +883,7 @@ class StudioSession:
                      {"decision": True, "checkpoint_id": ckpt_id})
             reply["messages"] = self.messages[-1:]
             reply["decision"] = True
+            reply["checkpoint_id"] = ckpt_id
         return reply
 
 
@@ -916,9 +912,13 @@ class StudioSession:
             spec_dir=_SPEC_DIR)
         sink = ListSink()
         runtime = Runtime(graph.compile(), store, sink)
-        pay = {"decision": "approved" if decision == "approve" else "rejected"} \
-            if any(c == "decision" for c in (spec.get("state") or {})) else None
-        result = runtime.resume(checkpoint_id, payload=pay, config=RunConfig(thread_id="studio"))
+        state = spec.get("state") or {}
+        pay: dict[str, Any] = {}
+        for chan in state:
+            if chan.endswith("decision"):  # approval template, possibly merged with a prefix
+                pay[chan] = "approved" if decision == "approve" else "rejected"
+        result = runtime.resume(checkpoint_id, payload=pay or None,
+                                config=RunConfig(thread_id="studio"))
         trace_path = os.path.join(self.trace_dir, f"{result.run_id}.jsonl")
         with open(trace_path, "w", encoding="utf-8") as fh:
             for event in sink.events:
@@ -1023,6 +1023,8 @@ class StudioSession:
             for old, new in sorted(chan_map.items(), key=lambda kv: -len(kv[0])):
                 blob = blob.replace(json.dumps(old, ensure_ascii=False),
                                     json.dumps(new, ensure_ascii=False))
+                # declarative templates: {chan} references inside set strings
+                blob = blob.replace("{" + old + "}", "{" + new + "}")
             cfg = json.loads(blob)
             spec["nodes"][node_map[old_nm]] = cfg
         # edges: rename sources/targets, keep conditional maps
@@ -1053,6 +1055,11 @@ class StudioSession:
             if to != "__end__" and to not in spec["nodes"]:
                 raise ValueError(f"wire.to {to!r} 不是任何已合并/现有节点")
             spec.setdefault("edges", {})[frm] = to
+        # merged template's default inputs come along under prefixed names
+        for ch, val in src_input.items():
+            spec.setdefault("input", {})[chan_map.get(ch, ch)] = val
+            if isinstance(self.default_input, dict):
+                self.default_input.setdefault(chan_map.get(ch, ch), val)
         self.say("user", f"merge_template {name} prefix={prefix}")
         before = json.loads(json.dumps(spec, ensure_ascii=False))
         n_added = len(node_map)

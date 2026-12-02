@@ -609,17 +609,33 @@ export default function StudioApp() {
           </button>
           <div className="sb-sec">{t('sbTemplates')}</div>
           <div className="sb-tpl">
-            {tpls.filter((tp) => !tp.saved).map((tp) => (
-              <button
-                key={tp.name}
-                className={curTplName === tp.name ? 'on' : ''}
-                title={(zh ? tp.desc : (tp.desc_en || tp.desc)) + '\n' + (zh ? '默认输入: ' : 'default input: ') + JSON.stringify(tp.input || {})}
-                onClick={() => pickTemplate(tp)}
-              >
-                <span className="tpl-name"><Ic name={TPL_ICON[tp.name] || 'puzzle'} /> {tp.name}</span>
-                <span className="tpl-desc">{(zh ? tp.desc : (tp.desc_en || tp.desc) || '').slice(0, 30)}</span>
-              </button>
-            ))}
+            {(() => {
+              // group builtin templates by their learning category (cat)
+              const builtin = tpls.filter((tp) => !tp.saved);
+              const groups = [];
+              const seen = {};
+              for (const tp of builtin) {
+                const c = tp.cat || '';
+                if (!seen[c]) { seen[c] = []; groups.push([c, seen[c]]); }
+                seen[c].push(tp);
+              }
+              return groups.map(([cat, list]) => (
+                <div key={cat || '_'} className="sb-cat">
+                  {cat && <div className="sb-cat-label">{cat}</div>}
+                  {list.map((tp) => (
+                    <button
+                      key={tp.name}
+                      className={curTplName === tp.name ? 'on' : ''}
+                      title={(zh ? tp.desc : (tp.desc_en || tp.desc)) + '\n' + (zh ? '默认输入: ' : 'default input: ') + JSON.stringify(tp.input || {})}
+                      onClick={() => pickTemplate(tp)}
+                    >
+                      <span className="tpl-name"><Ic name={TPL_ICON[tp.name] || 'puzzle'} /> {tp.name}</span>
+                      <span className="tpl-desc">{(zh ? tp.desc : (tp.desc_en || tp.desc) || '').slice(0, 30)}</span>
+                    </button>
+                  ))}
+                </div>
+              ));
+            })()}
           </div>
           <div className="sb-sec">{t('sbRuns')}</div>
           {savedOrchs.length > 0 && (

@@ -49,6 +49,11 @@ body.zoomed .studio-sidebar { width: 0; min-width: 0; padding: 0; opacity: 0; ov
 }
 .sb-new:hover { border-color: rgba(15, 17, 21, 0.16); }
 .sb-tpl, .sb-runs { display: flex; flex-direction: column; gap: 2px; }
+.sb-cat { display: flex; flex-direction: column; gap: 2px; }
+.sb-cat-label {
+  margin: 8px 12px 2px; font-size: 11px; color: var(--gray-9);
+  letter-spacing: 0.04em;
+}
 .sb-tpl button {
   display: flex; flex-direction: column; gap: 1px; height: auto; align-items: stretch;
   text-align: left; padding: 8px 12px; border-radius: 8px; background: transparent;

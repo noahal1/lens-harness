@@ -306,16 +306,20 @@ class StudioTestCase(unittest.TestCase):
         self.assertTrue(out["ok"], out.get("messages"))
 
     def test_merge_template_namespaces_and_wires(self):
-        """merge_template: graph_state merges under a gs_ prefix, wire connects the halves, run completes."""
+        """merge_template: plan_execute merges under a pe_ prefix, wire connects the halves, run completes."""
         self.assertTrue(self.run_cmd(cmd="init", template="sequential")["ok"])
-        out = self.run_cmd(cmd="merge_template", template="graph_state", prefix="gs",
-                           wire={"from": "a", "to": "gs_split"})
+        out = self.run_cmd(cmd="merge_template", template="approval", prefix="ap",
+                           wire={"from": "a", "to": "ap_gate"})
         self.assertTrue(out["ok"], out.get("messages"))
         spec = out["spec"]
-        self.assertIn("gs_split", spec["nodes"])
-        self.assertIn("gs_x", spec["state"])
-        self.assertEqual(spec["edges"]["a"], "gs_split")
+        self.assertIn("ap_gate", spec["nodes"])
+        self.assertIn("ap_log", spec["state"])
+        self.assertEqual(spec["edges"]["a"], "ap_gate")
         run = self.run_cmd(cmd="run", input={"x": "hi"})
+        if run.get("decision"):  # approval template pauses mid-run
+            run = self.run_cmd(cmd="resume",
+                               checkpoint_id=run.get("checkpoint_id"),
+                               decision="approve")
         self.assertTrue(run["ok"], run.get("messages"))
 
     def test_merge_template_unknown_template_fails(self):
