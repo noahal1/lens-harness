@@ -127,7 +127,7 @@ spec 问题（未知类型、边指向幽灵节点、无法导入的 `module:fun
 | 模板 | 一句话 | 拆开看 |
 | --- | --- | --- |
 | `sequential` | 一条直通流水线 | 单个 transform 节点把输入改写进输出通道——最小的图 |
-| `graph_state` | 认识通道与 reducer | 通道怎么收结果？`split` 写 `out`（**overwrite**：新值顶掉旧值，只留最后一次），`logit` 写 `log`（**add**：越攒越多）——运行两次就能看出区别 |
+| `graph_state` | 认识通道与 reducer | 结果怎么攒：`split` 写 `out`（**overwrite**：新值顶掉旧值，只留最后一次），`logit` 写 `log`（**add**：越攒越多）——运行两次就能看出区别 |
 | `llm_tool_loop` | 工具循环 | agent 想算数就发 `TOOL: calculator \| 17*23`，tools 节点执行后回到 agent，直到 `FINAL:` 给出答案——`condition: tool_call` 条件边驱动 |
 | `approval` | 人工审批 | `interrupt` 节点暂停整次运行等你在界面上点「批准/拒绝」，`resume_into` 决定恢复后走哪条路 |
 | `supervisor` | 主管分派 | 路由节点从任务队列取下一项交给工人节点执行，队列清空才结束——一个路由函数 + 轮数上限 |

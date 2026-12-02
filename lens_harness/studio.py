@@ -53,8 +53,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "edges": {"a": "__end__"},
     },
     "graph_state": {
-        "desc": "图与状态的第一课：通道怎么收结果？out 每次被覆盖（新值顶掉旧值），log 每次追加（越攒越多）。运行两次就看出区别",
-        "desc_en": "Lesson one for graphs & state: how do channels collect results? out is overwritten each run (new replaces old), log appends (grows). Run twice to see the difference.",
+        "desc": "结果怎么攒：两种收结果的口袋——out 口袋每次装新东西会顶掉旧的，log 口袋只进不出越攒越多。运行两次亲眼看区别",
+        "desc_en": "How results accumulate: two pockets — out replaces whatever was in it (last write wins), log only grows. Run twice and watch the difference.",
         "input": {"x": "hello"},
         "name": "studio-graph-state",
         "state": {"x": "str", "out": "str", "log": ["list[str]", "add"]},
