@@ -93,6 +93,11 @@ body.sbcollapsed #sbExpand { display: block; }
 }
 body.zoomed .studio-left { width: 0; min-width: 0; max-width: 0; flex: 0 0 0; padding: 0; border: none; opacity: 0; overflow: hidden; pointer-events: none; }
 body.zoomed .studio-sidebar { visibility: hidden; }
+/* zoom entrance: the lens pane glides into place instead of snapping */
+.lens-frame { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.lens-frame #lens { flex: 1; }
+@keyframes lensRise { from { transform: translateY(10px) scale(0.985); opacity: 0.55; } to { transform: none; opacity: 1; } }
+#right.hasTrace .lens-frame { animation: lensRise 0.4s cubic-bezier(0.4, 0, 0.2, 1); }
 #chat { flex: 1; overflow-y: auto; padding: 24px 0 12px; display: flex; flex-direction: column; gap: 12px; }
 #chat > * { width: min(92%, 680px); margin-left: auto; margin-right: auto; }
 .msg {

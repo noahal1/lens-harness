@@ -597,7 +597,7 @@ export default function StudioApp() {
   return (
     <div className="studio-page">
       <header className="studio-header">
-        <button className="icon-plain" title={zh ? '收起/展开边栏' : 'Toggle sidebar'} onClick={() => document.body.classList.toggle('sbcollapsed')}>
+        <button className="icon-plain" onClick={() => document.body.classList.toggle('sbcollapsed')}>
           <Ic name="menu" size={16} />
         </button>
         <div className="dot" />
@@ -711,8 +711,8 @@ export default function StudioApp() {
                       <span className="dot" />
                       {modelChipLabel}
                     </button>
-                    <button className="slim" title={t('saveModel')} onClick={saveOrchestration}><Ic name="save" /></button>
-                    <button className="slim" title={t('specBtn')} onClick={() => sendRaw(['{"cmd":"get_spec"}'])}><Ic name="brace" /></button>
+                    <button className="slim" onClick={saveOrchestration}><Ic name="save" /></button>
+                    <button className="slim" onClick={() => sendRaw(['{"cmd":"get_spec"}'])}><Ic name="brace" /></button>
                   </div>
                   <button id="quickRun" onClick={onRun}><Ic name="play" /> {t('runBtn').replace('▶ ', '')}</button>
                 </div>
@@ -820,6 +820,7 @@ export default function StudioApp() {
           </div>
 
           <div id="right" className={hasTrace ? 'hasTrace' : ''} style={lensClosed ? { display: 'none' } : undefined}>
+            <div className="lens-frame">
             <div className="bar">
               <span id="lensLabel">{t('lensBar')}</span>
               <span id="lensTrace">{runId ? 'trace ' + runId : ''}</span>
@@ -827,6 +828,7 @@ export default function StudioApp() {
               <button id="lensClose" title={t('hideLensTitle')} onClick={() => setLensClosed(true)}>{t('lensClose')}</button>
             </div>
             <iframe id="lens" ref={lensFrame} title="lens trace view" />
+            </div>
           </div>
         </main>
       </div>
