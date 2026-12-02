@@ -2,11 +2,13 @@
   "name": "local-kb",
   "kind": "capability",
   "version": "1.0.0",
-  "desc": "本地知识库：kb_write 存片段、kb_search 关键词检索、kb_graph 输出 [[链接]] 派生的知识图谱",
-  "desc_en": "local knowledge base: kb_write stores fragments, kb_search keyword-searches them, kb_graph dumps the [[wiki-link]]-derived graph",
+  "desc": "本地知识库：kb_write 存片段、kb_search 关键词检索、kb_list 列出全部、kb_delete 删除、kb_graph 输出 [[链接]] 派生的知识图谱",
+  "desc_en": "local knowledge base: kb_write stores fragments, kb_search keyword-searches them, kb_list/kb_delete manage docs, kb_graph dumps the [[wiki-link]]-derived graph",
   "tools": {
     "kb_write": "python:kb.py:write",
     "kb_search": "python:kb.py:search",
+    "kb_list": "python:kb.py:list_docs",
+    "kb_delete": "python:kb.py:delete",
     "kb_graph": "python:kb.py:graph"
   }
 }

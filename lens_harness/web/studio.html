@@ -324,6 +324,25 @@ button:active{transform:scale(.97)}
   .plugswitch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .2s; }
   .plugswitch.on::after { left: 16px; }
   .ui-widget-host { margin-top: 6px; }
+  /* knowledge base manager (plugins pane) */
+  .kbwrap { border: 1px solid var(--rt-gray-4, #e4e5e9); border-radius: 10px; padding: 12px 14px; margin-top: 14px; background: var(--rt-gray-1, #fafafa); }
+  .kbhead { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--dsh-label-1, #26282f); }
+  .kbstat { font-size: 11px; font-weight: 400; color: var(--dsh-label-3, #8b8d98); margin-left: auto; }
+  .kbdocs { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .kbdoc { display: flex; align-items: flex-start; gap: 8px; background: #fff; border: 1px solid var(--rt-gray-4, #e4e5e9); border-radius: 8px; padding: 8px 10px; }
+  .kbdoc-main { flex: 1 1 auto; min-width: 0; }
+  .kbdoc-t { font-size: 12.5px; font-weight: 600; color: var(--dsh-label-1, #26282f); }
+  .kbdoc-x { font-size: 12px; color: var(--dsh-label-2, #55565e); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .kbdoc-links { font-size: 11px; color: var(--rt-blue-7, #1c7ed6); margin-top: 2px; }
+  .kbdel { border: 0; background: none; color: var(--dsh-label-3, #8b8d98); cursor: pointer; padding: 2px; border-radius: 6px; flex: 0 0 auto; }
+  .kbdel:hover { color: #e03131; background: #fff5f5; }
+  .kbadd { margin-top: 10px; }
+  .kbform { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+  .kbform textarea { min-height: 64px; resize: vertical; }
+  .kbformbtns { display: flex; gap: 8px; justify-content: flex-end; }
+  .kbgraph { margin-top: 10px; border-top: 1px dashed var(--rt-gray-4, #e4e5e9); padding-top: 10px; }
+  .kbgraph-h { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dsh-label-3, #8b8d98); }
+  .kbedge { font-size: 11.5px; font-family: var(--mono, monospace); color: var(--dsh-label-2, #55565e); margin-top: 4px; }
   #sbCollapse { background: none; border: none; cursor: pointer; color: var(--dsh-label-3);
     font-size: 15px; padding: 3px 9px; border-radius: 6px; flex: none; }
   #sbCollapse:hover { color: var(--ink); background: rgba(15,17,21,.06); }
@@ -641,6 +660,7 @@ body.zoomed main{gap:0}
           <h3 id="plugTitle" class="panehead"></h3>
           <p class="hint" id="plugHint"></p>
           <div id="plugList"></div>
+          <div id="kbManager" class="kbwrap" style="display:none"></div>
           <div id="uiWidgets" class="ui-widget-host"></div>
         </div>
         <div class="pane" id="paneGeneral">
@@ -695,6 +715,19 @@ const I18N = {
     tabModelSub: "provider · key", tabToolsSub: "TOOL: calls", tabPluginsSub: "capability packs", tabGeneralSub: "language · about",
     fcModelHead: "Connection", fcToolsHead: "Define a tool",
     plugHint: "A plugin is a folder with plugin.json — capability tools, custom node types, or UI widgets. Drop it into ~/.lens-plugins/ on the server; toggling unloads its registrations.",
+    kbTitle: "Knowledge base",
+    kbHint: "Manage the local KB data here: docs live in ~/.lens-kb/kb.json. Use [[target]] wiki-links while writing — the knowledge graph grows itself. Agent orchestrations can call kb_search / kb_write too.",
+    kbEmpty: "KB is empty — write the first document.",
+    kbAdd: "New doc",
+    kbTitlePh: "Title",
+    kbTextPh: "Text (may contain [[links]] to other docs)",
+    kbSave: "Save",
+    kbCancel: "Cancel",
+    kbDel: "Delete",
+    kbDocsCount: "docs",
+    kbEdgesCount: "relations",
+    kbSaved: "Stored: ",
+    kbDeleted: "Deleted: ",
     toolsTitle: "Custom tools in this orchestration", tabToolsHint: "",
     toolsHint: "The model calls a custom tool with TOOL: name | argument. Describe it and let the model write the code, or paste code yourself (one argument `arg`, return a string). Saved in this browser.",
     toolNameLbl: "Tool name", toolDescLbl: "What it does (desc)", toolCodeLbl: "Python code (optional — leave empty to auto-generate)",
@@ -758,6 +791,19 @@ Advanced — expand the panel under the input for JSON commands
     tabModelSub: "厂商 · 密钥", tabToolsSub: "TOOL: 调用", tabPluginsSub: "能力包", tabGeneralSub: "语言 · 关于",
     fcModelHead: "连接配置", fcToolsHead: "定义一个工具",
     plugHint: "插件是一个带 plugin.json 的文件夹——可以加工具、自定义节点类型或侧栏挂件。放到服务器的 ~/.lens-plugins/ 即生效；停用会卸载它的全部注册。",
+    kbTitle: "知识库",
+    kbHint: "本地知识库的数据就在这里管：文档存 ~/.lens-kb/kb.json，写文档时用 [[目标]] 双链，知识图谱自动生长。agent 编排里也能让模型调 kb_search / kb_write。",
+    kbEmpty: "知识库还是空的——写下第一篇文档吧。",
+    kbAdd: "写一篇",
+    kbTitlePh: "标题",
+    kbTextPh: "正文（可含 [[链接]] 连到别的文档）",
+    kbSave: "存入",
+    kbCancel: "取消",
+    kbDel: "删除",
+    kbDocsCount: "篇文档",
+    kbEdgesCount: "条关系",
+    kbSaved: "已存入知识库：",
+    kbDeleted: "已删除：",
     toolsHint: "模型用 TOOL: 工具名 | 参数 来调用自定义工具。写一句描述让模型帮你生成代码，或自己贴 Python（参数 arg，返回字符串）。保存在这台浏览器里，刷新不丢。",
     toolNameLbl: "工具名", toolDescLbl: "这个工具做什么（描述）", toolCodeLbl: "Python 代码（可留空，让模型自动生成）",
     toolSave: "保存工具", toolGen: "让模型生成代码", toolListTitle: "当前编排里的工具",
@@ -1136,6 +1182,7 @@ function paintDecision(msg) {
     puzzle: '<path d="M19.439 7.85c-.049.193-.093.335-.135.434a2.4 2.4 0 0 1-.46.685l-6.09 6.09a1 1 0 0 1-1.414 0l-6.09-6.09a2.4 2.4 0 0 1-.46-.685c-.042-.099-.086-.24-.135-.434a2.4 2.4 0 0 1 .608-2.327L7.733 3.06a1 1 0 0 1 1.414 0l1.414 1.414a1 1 0 0 0 1.414 0l1.414-1.414a1 1 0 0 1 1.414 0l1.414 1.414a1 1 0 0 0 1.414 0l1.414-1.414a1 1 0 0 1 1.414 0l2.46 2.46a2.4 2.4 0 0 1 .608 2.326z"/>',
     play: '<polygon points="6 3 20 12 6 21 6 3"/>',
     trash: '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    database: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/>',
     menu: '<line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>',
     brace: '<path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/>',
     wand: '<path d="M15 4V2"/><path d="M15 16v-2"/><path d="M8 9h2"/><path d="M20 9h2"/><path d="M17.8 11.8 19 13"/><path d="M15 9h.01"/><path d="M17.8 6.2 19 5"/><path d="m3 21 9-9"/><path d="M12.2 6.2 11 5"/>',
@@ -1647,8 +1694,91 @@ function openPlugins() {
       host.appendChild(row);
     });
     injectWidgets(res);
+    openKbManager();
   }).catch(() => {});
 }
+/* ---- knowledge base manager (settings → plugins) ---- */
+function escAttr(x) { return esc(x).replace(/"/g, "&quot;"); }
+function openKbManager() {
+  const host = document.getElementById("kbManager");
+  if (!host) return;
+  api({cmd: "kb_docs"}).then(res => {
+    const zh = lang() === "zh";
+    host.style.display = "";
+    host.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "kbhead";
+    head.innerHTML = icon("database") + " <span>" + esc(zh ? "知识库" : "Knowledge base") + "</span>" +
+      '<span class="kbstat">' + (res.docs || []).length + " " + esc(T("kbDocsCount")) +
+      " · " + (res.edges || []).length + " " + esc(T("kbEdgesCount")) + "</span>";
+    host.appendChild(head);
+    const docs = document.createElement("div");
+    docs.className = "kbdocs";
+    if (!(res.docs || []).length) {
+      const e = document.createElement("div");
+      e.className = "pdesc"; e.textContent = T("kbEmpty");
+      docs.appendChild(e);
+    }
+    (res.docs || []).forEach(d => {
+      const row = document.createElement("div");
+      row.className = "kbdoc";
+      const links = (d.links || []).length
+        ? '<div class="kbdoc-links">' + esc(d.links.map(l => "[[" + l + "]]").join(" ")) + "</div>" : "";
+      row.innerHTML = '<div class="kbdoc-main"><div class="kbdoc-t">' + esc(d.title) + "</div>" +
+        '<div class="kbdoc-x">' + esc(d.text) + "</div>" + links + "</div>";
+      const del = document.createElement("button");
+      del.className = "kbdel"; del.title = T("kbDel"); del.innerHTML = icon("trash");
+      del.addEventListener("click", async () => {
+        if (!confirm(zh ? "删除「" + d.title + "」？" : 'Delete "' + d.title + '"?')) return;
+        try {
+          await api({cmd: "kb_delete", title: d.title});
+          add("assistant", T("kbDeleted") + d.title);
+          openKbManager();
+        } catch (e) { add("assistant", T("requestFailed") + e.message, {error: true}); }
+      });
+      row.appendChild(del);
+      docs.appendChild(row);
+    });
+    host.appendChild(docs);
+    const addBox = document.createElement("div");
+    addBox.className = "kbadd";
+    const btn = document.createElement("button");
+    btn.className = "act"; btn.innerHTML = icon("plus") + " " + esc(T("kbAdd"));
+    btn.addEventListener("click", () => {
+      let form = addBox.querySelector(".kbform");
+      if (form) { form.remove(); return; }
+      form = document.createElement("div");
+      form.className = "kbform";
+      form.innerHTML = '<input class="rt-input" id="kbNewTitle" placeholder="' + escAttr(T("kbTitlePh")) + '">' +
+        '<textarea class="rt-input" id="kbNewText" placeholder="' + escAttr(T("kbTextPh")) + '"></textarea>' +
+        '<div class="kbformbtns"><button class="act" id="kbCancelBtn">' + esc(T("kbCancel")) + "</button>" +
+        '<button class="act primary" id="kbSaveBtn">' + esc(T("kbSave")) + "</button></div>";
+      addBox.appendChild(form);
+      form.querySelector("#kbCancelBtn").addEventListener("click", () => form.remove());
+      form.querySelector("#kbSaveBtn").addEventListener("click", async () => {
+        const title = form.querySelector("#kbNewTitle").value.trim();
+        const text = form.querySelector("#kbNewText").value.trim();
+        if (!title || !text) return;
+        try {
+          await api({cmd: "kb_write", title: title, text: text});
+          add("assistant", T("kbSaved") + title);
+          openKbManager();
+        } catch (e) { add("assistant", T("requestFailed") + e.message, {error: true}); }
+      });
+      form.querySelector("#kbNewTitle").focus();
+    });
+    addBox.appendChild(btn);
+    host.appendChild(addBox);
+    if ((res.edges || []).length) {
+      const g = document.createElement("div");
+      g.className = "kbgraph";
+      g.innerHTML = '<div class="kbgraph-h">' + esc(zh ? "知识图谱（[[双链]] 自动派生）" : "Knowledge graph (derived from [[links]])") + "</div>" +
+        (res.edges || []).map(e2 => '<div class="kbedge">' + esc(e2[0]) + " → " + esc(e2[1]) + "</div>").join("");
+      host.appendChild(g);
+    }
+  }).catch(() => { host.style.display = "none"; });
+}
+
 function injectWidgets(res) {
   const host = document.getElementById("uiWidgets");
   host.innerHTML = "";

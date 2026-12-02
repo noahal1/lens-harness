@@ -5,6 +5,8 @@ default, override with ``LENS_KB_PATH``). Tools registered:
 
   kb_write   — ``kb_write <title> | <text>`` : store a document fragment
   kb_search  — ``kb_search <query>``         : keyword search, returns hits
+  kb_list    — ``kb_list``                   : every doc: title, size, links
+  kb_delete  — ``kb_delete <title>``         : remove one document
   kb_graph   — ``kb_graph [title]``          : dump the link graph (nodes/edges)
                  extracted from [[wiki-link]] markup across documents
 
@@ -79,6 +81,32 @@ def search(arg: str) -> str:
     scored.sort(key=lambda x: (-x[0], x[1]))
     lines = [f"[{t}] {txt[:160]}" for _, t, txt in scored[:5]]
     return f"{len(scored)} hit(s):\n" + "\n".join(lines)
+
+
+def list_docs(arg: str) -> str:
+    """``kb_list`` — one line per doc: title, size, outgoing links."""
+    db = _load()
+    docs = db["docs"]
+    if not docs:
+        return "kb is empty — kb_write <title> | <text> to add the first doc"
+    lines = []
+    for title, doc in docs.items():
+        links = ",".join(m.group(1).strip() for m in LINK_RE.finditer(doc["text"])) or "-"
+        lines.append(f"{title} ({len(doc['text'])} chars, links: {links})")
+    return f"{len(docs)} doc(s):\n" + "\n".join(lines)
+
+
+def delete(arg: str) -> str:
+    """``kb_delete <title>`` — remove one document."""
+    title = arg.strip()
+    if not title:
+        return "error: kb_delete needs a title (kb_list to see them)"
+    db = _load()
+    if title not in db["docs"]:
+        return f"error: no doc titled '{title}' — kb_list to see what exists"
+    del db["docs"][title]
+    _save(db)
+    return f"deleted '{title}'; kb now has {len(db['docs'])} docs"
 
 
 def graph(arg: str) -> str:

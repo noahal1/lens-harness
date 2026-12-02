@@ -1134,6 +1134,51 @@ class StudioSession:
                 "spec": self.spec, "runs": self.runs,
                 "cur": getattr(self, "cur_template", None)}
 
+    # -- knowledge base management (UI: settings → plugins → 知识库) --------
+    @staticmethod
+    def _kb_db() -> dict:
+        import importlib.util as _iu
+        here = os.path.dirname(os.path.abspath(__file__))
+        spec = _iu.spec_from_file_location(
+            "lens_kb_mod", os.path.join(here, "plugins", "kb", "kb.py"))
+        mod = _iu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod._load(), mod
+
+    def _cmd_kb_docs(self, payload: dict) -> dict:
+        """List KB documents + derived graph edges for the manager panel."""
+        db, _ = self._kb_db()
+        import re as _re
+        docs = [{"title": t, "text": d["text"],
+                 "links": sorted({m.group(1).strip()
+                                  for m in _re.finditer(r"\[\[([^\]]+)\]\]", d["text"])}),
+                } for t, d in db["docs"].items()]
+        edges = []
+        for t, d in db["docs"].items():
+            for m in _re.finditer(r"\[\[([^\]]+)\]\]", d["text"]):
+                edges.append([t, m.group(1).strip()])
+        return {"ok": True, "docs": docs, "edges": edges,
+                "spec": self.spec, "runs": self.runs}
+
+    def _cmd_kb_write(self, payload: dict) -> dict:
+        title = str(payload.get("title") or "").strip()
+        text = str(payload.get("text") or "").strip()
+        if not title or not text:
+            raise ValueError("kb_write 需要 title 和 text 两个字段")
+        _, mod = self._kb_db()
+        mod.write(f"{title} | {text}")
+        self.say("user", f"kb_write {title}")
+        return self._ok(f"已存入知识库：**{title}**（{len(text)} 字）。")
+
+    def _cmd_kb_delete(self, payload: dict) -> dict:
+        title = str(payload.get("title") or "").strip()
+        if not title:
+            raise ValueError("kb_delete 需要 title 字段")
+        _, mod = self._kb_db()
+        mod.delete(title)
+        self.say("user", f"kb_delete {title}")
+        return self._ok(f"已删除知识库文档：**{title}**。")
+
     def _cmd_plugins(self, payload: dict) -> dict:
         """List installed plugins (DSH-style capability packs)."""
         from .plugins import registry
