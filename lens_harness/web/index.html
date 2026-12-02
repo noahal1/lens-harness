@@ -1543,6 +1543,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     });
     if (!B.nodes.length) return false;
     bPaint();
+    bPaintTools();
     setTimeout(function () { if (typeof bWires === "function") bWires(); }, 0);
     return true;
   }
