@@ -422,6 +422,9 @@
   #bwires path { fill:none; stroke:var(--ink-2); stroke-width:2; }
   #bwires path.cond { stroke:var(--violet); stroke-dasharray:6 4; }
   #bwires path.hot { stroke:var(--accent-solid); }
+  /* fat invisible hit twin: clickable wire for deletion */
+  #bwires path.bwire-hit { pointer-events:stroke; stroke:transparent; stroke-width:14; cursor:crosshair; }
+  #bwires path.bwire-hit:hover { stroke:rgba(226,66,66,0.45); stroke-width:5; }
   #bprops { width:280px; border-left:1px solid var(--line); background:var(--panel); padding:14px 12px; overflow:auto; }
   #bprops h4 { margin:0 0 10px; font-size:13px; }
   #bprops label { display:block; font-size:11px; color:var(--ink-2); margin:8px 0 3px; }
@@ -1710,6 +1713,12 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       boxes[key] = {
         x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
     });
+    function hit(x1, y1, x2, y2, kind, id) {
+      /* invisible fat twin of the wire — 14px click target for deletion */
+      var v = seg(x1, y1, x2, y2, "bwire-hit");
+      return v.replace('class="bwire-hit"',
+        'class="bwire-hit" data-kind="' + kind + '" data-id="' + id + '"');
+    }
     function seg(x1, y1, x2, y2, cls) {
       if (x2 < x1 + 8) {                             /* target left of/at source: arc over */
         var mx = (x1 + x2) / 2, my = Math.min(y1, y2) - 46;
@@ -1718,24 +1727,53 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var mx2 = (x1 + x2) / 2;
       return '<path class="' + (cls || "") + '" d="M' + x1 + ',' + y1 + ' C' + mx2 + ',' + y1 + ' ' + mx2 + ',' + y2 + ' ' + x2 + ',' + y2 + '"/>';
     }
-    B.edges.forEach(function (e) {
+    B.edges.forEach(function (e, idx) {
       var a = boxes[e[0]], b = boxes[e[1]];
       if (!a || !b) return;
       out.push(seg(a.x + a.w + 7, a.y + a.h / 2, b.x - 2, b.y + b.h / 2,
         e[1] === "__end__" ? "hot" : ""));
+      out.push(hit(a.x + a.w + 7, a.y + a.h / 2, b.x - 2, b.y + b.h / 2,
+        "edge", idx));
     });
     Object.keys(B.conds).forEach(function (src) {
       var a = boxes[src];
       if (!a) return;
-      (B.conds[src].branches || []).forEach(function (br) {
+      (B.conds[src].branches || []).forEach(function (br, bi) {
         var b = boxes[br.target];
         if (!b) return;
         out.push(seg(a.x + a.w + 7, a.y + a.h / 2, b.x - 2, b.y + b.h / 2, "cond"));
+        out.push(hit(a.x + a.w + 7, a.y + a.h / 2, b.x - 2, b.y + b.h / 2,
+          "cond", src + "\u0001" + bi));
       });
     });
     svg.innerHTML = out.join("");
     svg.style.width = c.scrollWidth + "px"; svg.style.height = c.scrollHeight + "px";
   }
+  /* click a wire (fat invisible twin) to delete that connection */
+  document.addEventListener("click", function (ev) {
+    var tEl = ev.target.closest ? ev.target.closest(".bwire-hit") : null;
+    if (!tEl) return;
+    var kind = tEl.getAttribute("data-kind");
+    var id = tEl.getAttribute("data-id");
+    if (kind === "edge") {
+      var idx = parseInt(id, 10);
+      var e = B.edges[idx];
+      if (!e) return;
+      B.edges.splice(idx, 1);
+      bToast("已删除连线 " + e[0] + " → " + e[1]);
+    } else if (kind === "cond") {
+      var parts = id.split("\u0001");
+      var src = parts[0], bi = parseInt(parts[1], 10);
+      var branches = (B.conds[src] || {}).branches || [];
+      var br = branches[bi];
+      if (!br) return;
+      branches.splice(bi, 1);
+      if (!branches.length) delete B.conds[src];
+      bToast("已删除条件分支 " + src + " → " + br.target);
+    } else return;
+    bWires();
+    if (B.sel) bProps(B.sel);
+  });
   document.addEventListener("mousemove", function (ev) {
     if (!B.drag) return;
     var c = document.getElementById("bcanvas").getBoundingClientRect();
@@ -2128,10 +2166,15 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     $("#gname").textContent = (vm.graph && vm.graph.name) || "—";
     $("#runmeta").textContent = vm.runId ? vm.runId + " · " + (vm.threadId || "default") : "";
     var st = $("#status");
-    st.textContent = t(vm.status === "complete" ? "stComplete" : vm.status === "running" ? "stRunning"
-                      : vm.status === "failed" ? "stFailed" : vm.status === "interrupted" ? "stInterrupted"
-                      : "stWaiting");
-    st.setAttribute("data-status", vm.status);
+    if (vm.status === "complete") {  // no "已完成" badge — quiet on success
+      st.textContent = "";
+      st.removeAttribute("data-status");
+    } else {
+      st.textContent = t(vm.status === "running" ? "stRunning"
+                        : vm.status === "failed" ? "stFailed" : vm.status === "interrupted" ? "stInterrupted"
+                        : "stWaiting");
+      st.setAttribute("data-status", vm.status);
+    }
     $("#count").textContent = t("events")(vm.nApplied, total);
   }
 
@@ -3078,8 +3121,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     });
 
     es.addEventListener("done", function () {
-      setConn("0", t("replayDone"));
-      es.close();
+      es.close();  // quietly end the replay — no "replay complete" banner
     });
 
     es.addEventListener("error", function (e) {
