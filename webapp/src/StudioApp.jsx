@@ -123,7 +123,6 @@ export default function StudioApp() {
   // zoom state must land on <body> for the CSS collapse rules to apply
   useEffect(() => {
     document.body.classList.toggle('zoomed', zoomed)
-    if (zoomed) document.body.classList.remove('sbcollapsed')
   }, [zoomed])
   const hasTrace = !!lastTrace
 
@@ -149,7 +148,6 @@ export default function StudioApp() {
       if (lensFrame.current) {
         lensFrame.current.src = '/lens?studio=' + encodeURIComponent(res.run_id) + '&nocache=' + Date.now()
       }
-      document.body.classList.add('sbcollapsed')
     }
   }, [lastTrace])
 
@@ -597,9 +595,6 @@ export default function StudioApp() {
   return (
     <div className="studio-page">
       <header className="studio-header">
-        <button className="icon-plain" onClick={() => document.body.classList.toggle('sbcollapsed')}>
-          <Ic name="menu" size={16} />
-        </button>
         <div className="dot" />
         <h1>lens-harness</h1>
         <span className="chip">{chipSpecLabel}</span>
