@@ -1,6 +1,37 @@
 # lens-harness
 
-一个**可读的 LangGraph 风格 agent 编排内核**，配一个网页工作台和一份能回放、diff、时间旅行的 trace。
+<div align="center">
+
+<img src="lens_harness/web/favicon.svg" width="96" alt="lens-harness">
+
+**可读的 LangGraph 风格 agent 编排内核，配一个网页工作台和一份能回放、diff、时间旅行的 trace。**
+
+[![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org)
+[![License](https://img.shields.io/badge/license-MIT-green)](#license)
+[![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](#它能做什么)
+[![Tests](https://img.shields.io/badge/tests-150%20passing-brightgreen)](#测试)
+[![Design](https://img.shields.io/badge/design-DESIGN.md-blue)](DESIGN.md)
+
+</div>
+
+---
+
+## 目录
+
+- [它能做什么](#它能做什么)
+- [快速开始](#快速开始)
+- [三种用法，同一个内核](#三种用法同一个内核)
+- [模板（14 个）](#模板14-个)
+- [lens：回放与观察](#lens回放与观察)
+- [LLM 支持](#llm-支持)
+- [插件与自定义](#插件与自定义)
+- [trace 对比](#trace-对比)
+- [架构与目录](#架构与目录)
+- [部署与安全](#部署与安全)
+- [测试](#测试)
+- [设计文档](#设计文档)
+
+---
 
 它想回答的问题不是「怎么把 agent 跑起来」，而是：
 
@@ -11,7 +42,7 @@
 ```
 ┌─ kernel: lens_harness/ ──────────────┐      ┌─ lens: 只读渲染 ──────┐
 │ events  state  graph  runtime        │      │ web/index.html        │
-│ checkpoint  llm  dsl  studio         │ ───▶ │ （图 + 状态 + 时间轴） │
+│ checkpoint  llm  dsl  studio  runs   │ ───▶ │ （图 + 状态 + 时间轴） │
 │        └── Emitter → EventSink ──────┘trace │                       │
 └──────────────────────────────────────┘      └───────────────────────┘
 ```
@@ -205,9 +236,9 @@ python3 -m lens_harness run examples.agent:build --llm deepseek:deepseek-chat
 
 | kind | 提供什么 | 内置示例 |
 | --- | --- | --- |
-| `tool` | 能力工具并入工具表 | `kb`（知识库 + 派生知识图谱）、`web_search`、`clock` |
+| `tool` | 能力工具并入工具表 | `kb`（知识库 + 派生知识图谱）、`web_search`、`clock`、`kg`（知识图谱三元组） |
 | `widget` | UI 侧栏小部件 | clock |
-| `node` | 自定义节点类型 | `shout`（manifest 里 `"node_types": [{"name":"shout","ref":"python:node.py:make_shout"}]`，spec 里 `"type": "shout"` 即用） |
+| `node` | 自定义节点类型 | `shout`（manifest 里 `"node_types": [{"name":"shout","ref":"python:node.py:make_shout"}]`，spec 里 `"type": "shout"` 即用）、`kg`（`"type": "kg", "op": "add|query"` 读写三元组，字段可引用 `{channel}`） |
 
 **自定义工具全链路**（Studio → 设置 → 自定义工具）：填名称 + 功能描述，点「让模型生成代码」自动写函数体，或直接手写（单参数 `arg`，返回字符串）；保存后立即可用，llm 节点的 system prompt 自动带上工具清单与调用格式。也可以在聊天里直接说「加一个工具 XX 用来 YY」。工具同样支持 spec 内联：`{"tools": {"rev": {"code": "return arg[::-1]"}}}`，语法错误编译期报 `SpecError`。
 

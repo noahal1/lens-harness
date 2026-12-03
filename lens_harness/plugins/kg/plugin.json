@@ -1,0 +1,16 @@
+{
+  "name": "knowledge-graph",
+  "kind": "capability",
+  "version": "1.0.0",
+  "desc": "知识图谱：三元组存储（主体|关系|客体）。工具 kg_add/kg_query/kg_list/kg_forget；编排节点类型 kg（op=add 记事实，op=query 查事实写回通道）",
+  "desc_en": "knowledge graph: triple store (subject|relation|object). Tools kg_add/kg_query/kg_list/kg_forget; orchestration node type kg (op=add learns facts, op=query reads them back into a channel)",
+  "node_types": [
+    {"name": "kg", "ref": "python:kg.py:make_kg"}
+  ],
+  "tools": {
+    "kg_add": "python:kg.py:tool_add",
+    "kg_query": "python:kg.py:tool_query",
+    "kg_list": "python:kg.py:tool_list",
+    "kg_forget": "python:kg.py:tool_forget"
+  }
+}

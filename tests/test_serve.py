@@ -673,21 +673,37 @@ def test_page_is_self_contained():
     Every way a browser can be told to fetch something is listed: the first
     version only checked <script src>, <link href> and @import, which would
     have let an <img>, an <iframe> or a protocol-relative //cdn... through.
+
+    Self-hosted SAME-ORIGIN relative resources are allowed since the Monaco
+    round: web/monaco.js, /vendor/* and data: URIs are all served by (or
+    embedded in) this page's own origin - no CDN, no third-party host. The
+    ban therefore targets scheme-ful and protocol-relative URLs only.
     """
     html = open(PAGE, encoding="utf-8").read()
 
-    patterns = (
-        r"<script[^>]+src=",
-        r"<link[^>]+href=",
-        r"<img[^>]+src=",
-        r"<iframe[^>]+src=",
-        r"<source[^>]+src=",
-        r"<video[^>]+src=",
-        r"<audio[^>]+src=",
-        r"@import\s+url\(",
-        r"url\(\s*['\"]?(?!\#)",
+    fetch = re.compile(
+        r"<script[^>]+src=|<link[^>]+href=|<img[^>]+src="
+        r"|<iframe[^>]+src=|<source[^>]+src="
+        r"|<video[^>]+src=|<audio[^>]+src="
     )
-    for pattern in patterns:
+
+    def _external(url: str) -> bool:
+        if url.startswith(("data:", "#")):
+            return False
+        # a relative path (x, ./x, /x) is served by this page's own origin
+        return bool(re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:", url)) or url.startswith("//")
+
+    for m in fetch.finditer(html):
+        tail = html[m.end():]
+        q = tail[0]
+        if q not in '"\'':
+            # unquoted attribute value: read until whitespace or '>'
+            url = re.match(r"[^\s>]+", tail).group(0)
+        else:
+            url = tail[1:tail[1:].index(q) + 1]
+        assert_true(not _external(url), f"no external resource: {url}")
+
+    for pattern in (r"@import\s+url\(", r"url\(\s*['\"]?(?!\#)"):
         assert_true(re.search(pattern, html) is None,
                     f"no external resource: {pattern}")
 

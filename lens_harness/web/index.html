@@ -17,6 +17,8 @@
   up to k, so replay needs no LLM and no checkpoints.
 -->
 <meta charset="utf-8">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CiAgPHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMwZjE3MmEiLz4KICA8ZyBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiPgogICAgPGxpbmUgeDE9IjgiIHkxPSIzMiIgeDI9IjI0IiB5Mj0iMzIiIHN0cm9rZT0iI2UyZThmMCIgc3Ryb2tlLXdpZHRoPSIzIi8+CiAgICA8cGF0aCBkPSJNMjQgMjQgTDQwIDMyIEwyNCA0MCBaIiBmaWxsPSJub25lIiBzdHJva2U9IiNlMmU4ZjAiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgICA8bGluZSB4MT0iNDAiIHkxPSIzMiIgeDI9IjU2IiB5Mj0iMTgiIHN0cm9rZT0iIzM4YmRmOCIgc3Ryb2tlLXdpZHRoPSIyLjUiLz4KICAgIDxsaW5lIHgxPSI0MCIgeTE9IjMyIiB4Mj0iNTYiIHkyPSIzMiIgc3Ryb2tlPSIjYTc4YmZhIiBzdHJva2Utd2lkdGg9IjIuNSIvPgogICAgPGxpbmUgeDE9IjQwIiB5MT0iMzIiIHgyPSI1NiIgeTI9IjQ2IiBzdHJva2U9IiNmNTllMGIiIHN0cm9rZS13aWR0aD0iMi41Ii8+CiAgPC9nPgo8L3N2Zz4=">
+
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>lens</title>
 <style>
@@ -1460,6 +1462,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     'nt-python': '<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>',  /* code */
     'nt-map': '<path d="m9 20 3-6 3 6"/><path d="M6 20h3.5"/><path d="M14.5 20H18"/><path d="M12 3v6"/><circle cx="12" cy="11" r="2"/>',  /* custom list icon */
     'nt-subgraph': '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><path d="M10 6.5H17a1 1 0 0 1 1 1V14"/><path d="M14 17.5H7a1 1 0 0 1-1-1V10"/>',
+    'nt-kg': '<circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7.5 7.5 10.5 16"/><path d="M16.5 7.5 13.5 16"/><path d="M8.5 6h7"/>',  /* small knowledge graph: 3 nodes + edges */
     'nt-flag': '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
   };
   function setBuilderTitle() {
@@ -1494,7 +1497,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     { id: "map",        zh: "逐项",    en: "map",        col: "#7048a8", ic: "nt-map",
       tip: "对列表通道逐项调用函数（fan-out）" },
     { id: "subgraph",   zh: "子编排",  en: "subgraph",   col: "#00826d", ic: "nt-subgraph",
-      tip: "嵌套另一份编排作为子图运行" }
+      tip: "嵌套另一份编排作为子图运行" },
+    { id: "kg",         zh: "知识图谱", en: "kg",        col: "#b05a00", ic: "nt-kg",
+      tip: "读写知识图谱三元组：记事实（add）或查事实写回通道（query）" }
   ];
   function bType(id) {
     for (var i = 0; i < B_TYPES.length; i++) if (B_TYPES[i].id === id) return B_TYPES[i];
@@ -2056,6 +2061,18 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       h += '<label>内联代码（code，return 补丁 dict）</label><div id="bpcodeSlot"></div>';
       h += '<div class="bfield">或者填 fn: module:func 引用外部函数</div>';
       h += '<label>外部函数（fn，module:func）</label><input id="bpfn" class="rt-input" value="' + bEscAttr(n.fn || "") + '">';
+    } else if (n.type === "kg") {
+      h += '<label>操作（op）</label><select id="bpkgop" class="rt-input">' +
+           '<option value="query"' + (n.op !== "add" ? " selected" : "") + '>query 查事实</option>' +
+           '<option value="add"' + (n.op === "add" ? " selected" : "") + '>add 记事实</option></select>';
+      h += '<div id="bpkgAdd" style="display:' + (n.op === "add" ? "block" : "none") + '">' +
+           '<label>主体（subj，可引用 {通道}）</label><input id="bpksubj" class="rt-input" value="' + bEscAttr(n.subj || "") + '">' +
+           '<label>关系（rel，可引用 {通道}）</label><input id="bpkrel" class="rt-input" value="' + bEscAttr(n.rel || "") + '">' +
+           '<label>客体（obj，可引用 {通道}）</label><input id="bpkobj" class="rt-input" value="' + bEscAttr(n.obj || "") + '"></div>';
+      h += '<div id="bpkgQry" style="display:' + (n.op === "add" ? "none" : "block") + '">' +
+           '<label>查哪个实体（entity，可引用 {通道}）</label><input id="bpkentity" class="rt-input" value="' + bEscAttr(n.entity || "") + '">' +
+           '<label>结果写入通道（into）</label><input id="bpkinto" class="rt-input" value="' + bEscAttr(n.into || "kg_results") + '"></div>';
+      h += '<div class="bfield">图谱存在 ~/.lens-kg/kg.json；add 会写入 kg_last 通道，query 把相关事实写进 into 通道</div>';
     } else if (n.type === "subgraph") {
       h += '<div class="bfield">子编排节点需要在 spec JSON 里配（高级模式），画布上先占位</div>';
     }
@@ -2097,6 +2114,21 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var mce = codeEditor("bpmapcode", n.code || "", function (v) { n.code = v; });
       mcSlot.parentNode.replaceChild(mce, mcSlot);
     }
+    var kgopEl = document.getElementById("bpkgop");
+    if (kgopEl) kgopEl.addEventListener("change", function () {
+      n.op = kgopEl.value;
+      if (n.type === "kg") bProps();  /* re-render to swap add/query fields */
+    });
+    var ksEl = document.getElementById("bpksubj");
+    if (ksEl) ksEl.addEventListener("change", function () { n.subj = ksEl.value.trim(); });
+    var krEl = document.getElementById("bpkrel");
+    if (krEl) krEl.addEventListener("change", function () { n.rel = krEl.value.trim(); });
+    var koEl = document.getElementById("bpkobj");
+    if (koEl) koEl.addEventListener("change", function () { n.obj = koEl.value.trim(); });
+    var keEl = document.getElementById("bpkentity");
+    if (keEl) keEl.addEventListener("change", function () { n.entity = keEl.value.trim(); });
+    var kiEl = document.getElementById("bpkinto");
+    if (kiEl) kiEl.addEventListener("change", function () { n.into = kiEl.value.trim(); });
     var ovEl = document.getElementById("bpover");
     if (ovEl) ovEl.addEventListener("change", function () { n.over = ovEl.value.trim(); });
     var inEl = document.getElementById("bpinto");
@@ -2188,6 +2220,13 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         cfg = { type: "map", desc: n.desc, over: n.over || "", into: n.into || "" };
         if (n.code) cfg.code = n.code;
         else cfg.fn = n.fn || "examples.studio_routers:classify";
+      } else if (n.type === "kg") {
+        cfg = { type: "kg", desc: n.desc, op: n.op === "add" ? "add" : "query" };
+        if (n.op === "add") {
+          cfg.subj = n.subj || ""; cfg.rel = n.rel || ""; cfg.obj = n.obj || "";
+        } else {
+          cfg.entity = n.entity || ""; cfg.into = n.into || "kg_results";
+        }
       } else if (n.type === "subgraph") {
         cfg = { type: "subgraph", desc: n.desc, spec: "child.json" };
       } else if (n.type === "transform" && n.fn) {
@@ -2209,6 +2248,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
        declare it (list + add reducer) so the kernel accepts the writes */
     var needsMsgs = B.nodes.some(function (n) {
       return n.type === "llm" || n.type === "tool_loop" || n.type === "interrupt"; });
+    var needsKgLast = B.nodes.some(function (n) { return n.type === "kg" && n.op === "add"; });
+    if (needsKgLast && !chans.kg_last) chans.kg_last = ["str", "overwrite"];
     if (needsMsgs) {
       if (!chans.messages) chans.messages = ["list[dict]", "add"];
       if (!chans.steps) chans.steps = ["int", "overwrite"];
