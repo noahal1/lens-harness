@@ -91,6 +91,7 @@ _DOCS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "do
 # /assets/* serves its hashed JS/CSS bundles; otherwise /docs falls back to
 # the zero-dependency single-file page above.
 _DIST_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "webapp", "dist"))
+_VENDOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "vendor")
 
 
 # --------------------------------------------------------------------------
@@ -354,6 +355,7 @@ class LensHandler(BaseHTTPRequestHandler):
         "/api/studio_traces": "_serve_api_studio_traces",
         "/api/diff": "_serve_api_diff",
         "/events": "_serve_events",
+        "/monaco.js": "_serve_monaco_js",
         "/api/health": "_serve_health",
         "/favicon.ico": "_serve_favicon",
     }
@@ -367,7 +369,12 @@ class LensHandler(BaseHTTPRequestHandler):
             if path.startswith("/assets/"):
                 self._serve_asset(path)
                 return
-            handler = getattr(self, self.GET_ROUTES.get(path, ""), None)
+            if path.startswith("/vendor/"):
+                self._serve_vendor(path)
+                return
+            handler = self.GET_ROUTES.get(path, "")
+            if isinstance(handler, str):
+                handler = getattr(self, handler, None)
             if handler is not None:
                 handler()
             else:
@@ -409,6 +416,13 @@ class LensHandler(BaseHTTPRequestHandler):
             if path.startswith("/assets/"):
                 try:
                     length = os.path.getsize(self._asset_path(path))
+                except OSError:
+                    self._start_response(404, "text/plain; charset=utf-8", None)
+                    return
+                self._start_response(200, self._asset_mime(path), length)
+            elif path.startswith("/vendor/"):
+                try:
+                    length = os.path.getsize(self._vendor_fs_path(path))
                 except OSError:
                     self._start_response(404, "text/plain; charset=utf-8", None)
                     return
@@ -493,6 +507,10 @@ class LensHandler(BaseHTTPRequestHandler):
             return
         self._send_bytes(200, body, "text/html; charset=utf-8")
 
+    def _serve_monaco_js(self) -> None:
+        """The Monaco bootstrap script (web/monaco.js)."""
+        self._serve_file(os.path.join(os.path.dirname(_VENDOR_DIR), "monaco.js"))
+
     def _serve_file(self, path: str) -> None:
         """Serve a static package file (e.g. the studio page) verbatim."""
         try:
@@ -549,6 +567,23 @@ class LensHandler(BaseHTTPRequestHandler):
             self._send_bytes(404, b"no such asset", "text/plain; charset=utf-8")
             return
         self._send_bytes(200, body, self._asset_mime(url_path))
+
+    def _serve_vendor(self, url_path: str) -> None:
+        """Serve vendored third-party libraries (Monaco) from web/vendor."""
+        try:
+            with open(self._vendor_fs_path(url_path), "rb") as fh:
+                body = fh.read()
+        except (FileNotFoundError, IsADirectoryError):
+            self._send_bytes(404, b"no such file", "text/plain; charset=utf-8")
+            return
+        self._send_bytes(200, body, self._asset_mime(url_path))
+
+    @staticmethod
+    def _vendor_fs_path(url_path: str) -> str:
+        rel = os.path.normpath(url_path[len("/vendor/"):])
+        if rel.startswith("..") or os.path.isabs(rel):
+            raise FileNotFoundError(url_path)
+        return os.path.join(_VENDOR_DIR, rel)
 
     def _serve_api_studio(self) -> None:
         """One studio command per POST; the session lives on the server."""

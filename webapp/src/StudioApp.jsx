@@ -4,6 +4,7 @@ import { I18N, curLang, esc, renderMsgText } from './studio-i18n.js'
 import { Ic } from './icons.jsx'
 import { toolLib, saveToolLib } from './tool-lib.js'
 import SettingsDialog from './SettingsDialog.jsx'
+import MonacoEditor from './MonacoEditor.jsx'
 
 /* Studio React port of web/studio.html. Same wire protocol (POST /api/studio),
    same feature surface: DSH sidebar (templates / runs / my orchestrations /
@@ -705,13 +706,7 @@ export default function StudioApp() {
 
                   {advTab === 'json' && (
                     <div className="adv-pane" id="advPaneJson">
-                      <textarea
-                        id="cmd"
-                        placeholder='{"cmd":"add_node","name":"n1","node":{"type":"transform","set":{"out":"hi {x}"}}}'
-                        spellCheck={false}
-                        value={cmdText}
-                        onChange={(e) => setCmdText(e.target.value)}
-                      />
+                      <MonacoEditor id="cmd" language="json" value={cmdText} onChange={setCmdText} height={170} />
                       <button className="run" id="send" onClick={() => {
                         const lines = cmdText.split('\n').map((l) => l.trim()).filter(Boolean)
                         setCmdText('')

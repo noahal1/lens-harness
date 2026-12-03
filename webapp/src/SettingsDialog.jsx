@@ -3,6 +3,7 @@ import { Button, Switch, TextArea, TextField, Select } from '@radix-ui/themes'
 import { esc } from './studio-i18n.js'
 import { Ic } from './icons.jsx'
 import { toolLib, saveToolLib } from './tool-lib.js'
+import MonacoEditor from './MonacoEditor.jsx'
 
 const FREE_PRESETS = [
   { prov: 'openrouter', model: 'deepseek/deepseek-chat-v3:free', key: 'freeOr' },
@@ -261,7 +262,9 @@ const saveLlm = async () => {
                   <label>{t('toolDescLbl')}</label>
                   <TextField.Root id="toolDesc" spellCheck={false} autoComplete="off" value={toolDesc} onChange={(e) => setToolDesc(e.target.value)} />
                   <label>{t('toolCodeLbl')}</label>
-                  <TextArea id="toolCode" rows={4} placeholder="return arg[::-1]" spellCheck={false} style={{ fontFamily: 'var(--code-font-family)', fontSize: 11 }} value={toolCode} onChange={(e) => setToolCode(e.target.value)} />
+                  <div style={{ gridColumn: '1/-1' }}>
+                    <MonacoEditor id="toolCode" language="python" value={toolCode} onChange={setToolCode} height={150} />
+                  </div>
                 </div>
                 <div className="row" style={{ marginTop: 14 }}>
                   <Button onClick={saveTool}>{t('toolSave')}</Button>

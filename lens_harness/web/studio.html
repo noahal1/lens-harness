@@ -648,7 +648,7 @@ body.zoomed main{gap:0}
             <label id="toolDescLbl"></label>
             <input id="toolDesc" class="rt-input" placeholder="" spellcheck="false" autocomplete="off">
             <label id="toolCodeLbl"></label>
-            <textarea id="toolCode" class="rt-input" rows="4" placeholder="return arg[::-1]" spellcheck="false" style="grid-column:1/-1;font-family:var(--mono);font-size:11px"></textarea>
+            <div id="toolCode" style="grid-column:1/-1;min-height:140px;border:1px solid var(--line-2);border-radius:8px;overflow:hidden"></div>
           </div>
           <div class="row" style="margin-top:14px">
             <button class="act primary" id="toolSave"></button>
@@ -691,10 +691,38 @@ body.zoomed main{gap:0}
   </div>
 </main></div>
 <button id="reopenLens"></button>
+<script src="monaco.js"></script>
 <script>
 "use strict";
 const chat = document.getElementById("chat");
 const lensFrame = document.getElementById("lens");
+
+/* Monaco-backed editors replace the raw textareas. Each wrapper keeps the
+   original id's read/write contract: .value get/set proxies the editor. */
+const _monacoEds = {};
+function mountCodeEditor(id, language, initial) {
+  const host = document.getElementById(id);
+  if (!host) return;
+  const api = window.lensMonaco({
+    container: host, value: initial || "", language: language || "python",
+    onChange: function (v) { _monacoEds[id]._val = v; },
+  });
+  _monacoEds[id] = { _api: api, _val: initial || "" };
+  Object.defineProperty(host, "value", {
+    get: function () { return _monacoEds[id]._api.getValue(); },
+    set: function (v) { _monacoEds[id]._val = v; window._lensMonacoBroken
+      ? (host.firstChild && (host.firstChild.value = v))
+      : _monacoEds[id]._api.setValue ? _monacoEds[id]._api.setValue(v) : null; },
+  });
+}
+/* JSON console editor (mount lazily when the JSON tab first opens) */
+let _cmdMounted = false;
+function ensureCmdEditor() {
+  if (_cmdMounted) return;
+  _cmdMounted = true;
+  mountCodeEditor("cmd", "json", document.getElementById("cmd")
+    ? (document.getElementById("cmd").dataset.seed || "") : "");
+}
 
 /* bilingual chrome — same localStorage key as the lens page, so the
    language choice is shared across / and /studio */
@@ -1348,7 +1376,7 @@ function paintDecision(msg) {
   cheats.forEach(([label, json]) => {
     const b = document.createElement("button");
     b.textContent = label;
-    b.onclick = () => { document.getElementById("cmd").value = json; };
+    b.onclick = () => { ensureCmdEditor(); document.getElementById("cmd").value = json; };
     box.appendChild(b);
   });
 })();
@@ -1542,6 +1570,12 @@ document.getElementById("f").addEventListener("submit", e => {
   const lines = ta.value.split("\n").map(l => l.trim()).filter(Boolean);
   ta.value = "";
   sendRaw(lines);
+});
+
+/* mount the tool-code Monaco editor + lazy JSON console editor */
+mountCodeEditor("toolCode", "python", "");
+document.querySelectorAll(".adv-tab").forEach(t => {
+  if (t.dataset.tab === "json") t.addEventListener("click", ensureCmdEditor);
 });
 
 /* ---- settings modal + model config ---- */
