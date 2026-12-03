@@ -19,10 +19,10 @@ const FREE_PRESETS = [
    the io seam (api / sendRaw / add / openPlugins / refreshTools). */
 
 export default function SettingsDialog({
-  t, zh, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm,
+  t, zh, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm, kg, kgForm,
   provider, model, llmProviders, llmProvider, llmModel, llmKey, llmBaseUrl, llmStatus, realLlm,
   toolName, toolDesc, toolCode, toolStatus, toolLibState, specTools,
-  setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm,
+  setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm,
   setProvider, setModel, setLlmProvider, setLlmModel, setLlmKey, setLlmBaseUrl, setLlmStatus, setRealLlm,
   setToolName, setToolDesc, setToolCode, setToolStatus, setToolLibState, setSpecTools,
   api, sendRaw, add, openPlugins, refreshTools, setSettingsOpen,
@@ -123,6 +123,23 @@ const saveLlm = async () => {
     await api({ cmd: 'kb_write', title: kbForm.title.trim(), text: kbForm.text.trim() })
     add('assistant', t('kbSaved') + kbForm.title.trim())
     setKbForm(null)
+    openPlugins()
+  }
+
+  const kgDelete = async (tr) => {
+    const label = tr.s + ' --[' + tr.r + ']→ ' + tr.o
+    if (!window.confirm(zh ? '删除这条事实：' + label + ' ？' : 'Remove: ' + label + '?')) return
+    await api({ cmd: 'kg_delete', subj: tr.s, rel: tr.r, obj: tr.o })
+    add('assistant', t('kgDeleted') + label)
+    openPlugins()
+  }
+
+  const kgSave = async () => {
+    const s = kgForm.s.trim(), r = kgForm.r.trim(), o = kgForm.o.trim()
+    if (!s || !r || !o) return
+    await api({ cmd: 'kg_add', subj: s, rel: r, obj: o })
+    add('assistant', t('kgSaved') + s + ' --[' + r + ']→ ' + o)
+    setKgForm(null)
     openPlugins()
   }
 
@@ -366,6 +383,44 @@ const saveLlm = async () => {
                       {(kb.edges || []).map((e2, i) => <div className="kbedge" key={i}>{esc(e2[0])} → {esc(e2[1])}</div>)}
                     </div>
                   )}
+                </div>
+              )}
+              {kg && (
+                <div id="kgManager" className="kbwrap">
+                  <div className="kbhead">
+                    <Ic name="share-2" /> <span>{t('kgTitle')}</span>
+                    <span className="kbstat">{(kg.triples || []).length + ' ' + t('kgCount') + ' · ' + (kg.entities || []).length + ' ' + t('kgEntCount')}</span>
+                  </div>
+                  <p className="hint">{t('kgHint')}</p>
+                  <div className="kbdocs">
+                    {!(kg.triples || []).length && <div style={{ fontSize: 12, color: 'var(--gray-9)' }}>{t('kgEmpty')}</div>}
+                    {(kg.triples || []).map((tr, i) => (
+                      <div className="kbdoc" key={i}>
+                        <div className="kbdoc-main">
+                          <div className="kbdoc-t">{esc(tr.s)} <span className="kgrel">--[</span>{esc(tr.r)}<span className="kgrel">]→</span> {esc(tr.o)}</div>
+                        </div>
+                        <button className="kbdel" title={t('kbDel')} onClick={() => kgDelete(tr)}><Ic name="trash" /></button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="kbadd">
+                    {!kgForm && (
+                      <Button variant="soft" onClick={() => setKgForm({ s: '', r: '', o: '' })}><Ic name="plus" /> {t('kgAdd')}</Button>
+                    )}
+                    {kgForm && (
+                      <div className="kbform">
+                        <div className="kgrow">
+                          <TextField.Root placeholder={t('kgSubjPh')} value={kgForm.s} onChange={(e) => setKgForm({ ...kgForm, s: e.target.value })} />
+                          <TextField.Root placeholder={t('kgRelPh')} value={kgForm.r} onChange={(e) => setKgForm({ ...kgForm, r: e.target.value })} />
+                          <TextField.Root placeholder={t('kgObjPh')} value={kgForm.o} onChange={(e) => setKgForm({ ...kgForm, o: e.target.value })} />
+                        </div>
+                        <div className="kbformbtns">
+                          <Button variant="soft" color="gray" onClick={() => setKgForm(null)}>{t('kbCancel')}</Button>
+                          <Button onClick={kgSave}>{t('kbSave')}</Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
               <div id="uiWidgets" className="ui-widget-host">

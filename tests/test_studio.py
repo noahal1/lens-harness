@@ -229,6 +229,34 @@ class StudioTestCase(unittest.TestCase):
         finally:
             os.environ.pop("LENS_KB_PATH", None)
 
+    def test_kg_manager_commands_roundtrip(self):
+        """kg manager: kg_add -> kg_triples lists it (deduped) -> kg_delete removes it;
+        missing fields raise ValueError; data lives in ~/.lens-kg style JSON (LENS_KG_PATH)."""
+        os.environ["LENS_KG_PATH"] = os.path.join(self.tmp, "kg.json")
+        try:
+            res = self.run_cmd(cmd="kg_triples")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["triples"], [])
+            add = self.run_cmd(cmd="kg_add", subj="太阳", rel="是", obj="恒星")
+            self.assertTrue(add["ok"], add.get("messages"))
+            res = self.run_cmd(cmd="kg_triples")
+            self.assertEqual([(t["s"], t["r"], t["o"]) for t in res["triples"]],
+                             [("太阳", "是", "恒星")])
+            self.assertIn("太阳", res["entities"])
+            # duplicate add must not create a second triple
+            self.run_cmd(cmd="kg_add", subj="太阳", rel="是", obj="恒星")
+            res = self.run_cmd(cmd="kg_triples")
+            self.assertEqual(len(res["triples"]), 1)
+            # missing fields -> ValueError echoed as ok:false
+            bad = self.run_cmd(cmd="kg_add", subj="太阳")
+            self.assertFalse(bad["ok"])
+            dl = self.run_cmd(cmd="kg_delete", subj="太阳", rel="是", obj="恒星")
+            self.assertTrue(dl["ok"], dl.get("messages"))
+            res = self.run_cmd(cmd="kg_triples")
+            self.assertEqual(res["triples"], [])
+        finally:
+            os.environ.pop("LENS_KG_PATH", None)
+
     def test_master_router_dispatches_by_input(self):
         """master_router: math input routes to the tool-loop branch; router choice is in the trace."""
         self.assertTrue(self.run_cmd(cmd="init", template="master_router")["ok"])

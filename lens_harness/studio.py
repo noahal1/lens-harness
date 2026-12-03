@@ -1273,6 +1273,51 @@ class StudioSession:
         self.say("user", f"kb_delete {title}")
         return self._ok(f"已删除知识库文档：**{title}**。")
 
+    # -- knowledge graph management (UI: settings → plugins → 知识图谱) --------
+    @staticmethod
+    def _kg_db():  # returns the kg module (loaded by path, not import)
+        import importlib.util as _iu
+        here = os.path.dirname(os.path.abspath(__file__))
+        spec = _iu.spec_from_file_location(
+            "lens_kg_mod", os.path.join(here, "plugins", "kg", "kg.py"))
+        mod = _iu.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    def _cmd_kg_triples(self, payload: dict) -> dict:
+        """All triples + entity list for the manager panel."""
+        mod = self._kg_db()
+        db = mod._load()
+        ents: dict[str, int] = {}
+        for t in db["triples"]:
+            ents[t["s"]] = ents.get(t["s"], 0) + 1
+            ents[t["o"]] = ents.get(t["o"], 0) + 1
+        return {"ok": True, "triples": db["triples"],
+                "entities": sorted(ents),
+                "spec": self.spec, "runs": self.runs}
+
+    def _cmd_kg_add(self, payload: dict) -> dict:
+        s = str(payload.get("subj") or "").strip()
+        r = str(payload.get("rel") or "").strip()
+        o = str(payload.get("obj") or "").strip()
+        if not (s and r and o):
+            raise ValueError("kg_add 需要 subj、rel、obj 三个字段（主体、关系、客体）")
+        mod = self._kg_db()
+        mod.tool_add(f"{s} | {r} | {o}")
+        self.say("user", f"kg_add {s} | {r} | {o}")
+        return self._ok(f"已写入图谱：**{s} --[{r}]--> {o}**。")
+
+    def _cmd_kg_delete(self, payload: dict) -> dict:
+        s = str(payload.get("subj") or "")
+        r = str(payload.get("rel") or "")
+        o = str(payload.get("obj") or "")
+        if not (s and r and o):
+            raise ValueError("kg_delete 需要 subj、rel、obj 三个字段")
+        mod = self._kg_db()
+        mod.tool_forget(f"{s} | {r} | {o}")
+        self.say("user", f"kg_delete {s} | {r} | {o}")
+        return self._ok(f"已从图谱删除：**{s} --[{r}]--> {o}**。")
+
     def _cmd_plugins(self, payload: dict) -> dict:
         """List installed plugins (DSH-style capability packs)."""
         from .plugins import registry

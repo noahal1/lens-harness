@@ -345,6 +345,8 @@ button:active{transform:scale(.97)}
   .kbform { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
   .kbform textarea { min-height: 64px; resize: vertical; }
   .kbformbtns { display: flex; gap: 8px; justify-content: flex-end; }
+  .kgrow { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .kgrel { color: var(--dsh-label-3, #8a8f9c); font-family: var(--mono, monospace); font-size: 12px; }
   .kbgraph { margin-top: 10px; border-top: 1px dashed var(--rt-gray-4, #e4e5e9); padding-top: 10px; }
   .kbgraph-h { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dsh-label-3, #8b8d98); }
   .kbedge { font-size: 11.5px; font-family: var(--mono, monospace); color: var(--dsh-label-2, #55565e); margin-top: 4px; }
@@ -666,6 +668,7 @@ body.zoomed main{gap:0}
           <p class="hint" id="plugHint"></p>
           <div id="plugList"></div>
           <div id="kbManager" class="kbwrap" style="display:none"></div>
+          <div id="kgManager" class="kbwrap" style="display:none"></div>
           <div id="uiWidgets" class="ui-widget-host"></div>
         </div>
         <div class="pane" id="paneGeneral">
@@ -761,6 +764,17 @@ const I18N = {
     kbEdgesCount: "relations",
     kbSaved: "Stored: ",
     kbDeleted: "Deleted: ",
+    kgTitle: "Knowledge graph",
+    kgHint: "Manage the KG plugin's data here: triples live in ~/.lens-kg/kg.json. A triple is subject | relation | object, e.g. 太阳 | 是 | 恒星. Agent orchestrations can read/write the same graph via kg_add / kg_query.",
+    kgEmpty: "The graph is empty — add the first triple.",
+    kgAdd: "Add fact",
+    kgSubjPh: "Subject",
+    kgRelPh: "Relation",
+    kgObjPh: "Object",
+    kgCount: "facts",
+    kgEntCount: "entities",
+    kgSaved: "Written: ",
+    kgDeleted: "Removed: ",
     toolsTitle: "Custom tools in this orchestration", tabToolsHint: "",
     toolsHint: "The model calls a custom tool with TOOL: name | argument. Describe it and let the model write the code, or paste code yourself (one argument `arg`, return a string). Saved in this browser.",
     toolNameLbl: "Tool name", toolDescLbl: "What it does (desc)", toolCodeLbl: "Python code (optional — leave empty to auto-generate)",
@@ -837,6 +851,17 @@ Advanced — expand the panel under the input for JSON commands
     kbEdgesCount: "条关系",
     kbSaved: "已存入知识库：",
     kbDeleted: "已删除：",
+    kgTitle: "知识图谱",
+    kgHint: "知识图谱插件的数据在这里管：三元组存 ~/.lens-kg/kg.json。一条事实 = 主体 | 关系 | 客体，例如 太阳 | 是 | 恒星。agent 编排里的 kg_add / kg_query 节点读写的是同一份图谱。",
+    kgEmpty: "图谱还是空的，写入第一条事实吧。",
+    kgAdd: "写一条",
+    kgSubjPh: "主体",
+    kgRelPh: "关系",
+    kgObjPh: "客体",
+    kgCount: "条事实",
+    kgEntCount: "个实体",
+    kgSaved: "已写入图谱：",
+    kgDeleted: "已删除：",
     toolsHint: "模型用 TOOL: 工具名 | 参数 来调用自定义工具。写一句描述让模型帮你生成代码，或自己贴 Python（参数 arg，返回字符串）。保存在这台浏览器里，刷新不丢。",
     toolNameLbl: "工具名", toolDescLbl: "这个工具做什么（描述）", toolCodeLbl: "Python 代码（可留空，让模型自动生成）",
     toolSave: "保存工具", toolGen: "让模型生成代码", toolListTitle: "当前编排里的工具",
@@ -1236,6 +1261,7 @@ function paintDecision(msg) {
     plug: '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
     wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    'share-2': '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>',
   };
   window.icon = function (name, size) {
     size = size || 14;
@@ -1734,6 +1760,7 @@ function openPlugins() {
     });
     injectWidgets(res);
     openKbManager();
+    openKgManager();
   }).catch(() => {});
 }
 /* ---- knowledge base manager (settings → plugins) ---- */
@@ -1815,6 +1842,87 @@ function openKbManager() {
         (res.edges || []).map(e2 => '<div class="kbedge">' + esc(e2[0]) + " → " + esc(e2[1]) + "</div>").join("");
       host.appendChild(g);
     }
+  }).catch(() => { host.style.display = "none"; });
+}
+
+/* ---- knowledge graph manager (settings → plugins) ---- */
+function openKgManager() {
+  const host = document.getElementById("kgManager");
+  if (!host) return;
+  api({cmd: "kg_triples"}).then(res => {
+    const zh = lang() === "zh";
+    host.style.display = "";
+    host.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "kbhead";
+    head.innerHTML = icon("share-2") + " <span>" + esc(zh ? T("kgTitle") : T("kgTitle")) + "</span>" +
+      '<span class="kbstat">' + (res.triples || []).length + " " + esc(T("kgCount")) +
+      " · " + (res.entities || []).length + " " + esc(T("kgEntCount")) + "</span>";
+    host.appendChild(head);
+    const hint = document.createElement("div");
+    hint.className = "pdesc";
+    hint.textContent = T("kgHint");
+    host.appendChild(hint);
+    const rows = document.createElement("div");
+    rows.className = "kbdocs";
+    if (!(res.triples || []).length) {
+      const e = document.createElement("div");
+      e.className = "pdesc"; e.textContent = T("kgEmpty");
+      rows.appendChild(e);
+    }
+    (res.triples || []).forEach(t => {
+      const row = document.createElement("div");
+      row.className = "kbdoc";
+      row.innerHTML = '<div class="kbdoc-main"><div class="kbdoc-t">' + esc(t.s) +
+        ' <span class="kgrel">--[</span>' + esc(t.r) + '<span class="kgrel">]→</span> ' + esc(t.o) + "</div></div>";
+      const del = document.createElement("button");
+      del.className = "kbdel"; del.title = T("kbDel"); del.innerHTML = icon("trash");
+      del.addEventListener("click", async () => {
+        if (!confirm(zh ? "删除这条事实：" + t.s + " --[" + t.r + "]→ " + t.o + " ？"
+                        : "Remove: " + t.s + " --[" + t.r + "]→ " + t.o + "?")) return;
+        try {
+          await api({cmd: "kg_delete", subj: t.s, rel: t.r, obj: t.o});
+          add("assistant", T("kgDeleted") + t.s + " --[" + t.r + "]→ " + t.o);
+          openKgManager();
+        } catch (e2) { add("assistant", T("requestFailed") + e2.message, {error: true}); }
+      });
+      row.appendChild(del);
+      rows.appendChild(row);
+    });
+    host.appendChild(rows);
+    const addBox = document.createElement("div");
+    addBox.className = "kbadd";
+    const btn = document.createElement("button");
+    btn.className = "act"; btn.innerHTML = icon("plus") + " " + esc(T("kgAdd"));
+    btn.addEventListener("click", () => {
+      let form = addBox.querySelector(".kbform");
+      if (form) { form.remove(); return; }
+      form = document.createElement("div");
+      form.className = "kbform";
+      form.innerHTML = '<div class="kgrow">' +
+        '<input class="rt-input" id="kgNewS" placeholder="' + escAttr(T("kgSubjPh")) + '">' +
+        '<input class="rt-input" id="kgNewR" placeholder="' + escAttr(T("kgRelPh")) + '">' +
+        '<input class="rt-input" id="kgNewO" placeholder="' + escAttr(T("kgObjPh")) + '">' +
+        '</div>' +
+        '<div class="kbformbtns"><button class="act" id="kgCancelBtn">' + esc(T("kbCancel")) + "</button>" +
+        '<button class="act primary" id="kgSaveBtn">' + esc(T("kbSave")) + "</button></div>";
+      addBox.appendChild(form);
+      form.querySelector("#kgCancelBtn").addEventListener("click", () => form.remove());
+      form.querySelector("#kgSaveBtn").addEventListener("click", async () => {
+        const s = form.querySelector("#kgNewS").value.trim();
+        const r = form.querySelector("#kgNewR").value.trim();
+        const o = form.querySelector("#kgNewO").value.trim();
+        if (!s || !r || !o) return;
+        try {
+          await api({cmd: "kg_add", subj: s, rel: r, obj: o});
+          add("assistant", T("kgSaved") + s + " --[" + r + "]→ " + o);
+          openKgManager();
+        } catch (e2) { add("assistant", T("requestFailed") + e2.message, {error: true}); }
+      });
+      form.querySelector("#kgNewS").focus();
+    });
+    addBox.appendChild(btn);
+    host.appendChild(addBox);
   }).catch(() => { host.style.display = "none"; });
 }
 
