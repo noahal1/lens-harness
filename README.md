@@ -61,7 +61,7 @@
 - **观察**：终端 `show` / 浏览器 lens 实时或回放渲染同一份 trace；两份 trace 可归一化 diff。
 - **接模型**：内置 MockLLM（离线可复现）与任何 OpenAI 兼容端点；无 key 时自动回落 mock，所有模板零配置可跑。
 - **扩展**：插件提供工具 / UI 小部件 / 自定义节点类型；工具与节点既可让模型自动生成代码，也可手写内联 `code`。
-- **学习**：14 个模板每个对应一个 LangGraph 经典模式，从流水线到辩论到总管路由。
+- **学习**：15 个模板每个对应一个 LangGraph 经典模式，从流水线到辩论到总管路由。
 
 **零依赖**：纯 Python 标准库 + 四个单文件 HTML 页面（无构建、无 CDN、无 npm）。
 
@@ -117,7 +117,7 @@ g.set_entry("agent")
 | 字段 | 说明 |
 |---|---|
 | `state` | 通道声明：`"名字": "类型"` 或 `["类型", "reducer"]`，reducer ∈ `add / add_unique / merge_dict / overwrite` |
-| `nodes` | 七种节点：`llm`（模型调用）、`tool_loop`（工具循环）、`interrupt`（人工审批点，`resume_into` 指定恢复后去向）、`python`（`fn:` 或内联 `code`）、`transform`（声明式改写）、`map`（对 `over` 列表逐项调用 `fn`，结果进 `into`）、`subgraph`（嵌套另一份 spec：独立文件或内联 dict，`inputs`/`outputs` 通道映射） |
+| `nodes` | 八种节点：`llm`（模型调用）、`tool_loop`（工具循环）、`interrupt`（人工审批点，`resume_into` 指定恢复后去向）、`python`（`fn:` 或内联 `code`）、`transform`（声明式改写）、`map`（对 `over` 列表逐项调用 `fn`，结果进 `into`）、`memory`（会话变量：`read: {通道: 变量}` 开头读、`write: {变量: 通道或模板}` 结尾写，跨次运行持久，存 `~/.lens-vars/vars.json`）、`subgraph`（嵌套另一份 spec：独立文件或内联 dict，`inputs`/`outputs` 通道映射） |
 | `tools` | 工具注册表：`builtin:calculator`、`builtin:word_count`、`python:module:func`，或 `{"code": "..."}` 内联函数体 |
 | `edges` | `"节点": "目标"` 静态边，或 `{"condition": "tool_call" / "python:mod:fn" / {"code":...}, "then": {key: 目标}}` 条件边；`"__end__"` 结束 |
 | `entry` | 入口节点 |
@@ -131,7 +131,7 @@ spec 问题（未知类型、边指向幽灵节点、无法导入的 `module:fun
 
 | 命令 | 干什么 |
 | --- | --- |
-| `init {template}` | 从模板建编排（14 个模板见下节） |
+| `init {template}` | 从模板建编排（15 个模板见下节） |
 | `run {input}` | 编译 + 运行，右侧 lens 立即显示 trace |
 | `add_node / remove_node / set_edge / set_entry` | 改图 |
 | `merge_template {template, prefix, wire}` | 把一个模板按前缀合并进当前编排并接线 |
@@ -160,6 +160,7 @@ spec 问题（未知类型、边指向幽灵节点、无法导入的 `module:fun
 | 模板 | 一句话 | 拆开看 |
 | --- | --- | --- |
 | `sequential` | 一条直通流水线 | 单个 transform 节点把输入改写进输出通道，最小的图 |
+| `memory_vars` | 跨次运行的记忆 | `memory` 节点把这次的输入写进会话变量、下次运行开头读回来；运行两次，第二次能看到上一次留下的值 |
 | `graph_state` | 认识通道与 reducer | 结果怎么攒：`split` 写 `out`（**overwrite**：新值顶掉旧值，只留最后一次），`logit` 写 `log`（**add**：越攒越多）。运行两次就能看出区别 |
 | `llm_tool_loop` | 工具循环 | agent 想算数就发 `TOOL: calculator \| 17*23`，tools 节点执行后回到 agent，直到 `FINAL:` 给出答案；`condition: tool_call` 条件边驱动 |
 | `approval` | 人工审批 | `interrupt` 节点暂停整次运行等你在界面上点「批准/拒绝」，`resume_into` 决定恢复后走哪条路 |
