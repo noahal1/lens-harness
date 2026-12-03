@@ -501,7 +501,7 @@ export default function StudioApp() {
             <Ic name="plus" /> {t('sbNew')}
           </button>
           <div className="sb-sec" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span>{t('sbTemplates')}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Ic name="layers" />{t('sbTemplates')}</span>
             <button className="sb-edit-link" title={zh ? '跳过模板，直接在画布上编辑编排' : 'Skip templates — edit the orchestration on the canvas directly'} onClick={openBuilderEdit}>
               <Ic name="pencil" /> {zh ? '直接编辑' : 'Edit'}
             </button>
@@ -545,10 +545,10 @@ export default function StudioApp() {
               ));
             })()}
           </div>
-          <div className="sb-sec">{t('sbRuns')}</div>
+          <div className="sb-sec"><Ic name="activity" /> {t('sbRuns')}</div>
           {savedOrchs.length > 0 && (
             <>
-              <div className="sb-sec">{t('sbMy')}</div>
+              <div className="sb-sec"><Ic name="dna" /> {t('sbMy')}</div>
               <div className="sb-tpl">
                 {savedOrchs.map((tp) => (
                   <button
@@ -623,17 +623,19 @@ export default function StudioApp() {
                 />
                 <div className="composer-bar">
                   <div className="composer-left">
+                    <button className="slim" onClick={saveOrchestration}><Ic name="save" /></button>
+                    <button className="slim" onClick={() => sendRaw(['{"cmd":"get_spec"}'])}><Ic name="brace" /></button>
                     <button className="model-chip orch-chip" id="orchChip" title={zh ? '当前 agent 编排' : 'current agent orchestration'} onClick={openOrchMenu}>
                       {curTplName || t('defaultOrch')}
                     </button>
+                  </div>
+                  <div className="composer-right">
                     <button className="model-chip" id="modelChip" title={zh ? '当前模型' : 'current model'} onClick={openSettings}>
                       <span className="dot" />
                       {modelChipLabel}
                     </button>
-                    <button className="slim" onClick={saveOrchestration}><Ic name="save" /></button>
-                    <button className="slim" onClick={() => sendRaw(['{"cmd":"get_spec"}'])}><Ic name="brace" /></button>
+                    <button id="quickRun" onClick={onRun} title={t('runBtn')}><Ic name="play" /></button>
                   </div>
-                  <button id="quickRun" onClick={onRun}><Ic name="play" /> {t('runBtn').replace('▶ ', '')}</button>
                 </div>
               </div>
 

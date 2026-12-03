@@ -36,12 +36,17 @@ main { flex: 1; display: flex; min-height: 0; }
 /* sidebar (DSH 248px) */
 .studio-sidebar {
   width: 248px; min-width: 248px; background: #f5f6f7;
-  border-right: 1px solid rgba(15, 17, 21, 0.08);
+  /* DSH-style tonal separation: no hard border, the two surface shades do the work */
+  border-right: none;
   display: flex; flex-direction: column; padding: 14px 10px; gap: 6px;
   overflow-y: auto; transition: all 0.45s cubic-bezier(0.4, 0, 0.2, 1);
 }
 body.zoomed .studio-sidebar { width: 0; min-width: 0; padding: 0; opacity: 0; overflow: hidden; pointer-events: none; }
-.sb-sec { font-size: 11px; color: var(--gray-9); padding: 12px 8px 4px; letter-spacing: 0.4px; }
+.sb-sec {
+  font-size: 11px; color: var(--gray-9); padding: 12px 8px 4px; letter-spacing: 0.6px;
+  display: flex; align-items: center; gap: 6px; text-transform: uppercase; font-weight: 600;
+}
+.sb-sec svg { width: 12px; height: 12px; }
 .sb-new {
   width: 100%; text-align: left; padding: 9px 12px; border-radius: 8px;
   background: #ebeef2; border: 1px solid rgba(15, 17, 21, 0.08); cursor: pointer;
@@ -128,7 +133,7 @@ body.zoomed .studio-sidebar { visibility: hidden; }
 }
 @keyframes msgin { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
 .msg.user { align-self: flex-end; background: #dce4ee; border: none; border-top-right-radius: 20px; }
-.msg.assistant { align-self: flex-start; background: transparent; border: 1px solid rgba(15, 17, 21, 0.08); }
+.msg.assistant { align-self: flex-start; background: transparent; border: none; padding: 6px 14px; }
 .msg.assistant.error { border-color: #ef4444aa; background: #fff7f7; }
 .msg.quiet { background: transparent; border: none; color: var(--gray-9); font-size: 12px; padding: 2px 12px; }
 .msg.hero { background: #fff; border: 1px solid rgba(15, 17, 21, 0.08); border-radius: 14px; padding: 18px 22px 14px; }
@@ -165,6 +170,7 @@ body.zoomed .studio-sidebar { visibility: hidden; }
 #quickInput::placeholder { color: var(--gray-9); }
 .composer-bar { display: flex; align-items: center; gap: 6px; padding: 0 2px; }
 .composer-left { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; flex-wrap: wrap; }
+.composer-right { display: flex; align-items: center; gap: 8px; flex: none; }
 .model-chip {
   display: inline-flex; align-items: center; height: 26px; padding: 0 11px;
   border-radius: 999px; border: 1px solid rgba(15, 17, 21, 0.16); background: transparent;
@@ -175,11 +181,12 @@ body.zoomed .studio-sidebar { visibility: hidden; }
 .model-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: #4176e6; display: inline-block; margin-right: 6px; }
 .orch-chip { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #quickRun {
-  background: #0f1115; color: #fff; border: none; border-radius: 10px; height: 34px;
-  padding: 0 16px; cursor: pointer; font-size: 13px; font-weight: 500;
-  display: inline-flex; align-items: center; gap: 6px;
+  background: #0f1115; color: #fff; border: none; border-radius: 50%; height: 34px; width: 34px;
+  padding: 0; cursor: pointer; font-size: 13px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0;
 }
 #quickRun:hover { background: #2a2d33; }
+#quickRun svg { margin-left: -1px; }
 .slim {
   height: 26px; padding: 0 9px; font-size: 12px; border-radius: 6px;
   background: transparent; border: none; color: var(--gray-9); cursor: pointer;
