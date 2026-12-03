@@ -341,33 +341,35 @@ class LensHandler(BaseHTTPRequestHandler):
     def _route_path(self) -> str:
         return self.path.split("?", 1)[0].rstrip("/") or "/"
 
+    #: The route table — the whole GET interface in one place. Values are
+    #: handler method names; "/assets/..." is the one prefix route, handled
+    #: before the table lookup.
+    GET_ROUTES = {
+        "/": "_serve_studio_built",
+        "/studio": "_serve_studio_built",
+        "/lens": "_serve_index",
+        "/compare": "_serve_compare",
+        "/docs": "_serve_docs_built",
+        "/api/studio": "_serve_api_studio",
+        "/api/studio_traces": "_serve_api_studio_traces",
+        "/api/diff": "_serve_api_diff",
+        "/events": "_serve_events",
+        "/api/health": "_serve_health",
+        "/favicon.ico": "_serve_favicon",
+    }
+
+    def _serve_favicon(self) -> None:
+        self._send_empty(204)
+
     def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
         path = self._route_path()
         try:
-            if path == "/":
-                self._serve_studio_built()
-            elif path == "/lens":
-                self._serve_index()
-            elif path == "/compare":
-                self._serve_compare()
-            elif path == "/studio":
-                self._serve_studio_built()
-            elif path == "/docs":
-                self._serve_docs_built()
-            elif path.startswith("/assets/"):
+            if path.startswith("/assets/"):
                 self._serve_asset(path)
-            elif path == "/api/studio":
-                self._serve_api_studio()
-            elif path == "/api/studio_traces":
-                self._serve_api_studio_traces()
-            elif path == "/api/diff":
-                self._serve_api_diff()
-            elif path == "/events":
-                self._serve_events()
-            elif path == "/api/health":
-                self._serve_health()
-            elif path == "/favicon.ico":
-                self._send_empty(204)
+                return
+            handler = getattr(self, self.GET_ROUTES.get(path, ""), None)
+            if handler is not None:
+                handler()
             else:
                 self._send_bytes(
                     404,
@@ -378,6 +380,23 @@ class LensHandler(BaseHTTPRequestHandler):
             # The tab closed mid-write. Normal, and never worth a traceback.
             return
 
+    #: GET routes answered by HEAD with just a Content-Length: path →
+    #: (resolver that returns the backing file, mime type).
+    HEAD_STATIC_ROUTES = {
+        "/": (lambda self: _STUDIO_PATH, "text/html; charset=utf-8"),
+        "/lens": (lambda self: _INDEX_PATH, "text/html; charset=utf-8"),
+        "/docs": (lambda self: self._docs_html_path(), "text/html; charset=utf-8"),
+    }
+
+    def _serve_head_static(self, path: str) -> None:
+        resolver, mime = self.HEAD_STATIC_ROUTES[path]
+        try:
+            length = os.path.getsize(resolver(self))
+        except OSError:
+            self._start_response(500, "text/plain; charset=utf-8", None)
+            return
+        self._start_response(200, mime, length)
+
     def do_HEAD(self) -> None:  # noqa: N802 (stdlib naming)
         """Answer ``HEAD`` with the same headers as ``GET`` and no body.
 
@@ -387,34 +406,15 @@ class LensHandler(BaseHTTPRequestHandler):
         """
         path = self._route_path()
         try:
-            if path == "/":
-                try:
-                    length = os.path.getsize(_STUDIO_PATH)
-                except OSError:
-                    self._start_response(500, "text/plain; charset=utf-8", None)
-                    return
-                self._start_response(200, "text/html; charset=utf-8", length)
-            elif path == "/lens":
-                try:
-                    length = os.path.getsize(_INDEX_PATH)
-                except OSError:
-                    self._start_response(500, "text/plain; charset=utf-8", None)
-                    return
-                self._start_response(200, "text/html; charset=utf-8", length)
-            elif path == "/docs":
-                try:
-                    length = os.path.getsize(self._docs_html_path())
-                except OSError:
-                    self._start_response(500, "text/plain; charset=utf-8", None)
-                    return
-                self._start_response(200, "text/html; charset=utf-8", length)
-            elif path.startswith("/assets/"):
+            if path.startswith("/assets/"):
                 try:
                     length = os.path.getsize(self._asset_path(path))
                 except OSError:
                     self._start_response(404, "text/plain; charset=utf-8", None)
                     return
                 self._start_response(200, self._asset_mime(path), length)
+            elif path in self.HEAD_STATIC_ROUTES:
+                self._serve_head_static(path)
             elif path == "/events":
                 try:
                     self._client_after()
