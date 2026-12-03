@@ -44,6 +44,29 @@ class StudioTestCase(unittest.TestCase):
         self.assertEqual(out["runs"][-1]["status"], "complete")
         self.assertTrue(out["runs"][-1]["state"]["answer"])
 
+    def test_memory_vars_template_persists_across_runs(self):
+        """memory_vars template: run 1 leaves a var behind, run 2 reads it
+        into memo — the lens then shows last run's value in the output."""
+        os.environ["LENS_VARS_PATH"] = os.path.join(self.tmp, "vars.json")
+        try:
+            self.assertTrue(self.run_cmd(cmd="init", template="memory_vars")["ok"])
+            out1 = self.run_cmd(cmd="run")
+            self.assertTrue(out1["ok"], out1.get("messages"))
+            self.assertEqual(out1["runs"][-1]["state"]["memo"], "")
+            out2 = self.run_cmd(cmd="run")
+            self.assertTrue(out2["ok"], out2.get("messages"))
+            self.assertEqual(out2["runs"][-1]["state"]["memo"],
+                             out1["runs"][-1]["state"]["x"])
+            # manager commands can list + clear the variable
+            lst = self.run_cmd(cmd="vars")
+            self.assertTrue(lst["ok"])
+            self.assertIn("last_item", lst["vars"])
+            self.assertTrue(self.run_cmd(cmd="var_delete", name="last_item")["ok"])
+            lst = self.run_cmd(cmd="vars")
+            self.assertNotIn("last_item", lst["vars"])
+        finally:
+            os.environ.pop("LENS_VARS_PATH", None)
+
     def test_unknown_template_fails_into_chat(self):
         out = self.run_cmd(cmd="init", template="nope")
         self.assertFalse(out["ok"])

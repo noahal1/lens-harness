@@ -462,6 +462,8 @@ export default function StudioApp() {
   const [kbForm, setKbForm] = useState(null)
   const [kg, setKg] = useState(null)
   const [kgForm, setKgForm] = useState(null)
+  const [cv, setCv] = useState(null)
+  const [cvForm, setCvForm] = useState(null)
 
   const openPlugins = useCallback(async () => {
     try {
@@ -471,6 +473,8 @@ export default function StudioApp() {
       setKb(kbRes)
       const kgRes = await api({ cmd: 'kg_triples' })
       setKg(kgRes)
+      const cvRes = await api({ cmd: 'vars' })
+      setCv(cvRes)
     } catch (e) {}
   }, [])
 
@@ -774,10 +778,10 @@ export default function StudioApp() {
       {settingsOpen && (
         <SettingsDialog
           {...{
-            t, zh, esc, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm, kg, kgForm,
+            t, zh, esc, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm, kg, kgForm, cv, cvForm,
             provider, model, llmProviders, llmProvider, llmModel, llmKey, llmBaseUrl, llmStatus, realLlm,
             toolName, toolDesc, toolCode, toolStatus, toolLibState, specTools,
-            setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm,
+            setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm, setCv, setCvForm,
             setProvider, setModel, setLlmProvider, setLlmModel, setLlmKey, setLlmBaseUrl, setLlmStatus, setRealLlm,
             setToolName, setToolDesc, setToolCode, setToolStatus, setToolLibState, setSpecTools,
             api, sendRaw, add, openPlugins, refreshTools, setSettingsOpen,

@@ -395,6 +395,47 @@ class TestCliEntry(unittest.TestCase):
             self.assertTrue(any(t.endswith(".jsonl") for t in traces))
 
 
+    def test_memory_node_persists_across_runs(self):
+        """memory node: run 1 writes a var, run 2 reads it back — the value
+        survives the run boundary (Dify conversation variables). Errors for
+        undeclared channels and missing read/write raise SpecError."""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["LENS_VARS_PATH"] = os.path.join(tmp, "vars.json")
+            spec = {
+                "name": "memo", "state": {"x": "str", "memo": "str"},
+                "nodes": {
+                    "recall": {"type": "memory", "read": {"memo": "last_x"}},
+                    "stamp": {"type": "transform", "set": {"x": "run"}},
+                    "save": {"type": "memory", "write": {"last_x": "x",
+                             "greeting": "hello {x}"}},
+                },
+                "entry": "recall",
+                "edges": {"recall": "stamp", "stamp": "save", "save": "__end__"},
+            }
+            rt = build_graph(spec).compile()
+            from lens_harness.checkpoint import CheckpointStore
+            from lens_harness.events import ListSink
+            from lens_harness.runtime import Runtime, RunConfig
+            store = CheckpointStore(tmp)
+            rt1 = Runtime(rt, store, ListSink())
+            res1 = rt1.invoke({"x": "first"}, RunConfig(thread_id="t1"))
+            self.assertEqual(res1.state["memo"], "")
+            # second run: the read node pulls last_x + greeting written by run 1
+            rt2 = Runtime(rt, store, ListSink())
+            res2 = rt2.invoke({"x": "second"}, RunConfig(thread_id="t2"))
+            self.assertEqual(res2.state["memo"], "run")
+            # authoring mistakes fail loudly
+            with self.assertRaises(SpecError):
+                build_graph({"name": "b", "state": {"x": "str"},
+                             "nodes": {"m": {"type": "memory", "read": {"nope": "v"}}},
+                             "entry": "m", "edges": {"m": "__end__"}})
+            with self.assertRaises(SpecError):
+                build_graph({"name": "c", "state": {"x": "str"},
+                             "nodes": {"m": {"type": "memory"}},
+                             "entry": "m", "edges": {"m": "__end__"}})
+        os.environ.pop("LENS_VARS_PATH", None)
+
     def test_multi_out_edges(self):
         spec = {
             "name": "fan-out", "state": {"x": "str"},

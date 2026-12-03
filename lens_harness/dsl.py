@@ -72,6 +72,10 @@ Node types:
 * ``map`` — fan-out: ``fn: "module:func"`` with signature ``(item) -> item``
   applied to each element of channel ``over``, results collected into
   ``into`` (via that channel's reducer).
+* ``memory`` — conversation variables (cross-run store, one JSON file):
+  ``read: {channel: var}`` copies persisted variables into channels at node
+  time; ``write: {var: channel-or-template}`` persists channels back, so the
+  next run sees them. ``LENS_VARS_PATH`` overrides the store location.
 * ``subgraph`` — a nested spec file runs as one node: ``spec`` (path, relative
   to the parent), ``inputs``/``outputs`` channel mappings. The child gets its
   own run/trace/checkpoints; the parent writes the child's run_id into
@@ -124,6 +128,75 @@ _TYPES: dict[str, Any] = {
 }
 
 MAX_STEPS_DEFAULT = 3
+
+
+# --------------------------------------------------------------------------
+# Conversation variables — a tiny cross-run store (Dify's "conversation
+# variables"). One JSON file holds named values that outlive a single run;
+# the ``memory`` node type reads them into channels or writes channels back.
+# --------------------------------------------------------------------------
+
+def vars_path() -> str:
+    return os.environ.get("LENS_VARS_PATH") or os.path.join(
+        os.path.expanduser("~"), ".lens-vars", "vars.json")
+
+
+def load_vars() -> dict[str, Any]:
+    try:
+        with open(vars_path(), encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_vars(data: dict[str, Any]) -> None:
+    p = vars_path()
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+
+
+def make_memory_node(path: str, *, read: dict[str, str] | None,
+                     write: dict[str, str] | None) -> Callable:
+    """Read conversation variables into channels / write channels into them.
+
+    ``read`` maps ``channel -> var``: before the node body, each named variable
+    (defaulting to "") is copied into the channel. ``write`` maps ``var ->
+    channel``: the channel's value is persisted to the store, surviving this
+    run — the next run's ``read`` picks it up. Templates in ``write`` values
+    are allowed too: ``"var": "text with {channel} refs"`` writes the rendered
+    string instead of a raw channel value.
+    """
+
+    def memory_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
+        patch: dict[str, Any] = {}
+        if read:
+            vars_now = load_vars()
+            for channel, var in read.items():
+                patch[channel] = vars_now.get(var, "")
+        if write:
+            vars_now = load_vars()
+            for var, src in write.items():
+                if isinstance(src, str) and _TEMPLATE_RE.search(src):
+                    def sub(m: "re.Match[str]") -> str:
+                        name = m.group(1)
+                        if name not in state:
+                            raise SpecError(
+                                f"{path}: write template for {var!r} references "
+                                f"{{{name}}}, which is not a declared channel")
+                        return str(state[name])
+                    vars_now[var] = _TEMPLATE_RE.sub(sub, src)
+                else:
+                    if src not in state:
+                        raise SpecError(
+                            f"{path}: write source {src!r} is not a declared channel")
+                    vars_now[var] = state[src]
+            save_vars(vars_now)
+        return patch
+
+    memory_node.__name__ = "memory_node"
+    return memory_node
 
 
 class SpecError(ValueError):
@@ -687,6 +760,25 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 fn = _resolve_ref(str(ref), f"{path}.fn")
             graph.add_node(node_name, make_map_node(
                 path, fn, over=str(over), into=str(into)), **_kw)
+        elif ntype == "memory":
+            read = cfg.get("read") or None
+            write = cfg.get("write") or None
+            if not read and not write:
+                raise _err(f"{path}.read/.write",
+                           'memory needs {"read": {"channel": "var"}} and/or '
+                           '{"write": {"var": "channel"}}')
+            state_decl = spec.get("state", {})
+            for channel in (read or {}):
+                if channel not in state_decl:
+                    raise _err(f"{path}.read.{channel}",
+                               f"channel {channel!r} is not declared in state")
+            for src in (write or {}).values():
+                if isinstance(src, str) and not _TEMPLATE_RE.search(src) and src not in state_decl:
+                    raise _err(f"{path}.write.{src}",
+                               f"channel {src!r} is not declared in state")
+            graph.add_node(node_name, make_memory_node(
+                path, read=dict(read) if read else None,
+                write=dict(write) if write else None), **_kw)
         elif ntype == "subgraph":
             ref = cfg.get("spec")
             if isinstance(ref, dict):
@@ -732,7 +824,7 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 raise _err(f"{path}.type",
                            "unknown node type "
                            f"{ntype!r}; have llm | tool_loop | interrupt | python | "
-                           "transform | map | subgraph + plugin types "
+                           "transform | map | memory | subgraph + plugin types "
                            f"{sorted(registry().node_types())}")
             extra = {k: v for k, v in cfg.items()
                      if k not in ("type", "desc", "description", "kind", "tags")}

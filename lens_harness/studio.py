@@ -53,6 +53,24 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "entry": "a",
         "edges": {"a": "__end__"},
     },
+    "memory_vars": {
+        "cat": "基础流程",
+        "desc": "跨次运行的记忆：这次运行把结果写进会话变量，下次运行开头读回来。运行两次，第二次能看到上一次留下的值",
+        "desc_en": "Memory across runs: this run writes a conversation variable, the next run reads it back at the start. Run twice and the second run shows what the first one left behind.",
+        "input": {"x": "苹果"},
+        "name": "studio-memory",
+        "state": {"x": "str", "memo": "str", "out": "str"},
+        "nodes": {
+            "recall": {"type": "memory", "desc": "把上次记住的值读进 memo 通道（第一次运行是空的）",
+                        "kind": "memory", "read": {"memo": "last_item"}},
+            "save": {"type": "memory", "desc": "把这次的 x 存进 last_item 变量，服务重启前一直在",
+                      "kind": "memory", "write": {"last_item": "x"}},
+            "show": {"type": "transform", "desc": "拼出结果：上次的值 + 这次的值",
+                      "kind": "transform", "set": {"out": "上次记的：{memo}；这次输入：{x}"}},
+        },
+        "entry": "recall",
+        "edges": {"recall": "save", "save": "show", "show": "__end__"},
+    },
     "llm_tool_loop": {
         "cat": "模型与工具",
         "desc": "会算数的 agent：模型想用计算器就调工具，拿到结果继续想，直到给出最终答案",
@@ -1317,6 +1335,37 @@ class StudioSession:
         mod.tool_forget(f"{s} | {r} | {o}")
         self.say("user", f"kg_delete {s} | {r} | {o}")
         return self._ok(f"已从图谱删除：**{s} --[{r}]--> {o}**。")
+
+    # -- conversation variables (UI: settings → plugins → 会话变量) ------------
+    def _cmd_vars(self, payload: dict) -> dict:
+        """List persisted conversation variables for the manager panel."""
+        from .dsl import load_vars, vars_path
+        vars_now = load_vars()
+        return {"ok": True, "vars": vars_now, "path": vars_path(),
+                "spec": self.spec, "runs": self.runs}
+
+    def _cmd_var_set(self, payload: dict) -> dict:
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise ValueError("var_set 需要 name 字段")
+        from .dsl import load_vars, save_vars
+        vars_now = load_vars()
+        vars_now[name] = payload.get("value", "")
+        save_vars(vars_now)
+        self.say("user", f"var_set {name}")
+        return self._ok(f"会话变量 **{name}** 已更新。")
+
+    def _cmd_var_delete(self, payload: dict) -> dict:
+        name = str(payload.get("name") or "").strip()
+        if not name:
+            raise ValueError("var_delete 需要 name 字段")
+        from .dsl import load_vars, save_vars
+        vars_now = load_vars()
+        if name in vars_now:
+            del vars_now[name]
+            save_vars(vars_now)
+        self.say("user", f"var_delete {name}")
+        return self._ok(f"会话变量 **{name}** 已删除。")
 
     def _cmd_plugins(self, payload: dict) -> dict:
         """List installed plugins (DSH-style capability packs)."""

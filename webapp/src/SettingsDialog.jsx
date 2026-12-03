@@ -19,10 +19,10 @@ const FREE_PRESETS = [
    the io seam (api / sendRaw / add / openPlugins / refreshTools). */
 
 export default function SettingsDialog({
-  t, zh, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm, kg, kgForm,
+  t, zh, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm, kg, kgForm, cv, cvForm,
   provider, model, llmProviders, llmProvider, llmModel, llmKey, llmBaseUrl, llmStatus, realLlm,
   toolName, toolDesc, toolCode, toolStatus, toolLibState, specTools,
-  setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm,
+  setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm, setCv, setCvForm,
   setProvider, setModel, setLlmProvider, setLlmModel, setLlmKey, setLlmBaseUrl, setLlmStatus, setRealLlm,
   setToolName, setToolDesc, setToolCode, setToolStatus, setToolLibState, setSpecTools,
   api, sendRaw, add, openPlugins, refreshTools, setSettingsOpen,
@@ -140,6 +140,22 @@ const saveLlm = async () => {
     await api({ cmd: 'kg_add', subj: s, rel: r, obj: o })
     add('assistant', t('kgSaved') + s + ' --[' + r + ']→ ' + o)
     setKgForm(null)
+    openPlugins()
+  }
+
+  const cvSave = async () => {
+    const name = cvForm.name.trim()
+    if (!name) return
+    await api({ cmd: 'var_set', name, value: cvForm.value })
+    add('assistant', t('cvSaved') + name)
+    setCvForm(null)
+    openPlugins()
+  }
+
+  const cvDelete = async (name) => {
+    if (!window.confirm(zh ? '删除变量「' + name + '」？' : 'Delete variable "' + name + '"?')) return
+    await api({ cmd: 'var_delete', name })
+    add('assistant', t('cvDeleted') + name)
     openPlugins()
   }
 
@@ -417,6 +433,42 @@ const saveLlm = async () => {
                         <div className="kbformbtns">
                           <Button variant="soft" color="gray" onClick={() => setKgForm(null)}>{t('kbCancel')}</Button>
                           <Button onClick={kgSave}>{t('kbSave')}</Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+              {cv && (
+                <div id="cvManager" className="kbwrap">
+                  <div className="kbhead">
+                    <Ic name="save" /> <span>{t('cvTitle')}</span>
+                    <span className="kbstat">{Object.keys(cv.vars || {}).length}</span>
+                  </div>
+                  <p className="hint">{t('cvHint')}</p>
+                  <div className="kbdocs">
+                    {!Object.keys(cv.vars || {}).length && <div style={{ fontSize: 12, color: 'var(--gray-9)' }}>{t('cvEmpty')}</div>}
+                    {Object.entries(cv.vars || {}).map(([name, value]) => (
+                      <div className="kbdoc" key={name}>
+                        <div className="kbdoc-main">
+                          <div className="kbdoc-t">{esc(name)}</div>
+                          <div className="kbdoc-x">{esc(String(value))}</div>
+                        </div>
+                        <button className="kbdel" title={t('kbDel')} onClick={() => cvDelete(name)}><Ic name="trash" /></button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="kbadd">
+                    {!cvForm && (
+                      <Button variant="soft" onClick={() => setCvForm({ name: '', value: '' })}><Ic name="plus" /> {t('cvAdd')}</Button>
+                    )}
+                    {cvForm && (
+                      <div className="kbform">
+                        <TextField.Root placeholder={t('cvNamePh')} value={cvForm.name} onChange={(e) => setCvForm({ ...cvForm, name: e.target.value })} />
+                        <TextField.Root placeholder={t('cvValuePh')} value={cvForm.value} onChange={(e) => setCvForm({ ...cvForm, value: e.target.value })} />
+                        <div className="kbformbtns">
+                          <Button variant="soft" color="gray" onClick={() => setCvForm(null)}>{t('kbCancel')}</Button>
+                          <Button onClick={cvSave}>{t('kbSave')}</Button>
                         </div>
                       </div>
                     )}
