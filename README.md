@@ -30,7 +30,7 @@
 - **观察**：终端 `show` / 浏览器 lens 实时或回放渲染同一份 trace；两份 trace 可归一化 diff。
 - **接模型**：内置 MockLLM（离线可复现）与任何 OpenAI 兼容端点；无 key 时自动回落 mock，所有模板零配置可跑。
 - **扩展**：插件提供工具 / UI 小部件 / 自定义节点类型；工具与节点既可让模型自动生成代码，也可手写内联 `code`。
-- **学习**：12 个模板每个对应一个 LangGraph 经典模式，从流水线到辩论到总管路由。
+- **学习**：14 个模板每个对应一个 LangGraph 经典模式，从流水线到辩论到总管路由。
 
 **零依赖**：纯 Python 标准库 + 四个单文件 HTML 页面（无构建、无 CDN、无 npm）。
 
@@ -100,12 +100,14 @@ spec 问题（未知类型、边指向幽灵节点、无法导入的 `module:fun
 
 | 命令 | 干什么 |
 | --- | --- |
-| `init {template}` | 从模板建编排（12 个模板见下节） |
+| `init {template}` | 从模板建编排（14 个模板见下节） |
 | `run {input}` | 编译 + 运行，右侧 lens 立即显示 trace |
 | `add_node / remove_node / set_edge / set_entry` | 改图 |
 | `merge_template {template, prefix, wire}` | 把一个模板按前缀合并进当前编排并接线 |
 | `save_orchestration {name, desc}` | 保存到 `<trace_dir>/saved/`；编排可导出/导入整份 spec |
+| `load_spec {spec}` | 整替换当前编排（builder「应用到编排」走的就是它） |
 | `add_tool / remove_tool / list_tools` | 注册/删除自定义工具（`code:` 内联函数体） |
+| `kb_docs / kb_write / kb_delete` | 管理本地知识库文档（设置 → 插件里的管理界面也走这三条） |
 | `generate_tool_code {name, desc}` | 让模型写工具函数体，确认后加入 |
 | `set_llm {provider, model, key, base_url}` | 配置模型厂商（支持自定义 OpenAI 兼容端点） |
 | `resume {checkpoint_id, decision}` | 审批续跑（approve / reject） |
@@ -120,7 +122,7 @@ spec 问题（未知类型、边指向幽灵节点、无法导入的 `module:fun
 
 ---
 
-## 模板（12 个）
+## 模板（14 个）
 
 每个模板是一份可运行的编排，各自演示一个模式。无 key 时走 MockLLM 照样完整跑通；配了真实厂商即走真模型：
 
@@ -138,6 +140,8 @@ spec 问题（未知类型、边指向幽灵节点、无法导入的 `module:fun
 | `kb_rag` | 最小 RAG | agent 先 `kb_search` 查本地知识库（JSON 文件 + 关键词检索，零依赖），拿着资料再回答 |
 | `master_router` | 完整 agent 形态 | 分类节点按你的输入自动选子编排（工具循环 / 知识库 / 计划执行），以 inline subgraph 真跑分支，答案回流父编排；对话框里只需要说话 |
 | `debate` | 多 agent 辩论 | 正反方都是真 LLM 节点：A 立论、B 逐点反驳，条件边交替，轮数由对话中的发言数决定 |
+| `retry_loop` | 重试循环 | 同一个节点失败就重试（最多 3 次），3 次都失败走放弃分支 |
+| `fallback` | 降级兜底 | 主链路失败时自动切到备用链路，保证总有输出 |
 
 ---
 
@@ -207,9 +211,9 @@ python3 -m lens_harness run examples.agent:build --llm deepseek:deepseek-chat
 
 **自定义工具全链路**（Studio → 设置 → 自定义工具）：填名称 + 功能描述，点「让模型生成代码」自动写函数体，或直接手写（单参数 `arg`，返回字符串）；保存后立即可用，llm 节点的 system prompt 自动带上工具清单与调用格式。也可以在聊天里直接说「加一个工具 XX 用来 YY」。工具同样支持 spec 内联：`{"tools": {"rev": {"code": "return arg[::-1]"}}}`，语法错误编译期报 `SpecError`。
 
-**内联代码**：`python` 节点接受 `code` 字段（以 `state`/`ctx` 为作用域，`return` patch dict，与 `fn` 互斥）；条件边接受 `"condition": {"code": "return 'b' if state.get('n') else 'end'"}`。
+**内联代码**：`python` 节点接受 `code` 字段（以 `state`/`ctx` 为作用域，`return` patch dict，与 `fn` 互斥）；条件边接受 `"condition": {"code": "return 'b' if state.get('n') else 'end'"}`。编辑体验：所有代码编辑位（builder 的内联代码、map 代码、工具代码框、JSON 控制台）用自托管 Monaco 编辑器（`web/vendor/monaco/`，Python/JSON 语法高亮，lens-dark 主题，无 CDN；vendor 目录缺失时自动降级为普通输入框）。
 
-**本地知识库**：一个 JSON 文件（默认 `~/.lens-kb/kb.json`，`LENS_KB_PATH` 可改）。工具三件套：`kb_write` 存文档、`kb_search` 关键词检索、`kb_graph` 输出知识图谱。图谱是**派生的、不存储的**：正文里每个 `[[Target]]` 双链就是一条有向边，写文档图谱自动生长。
+**本地知识库**：一个 JSON 文件（默认 `~/.lens-kb/kb.json`，`LENS_KB_PATH` 可改）。工具五件套：`kb_write` 存文档、`kb_search` 关键词检索、`kb_graph` 输出知识图谱、`kb_list` 列出全部文档、`kb_delete <标题>` 删一篇。图谱是**派生的、不存储的**：正文里每个 `[[Target]]` 双链就是一条有向边，写文档图谱自动生长。设置 → 插件里有可视化管理界面（文档卡、写一篇、图谱预览），背后走的就是 Studio 的 `kb_docs / kb_write / kb_delete` 命令。
 
 ---
 
@@ -246,14 +250,17 @@ lens_harness/
 ├── runtime.py     # superstep 循环（整套东西的心脏）
 ├── checkpoint.py  # Checkpoint / CheckpointStore，时间旅行靠它
 ├── dsl.py         # JSON spec → StateGraph，SpecError 带 JSON 路径
-├── studio.py      # Studio 会话：命令 → 改 spec → run_spec；12 模板；工具管理
-├── serve.py       # SSE 推 trace；/studio、/lens、/compare、/api/diff 路由
+├── runs.py        # run_spec：跑一份 spec 的唯一深模块（build → Runtime → trace 落盘）
+├── studio.py      # Studio 会话：33 条命令 → 改 spec → run_spec；14 模板；工具管理
+├── serve.py       # SSE 推 trace；/studio、/lens、/compare、/vendor/*（Monaco）路由
 ├── render.py      # 终端渲染器：纯函数，只吃 list[Event]
 ├── compare.py     # trace 归一化 + 对齐 + diff
 ├── llm.py         # Mock / OpenAI 兼容 / Recording
 ├── plugins.py     # 插件注册表 + plugins/（kb、web_search、clock、shout）
 ├── cli.py         # run / show / dag / summary / checkpoints / state / watch / diff / serve
 └── web/           # index.html（lens）、studio.html、compare.html、docs.html，全部单文件零依赖
+                    # web/monaco.js + web/vendor/monaco/：自托管 Monaco 编辑器（python/json 语法，
+                    #  内联代码与 JSON 控制台的编辑位；vendor 缺失时自动降级 textarea）
 examples/          # agent.py、approval.py、studio_routers.py、JSON spec 示例
 tests/             # 六套契约测试，纯标准库断言
 DESIGN.md          # 设计文档（12 章 + 已知落差自查）
@@ -291,6 +298,8 @@ python3 -m tests.test_flows                               # 9 项 interrupt/resu
 python3 -m tests.test_serve                               # 31 项 SSE 传输 + 页面纯度
 python3 -m tests.test_compare                             # 8 项对比契约
 python3 -m unittest tests.test_dsl tests.test_studio      # 26 + 33 项 DSL / Studio 契约
+python3 -m unittest tests.test_runs tests.test_plugins_mode tests.test_single_runner
+                                                          # runs.py 契约 + 插件开关 + 单一 runner 回归
 ```
 
 不用 pytest，全是标准库断言。测试即契约。特别推荐 `test_parallel_writes_accumulate_not_overwrite`（并行写经 reducer 累加）、`test_every_event_validates_and_seq_is_dense`（`seq` 稠密）、`test_replay_state_at_rebuilds_state_from_trace_alone`（回放不重跑）。

@@ -106,7 +106,7 @@
 <section id="studio">
   <h2 data-i18n="s2t">Studio：对话式编排</h2>
   <p class="lead" data-i18n="s2l">左聊天右图。发给后端的是结构化命令，不是自然语言。这是刻意划定的边界。</p>
-  <h3 data-i18n="s2h1">模板（12 个）</h3>
+  <h3 data-i18n="s2h1">模板（14 个）</h3>
   <table>
     <tr><th data-i18n="thTpl">模板</th><th data-i18n="thWhat">教什么</th></tr>
     <tr><td><code>sequential</code></td><td data-i18n="t1">流水线：transform 一路改写（最简入门）</td></tr>
@@ -121,6 +121,8 @@
     <tr><td><code>map_reduce</code></td><td data-i18n="t10">map-reduce：map 节点逐项处理清单（fan-out），add reducer 收集后汇总（fan-in）</td></tr>
     <tr><td><code>orchestrator_workers</code></td><td data-i18n="t11">编排套编排：协调节点把任务交给嵌套子编排执行并回收结果（subgraph）</td></tr>
     <tr><td><code>debate</code></td><td data-i18n="t9">两个 agent 交替辩论几轮</td></tr>
+    <tr><td><code>retry_loop</code></td><td data-i18n="t13">重试循环：失败就重试（最多 3 次），3 次都失败走放弃分支</td></tr>
+    <tr><td><code>fallback</code></td><td data-i18n="t14">降级兜底：主链路失败自动切备用链路，保证总有输出</td></tr>
   </table>
   <h3 data-i18n="s2h2">常用命令</h3>
   <p data-i18n="s2p1">模板按钮覆盖了 90% 的场景；高级面板（composer 上的标签页）可以拼 JSON 命令或直接写原始命令：</p>
@@ -132,6 +134,7 @@
 {"cmd":"save_orchestration","name":"我的编排"}  // 保存到磁盘</code></pre>
   <p data-i18n="s2p2">命令出错不会吞掉，错误原样回显在聊天流里。左侧栏的「我的编排」保存你自己的编排：
     点按载入，Shift+点按删除。右侧的运行记录列表可以回到任何一次历史运行。</p>
+  <p data-i18n="s2p3">代码编辑位（自定义工具的 Python 代码、高级面板的 JSON 控制台、编排画布的内联代码）用自托管的 Monaco 编辑器：语法高亮、行号、深色主题，全部本地文件，无 CDN；加载失败自动退回普通输入框。</p>
 </section>
 
 <section id="model">
@@ -161,7 +164,10 @@
     <tr><td><code>kb_write</code></td><td><code>TOOL: kb_write | 标题 | 正文</code></td><td data-i18n="k1">存一个文档片段</td></tr>
     <tr><td><code>kb_search</code></td><td><code>TOOL: kb_search | 关键词</code></td><td data-i18n="k2">关键词检索，按命中数排序返回前 5 条</td></tr>
     <tr><td><code>kb_graph</code></td><td><code>TOOL: kb_graph | [标题]</code></td><td data-i18n="k3">输出知识图谱：所有 [[目标]] 双链派生的 A → B 边</td></tr>
+    <tr><td><code>kb_list</code></td><td><code>TOOL: kb_list</code></td><td data-i18n="k4">列出全部文档（标题、大小、双链）</td></tr>
+    <tr><td><code>kb_delete</code></td><td><code>TOOL: kb_delete | 标题</code></td><td data-i18n="k5">删一篇文档</td></tr>
   </table>
+  <p data-i18n="s4p2b">不想打命令：设置 → 插件里有可视化管理界面（文档卡、写一篇、图谱预览），背后走的就是这三条 Studio 命令。</p>
   <p data-i18n="s4p2">知识图谱不需要单独维护：写文档时用 <code>[[目标]]</code> 双链标记，图谱自动生长。
     <code>kb_graph</code> 会列出未落笔的悬空节点，引导你补全。数据存在
     <code>~/.lens-kb/kb.json</code>（<code>LENS_KB_PATH</code> 可改路径）。</p>
@@ -318,9 +324,12 @@ I18N = {
     "t11": "Orchestrator-workers: nested sub-orchestration runs and returns results",
     "t9": "Two agents debate for a few rounds",
     "t12": "Master router: classifies the input and dispatches to the best sub-orchestration (tool agent / KB / plan)",
+    "t13": "Retry loop: retry a failed node (up to 3 times), then take the give-up branch",
+    "t14": "Fallback: switch to a backup chain when the main one fails, output guaranteed",
     "s2h2": "Common commands",
     "s2p1": "Template buttons cover 90% of cases; the advanced panel on the composer assembles JSON commands or accepts raw ones:",
     "s2p2": "Command errors are never swallowed — they echo verbatim into the chat. 「My orchestrations」 in the sidebar stores yours: click to load, Shift+click to delete. The runs list revisits any past run.",
+    "s2p3": "Code-edit surfaces (custom-tool Python code, the advanced JSON console, inline node code on the canvas) use a self-hosted Monaco editor: syntax highlighting, line numbers, dark theme, all local files, no CDN; it falls back to a plain textarea if the bundle fails to load.",
     "s3t": "Connecting a model",
     "s3l": "The built-in mock runs offline and reproducibly by default; a real model is two fields away in Settings.",
     "s3p1": "Open <b>Settings → Model</b>: pick a provider, type the model id, paste the API key, save. The model chip on the composer turns into <code>● provider:model</code>. The key lives only in the server process memory and is <b>never echoed</b>; it clears on restart.",
@@ -335,11 +344,14 @@ I18N = {
     "s3tip": "Deploying publicly: the Studio has no auth — expose it only on trusted networks. API keys are memory-only and clear on restart.",
     "s4t": "Local knowledge base & knowledge graph",
     "s4l": "A zero-dependency plugin: the KB is one JSON file; the graph derives itself from wiki-links.",
-    "s4p1": "Enable <code>local-kb</code> in Settings → Plugins and agent graphs gain three tools:",
+    "s4p1": "Enable <code>local-kb</code> in Settings → Plugins and agent graphs gain five tools:",
     "thTool": "Tool", "thUse": "Usage", "thNote": "Notes",
     "k1": "store a document fragment",
     "k2": "keyword search, top 5 hits by score",
     "k3": "dump the graph: every [[wiki-link]] becomes a directed A → B edge",
+    "k4": "list all documents (title, size, links)",
+    "k5": "delete one document",
+    "s4p2b": "Prefer clicking to typing: Settings → Plugins has a visual manager (document cards, write form, graph preview) wired to the same Studio commands.",
     "s4p2": "The knowledge graph needs no separate maintenance — every <code>[[target]]</code> link in a document IS an edge, so writing documents grows the graph. <code>kb_graph</code> lists unresolved targets to write next. Data lives in <code>~/.lens-kb/kb.json</code> (override with <code>LENS_KB_PATH</code>).",
     "s4p3": "The <code>kb_rag</code> template is the minimal example: the agent searches first, then answers from the hits. To feed it, let an agent call <code>kb_write</code>, or call the tools directly in Python:",
     "s5t": "Reading the lens: how to read a trace",

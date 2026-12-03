@@ -13,9 +13,10 @@
 | 3 | `lens_harness/graph.py` | 图声明与编译 |
 | 4 | `lens_harness/runtime.py` | superstep 主循环（核心） |
 | 5 | `lens_harness/checkpoint.py` | 撑起时间旅行的 DAG |
-| 6 | `lens_harness/render.py` | 一个渲染器，即 trace 的*消费者* |
-| 7 | `lens_harness/serve.py` | 把同一份 trace 推给浏览器（第 12 节） |
-| 8 | `lens_harness/web/index.html` | 浏览器渲染器本身，trace 的另一个消费者 |
+| 6 | `lens_harness/dsl.py` + `runs.py` | JSON spec 编译；`runs.run_spec` 是跑一份编排的唯一入口 |
+| 7 | `lens_harness/render.py` | 一个渲染器，即 trace 的*消费者* |
+| 8 | `lens_harness/serve.py` | 把同一份 trace 推给浏览器（第 12 节） |
+| 9 | `lens_harness/web/index.html` | 浏览器渲染器本身，trace 的另一个消费者 |
 
 ---
 
@@ -86,7 +87,7 @@ emit_token=lambda tok: emitter.emit(NODE_TOKEN, node=name, token=tok),
 
 ### kernel 层（`lens_harness/`）
 
-十个文件，各管一件事，没有一层是「框架必备但没人读」的：
+十一个文件，各管一件事，没有一层是「框架必备但没人读」的：
 
 | 文件 | 职责 | 关键出口 |
 | --- | --- | --- |
@@ -95,7 +96,9 @@ emit_token=lambda tok: emitter.emit(NODE_TOKEN, node=name, token=tok),
 | `graph.py` | `StateGraph` 声明 + `compile()` 校验 | `StateGraph`, `CompiledGraph`, `START`, `END` |
 | `runtime.py` | BSP 主循环 | `Runtime.invoke` / `Runtime.resume` / `_drive` |
 | `checkpoint.py` | 文件后端 checkpoint store + DAG 查询 | `CheckpointStore`, `Checkpoint` |
-| `llm.py` | LLM 边界：Mock / Recording / OpenAI 兼容 | `load_llm`, `MockLLM`, `LLMResponse` |
+| `llm.py` | LLM 边界：Mock / Recording / OpenAI 兼容（厂商层是窄注册表：`PROVIDERS` 端点表 + `register_provider()`，见 §10） | `load_llm`, `MockLLM`, `LLMResponse` |
+| `dsl.py` | JSON spec → StateGraph 编译，`SpecError` 带 JSON 路径；`run_spec` 是薄适配器，委派 `runs.run_spec` | `build_graph`, `run_spec`, `SpecError` |
+| `runs.py` | **跑一份 spec 的唯一深模块**：build → Runtime → sink → trace 落盘 + 插件钩子，CLI / Studio / 测试全走它 | `run_spec`, `resume_spec`, `RunResult` |
 | `render.py` | 终端渲染器（trace 消费者） | `render_events`, `render_checkpoint_dag`, `replay_state_at` |
 | `cli.py` | `python -m lens_harness` 子命令 | `main`, `build_parser` |
 | `__init__.py` | 收窄的公共面（`__all__`） | — |
@@ -816,6 +819,10 @@ self.emitter.emit(
 只有 OpenAI 兼容协议一种真实后端（`/chat/completions`，`llm.py:200-209`）+ `MockLLM`。加新协议要自己写一个满足 `LLM Protocol` 的类（`llm.py:41-44`）——**协议层**没有插件系统。
 
 **厂商层**是一个刻意的窄注册表（2026-12-02 更新口径）：`llm.py` 的 `PROVIDERS` 表把 `名字 → base_url` 预解析好，`register_provider()` 在运行时追加自定义厂商（Studio 设置里自定义 OpenAI 兼容端点走这条路），`CUSTOM_PROVIDERS` 只存进程内注册。全部厂商说同一种 OpenAI 兼容方言，没有 per-provider 适配器类——注册表扩展的是端点，不是协议。
+
+### 不引编辑器框架之外的前端依赖（Monaco 例外，2026-12-03）
+
+代码编辑位（builder 的内联代码、map 代码、工具代码框、JSON 控制台）用 **Monaco Editor**——但与「不引 CDN」的立场一致，它是**自托管**的：裁剪后的 minified 包（editor 核心 + base + worker + python/javascript/markdown + JSON mode，约 5MB）直接入库在 `lens_harness/web/vendor/monaco/`，由 `serve.py` 的 `/vendor/*` 路由（带目录穿越防护）按需分发，`web/monaco.js` 是引导层（lens-dark 主题、textarea 降级）。没有构建链、没有 npm 运行时依赖、没有外网请求；vendor 目录整个缺失时页面照常工作，编辑位退回普通 textarea。编辑器是纯前端组件，不 import 内核——原则二不受影响。
 
 ---
 
