@@ -28,6 +28,7 @@ import uuid
 from typing import Any
 
 from . import dsl
+from . import runs
 
 #: Where studio runs write their traces. One dir per session, cleaned up with
 #: the process (it is memory state anyway).
@@ -38,7 +39,6 @@ NODE_TYPES = ("llm", "tool_loop", "interrupt", "python",
               "transform", "map", "subgraph")
 
 #: Subgraph spec files referenced by templates live here (shipped with the repo).
-_SPEC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples")
 
 _TEMPLATES: dict[str, dict[str, Any]] = {
     "sequential": {
@@ -885,65 +885,12 @@ class StudioSession:
         inputs = {**(self.default_input or {}), **inputs}
         self.say("user", f"run input={json.dumps(inputs, ensure_ascii=False)}")
         os.makedirs(self.trace_dir, exist_ok=True)
-        from .events import ListSink
-        from .checkpoint import CheckpointStore
-        from .runtime import RunConfig, Runtime
-
-        if self.llm_provider:
-            # Real provider run: override the template's inline mock replies so
-            # the llm nodes talk to the configured vendor endpoint instead.
-            spec = dict(spec)
-            spec.pop("llm", None)
-            for _n in (spec.get("nodes") or {}).values():
-                if isinstance(_n, dict) and isinstance(_n.get("spec"), dict):
-                    _n["spec"].pop("llm", None)  # nested subgraph mocks too
-            if self.real_llm:
-                # 「接入真实模型」on: template nodes that only PRETEND to be the
-                # model (type python, kind llm) become real llm nodes using the
-                # template's real_llm system prompts; missing entry = leave mock.
-                real = spec.get("real_llm") or {}
-                for _name, _n in (spec.get("nodes") or {}).items():
-                    if (isinstance(_n, dict) and _n.get("type") == "python"
-                            and _n.get("kind") == "llm" and _name in real):
-                        _n = dict(_n)
-                        _n["type"] = "llm"
-                        _n["system"] = real[_name].get("system") or _n.get("desc", "")
-                        _n.pop("code", None)
-                        _n.pop("fn", None)
-                        spec["nodes"][_name] = _n
-            import os as _os
-            _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
-        # dsh-style lifecycle hooks: enabled plugins may inspect/patch the
-        # input before the run and annotate the record after it.
-        from .plugins import registry as _plugin_registry
-        inputs = _plugin_registry().dispatch_hook("pre_run", dict(inputs))
-        graph = dsl.build_graph(spec, llm_spec=(
-            f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None),
-            spec_dir=_SPEC_DIR)
-        dsl._SUB_TRACE_DIR = self.trace_dir
-        sink = ListSink()
-        store = CheckpointStore(os.path.join(self.trace_dir, "checkpoints"))
-        runtime = Runtime(graph.compile(), store, sink)
-        result = runtime.invoke(inputs, RunConfig(thread_id="studio"))
-        trace_path = os.path.join(
-            self.trace_dir, f"{result.run_id}.jsonl")
-        with open(trace_path, "w", encoding="utf-8") as fh:
-            for event in sink.events:
-                fh.write(event.to_json() + "\n")
-        record = {
-            "run_id": result.run_id, "trace": trace_path, "status": result.status,
-            "supersteps": result.supersteps, "error": result.error,
-            "state": result.state, "ts": time.time(),
-        }
-        _plugin_registry().dispatch_hook("post_run", record)
+        result, trace_path, record = runs.run_spec(
+            spec, inputs, trace_dir=self.trace_dir,
+            provider=self.llm_provider, model=self.llm_model,
+            key=self.llm_key, real_llm=self.real_llm)
         self.runs.append(record)
-        line = (f"运行完成：status={result.status} supersteps={result.supersteps}"
-                f"\ntrace: {trace_path}")
-        if result.error:
-            line += f"\nerror: {result.error}"
-        final = {k: v for k, v in (result.state or {}).items()
-                 if not k.startswith("__")}
-        line += "\nfinal state: " + json.dumps(final, ensure_ascii=False)[:600]
+        line = runs.format_result_line(result, trace_path)
         self.say("assistant", line, {"run": record})
         reply = {"ok": result.status == "complete", "messages": self.messages[-1:],
                  "spec": self.spec, "runs": self.runs, "trace": trace_path,
@@ -972,48 +919,27 @@ class StudioSession:
         """Approve/reject a paused run: {"cmd":"resume","checkpoint_id":...,
         "decision":"approve"|"reject"}. Approve resumes with an empty payload;
         reject resumes with decision=rejected written into the run."""
-        import json as _json
         checkpoint_id = payload.get("checkpoint_id")
         decision = str(payload.get("decision") or "approve").strip().lower()
         if decision not in ("approve", "reject"):
             raise ValueError('decision 必须是 "approve" 或 "reject"')
         if not checkpoint_id:
             raise ValueError("缺 checkpoint_id ， 它在 interrupt 提示里给出")
-        from .events import ListSink
         from .checkpoint import CheckpointStore
-        from .runtime import RunConfig, Runtime
-        store = CheckpointStore(os.path.join(self.trace_dir, "checkpoints"))
-        ckpt = store.load(checkpoint_id)
-        if ckpt is None:
+        store_probe = CheckpointStore(os.path.join(self.trace_dir, "checkpoints"))
+        if store_probe.load(checkpoint_id) is None:
             raise FileNotFoundError(f"找不到检查点 {checkpoint_id}")
         spec = self.spec or {}
-        graph = dsl.build_graph(spec, llm_spec=(
-            f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None),
-            spec_dir=_SPEC_DIR)
-        sink = ListSink()
-        runtime = Runtime(graph.compile(), store, sink)
         state = spec.get("state") or {}
         pay: dict[str, Any] = {}
         for chan in state:
             if chan.endswith("decision"):  # approval template, possibly merged with a prefix
                 pay[chan] = "approved" if decision == "approve" else "rejected"
-        result = runtime.resume(checkpoint_id, payload=pay or None,
-                                config=RunConfig(thread_id="studio"))
-        trace_path = os.path.join(self.trace_dir, f"{result.run_id}.jsonl")
-        with open(trace_path, "w", encoding="utf-8") as fh:
-            for event in sink.events:
-                fh.write(event.to_json() + "\n")
-        record = {
-            "run_id": result.run_id, "trace": trace_path, "status": result.status,
-            "supersteps": result.supersteps, "error": result.error,
-            "state": result.state, "ts": time.time(), "resumed_from": checkpoint_id,
-        }
+        result, trace_path, record = runs.resume_spec(
+            spec, checkpoint_id, pay or None, trace_dir=self.trace_dir)
         self.runs.append(record)
-        line = (f"已{'批准' if decision == 'approve' else '拒绝'}并继续运行："
-                f"status={result.status} supersteps={result.supersteps}\ntrace: {trace_path}")
-        final = {k: v for k, v in (result.state or {}).items() if not k.startswith("__")}
-        if final:
-            line += "\nfinal state: " + _json.dumps(final, ensure_ascii=False)[:600]
+        prefix = f"已{'批准' if decision == 'approve' else '拒绝'}并继续运行"
+        line = runs.format_result_line(result, trace_path, prefix=prefix)
         self.say("assistant", line, {"run": record})
         reply = {"ok": result.status == "complete", "messages": self.messages[-1:],
                  "spec": self.spec, "runs": self.runs, "trace": trace_path,
