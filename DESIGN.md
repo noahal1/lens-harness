@@ -811,9 +811,11 @@ self.emitter.emit(
 
 节点抛异常 → `node_error` → run 变 `failed`，结束。不重试、不退避、不降级。
 
-### 不做多 LLM provider 抽象
+### 不做多协议 LLM 抽象
 
-只有 OpenAI 兼容协议一种真实后端（`/chat/completions`，`llm.py:200-209`）+ `MockLLM`。加新协议要自己写一个满足 `LLM` Protocol 的类（`llm.py:41-44`），没有注册表、没有插件系统。
+只有 OpenAI 兼容协议一种真实后端（`/chat/completions`，`llm.py:200-209`）+ `MockLLM`。加新协议要自己写一个满足 `LLM Protocol` 的类（`llm.py:41-44`）——**协议层**没有插件系统。
+
+**厂商层**是一个刻意的窄注册表（2026-12-02 更新口径）：`llm.py` 的 `PROVIDERS` 表把 `名字 → base_url` 预解析好，`register_provider()` 在运行时追加自定义厂商（Studio 设置里自定义 OpenAI 兼容端点走这条路），`CUSTOM_PROVIDERS` 只存进程内注册。全部厂商说同一种 OpenAI 兼容方言，没有 per-provider 适配器类——注册表扩展的是端点，不是协议。
 
 ---
 

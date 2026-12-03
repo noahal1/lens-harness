@@ -77,6 +77,7 @@ def run_spec(
     model: str | None = None,
     key: str | None = None,
     real_llm: bool = False,
+    spec_dir_override: str | None = None,
 ) -> tuple[RunResult, str, dict[str, Any]]:
     """Build, run, and persist *spec*. Returns ``(result, trace_path, record)``.
 
@@ -87,8 +88,8 @@ def run_spec(
     spec = apply_llm_mode(spec, provider=provider, key=key, real_llm=real_llm)
     inputs = plugin_registry().dispatch_hook("pre_run", dict(inputs))
     graph = dsl.build_graph(spec, llm_spec=_llm_spec(provider, model),
-                            spec_dir=SPEC_DIR)
-    dsl._SUB_TRACE_DIR = trace_dir
+                            spec_dir=spec_dir_override or SPEC_DIR,
+                            trace_dir=trace_dir)
     sink = ListSink()
     store = CheckpointStore(os.path.join(trace_dir, "checkpoints"))
     runtime = Runtime(graph.compile(), store, sink)
@@ -115,6 +116,7 @@ def resume_spec(
     thread_id: str = "studio",
     provider: str | None = None,
     model: str | None = None,
+    spec_dir_override: str | None = None,
 ) -> tuple[RunResult, str, dict[str, Any]]:
     """Resume an interrupted run from a checkpoint. Same returns as run_spec."""
     store = CheckpointStore(os.path.join(trace_dir, "checkpoints"))
@@ -122,8 +124,8 @@ def resume_spec(
     if ckpt is None:
         raise FileNotFoundError(f"找不到检查点 {checkpoint_id}")
     graph = dsl.build_graph(spec, llm_spec=_llm_spec(provider, model),
-                            spec_dir=SPEC_DIR)
-    dsl._SUB_TRACE_DIR = trace_dir
+                            spec_dir=spec_dir_override or SPEC_DIR,
+                            trace_dir=trace_dir)
     sink = ListSink()
     runtime = Runtime(graph.compile(), store, sink)
     result = runtime.resume(checkpoint_id, payload=payload,

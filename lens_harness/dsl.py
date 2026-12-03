@@ -486,7 +486,8 @@ def make_map_node(path: str, fn: Callable, *, over: str, into: str) -> Callable:
 
 def make_subgraph_node(path: str, sub_graph: Any, *, inputs: dict[str, str],
                        outputs: dict[str, str],
-                       record_run_channel: str | None = None) -> Callable:
+                       record_run_channel: str | None = None,
+                       trace_dir: str = "traces") -> Callable:
     """Run a nested spec's compiled graph as one node.
 
     ``inputs`` maps *this graph's* channels to the child's input channels;
@@ -494,6 +495,8 @@ def make_subgraph_node(path: str, sub_graph: Any, *, inputs: dict[str, str],
     its own full Runtime with its own trace/checkpoints — the parent trace
     records the child's run_id, so the two traces stay joinable. LLM spec and
     thread inheritance: the child gets a ``<parent-thread>/<node>`` thread id.
+    ``trace_dir`` is where the child's trace and checkpoints land; build_graph
+    threads it down so callers never touch module state.
     """
 
     def subgraph_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
@@ -503,7 +506,7 @@ def make_subgraph_node(path: str, sub_graph: Any, *, inputs: dict[str, str],
 
         child_in = {child: state[mine] for mine, child in inputs.items()}
         sink = ListSink()
-        store = CheckpointStore(_SUB_TRACE_DIR)
+        store = CheckpointStore(trace_dir)
         child_rt = Runtime(sub_graph, store, sink)
         child_cfg = RunConfig(thread_id=f"{ctx.thread_id}/{ctx.node}")
         result = child_rt.invoke(child_in, child_cfg)
@@ -519,11 +522,6 @@ def make_subgraph_node(path: str, sub_graph: Any, *, inputs: dict[str, str],
 
     subgraph_node.__name__ = "subgraph_node"
     return subgraph_node
-
-
-#: Where sub-graph traces go; build_graph() sets it so the CLI's --trace-dir
-#: is honored without threading it through every node signature.
-_SUB_TRACE_DIR = "traces"
 
 
 # --------------------------------------------------------------------------
@@ -573,11 +571,14 @@ def _build_condition(source: str, cond: str,
 # Compile
 # --------------------------------------------------------------------------
 def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
-                spec_dir: str | None = None) -> StateGraph:
+                spec_dir: str | None = None,
+                trace_dir: str = "traces") -> StateGraph:
     """Compile a spec dict into a ``StateGraph`` — ordinary kernel path after.
 
     ``spec_dir`` resolves subgraph spec paths (relative to the parent spec's
-    directory); ``run_spec`` sets it automatically.
+    directory); ``run_spec`` sets it automatically. ``trace_dir`` is where
+    sub-graph traces and checkpoints land; runners pass their trace directory
+    so sub-graph traces sit beside the parent's without touching module state.
     """
     if not isinstance(spec, dict):
         raise SpecError("spec must be a JSON object")
@@ -710,11 +711,13 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                            f"channel {cfg['run_into']!r} is not declared in state")
             sub_graph = build_graph(sub_spec, llm_spec=llm_spec,
                                     spec_dir=(os.path.dirname(sub_spec_path)
-                                              if sub_spec_path else spec_dir))
+                                              if sub_spec_path else spec_dir),
+                                    trace_dir=trace_dir)
             node_child = sub_graph.compile().graph.snapshot()
             graph.add_node(node_name, make_subgraph_node(
                 path, sub_graph.compile(), inputs=dict(inputs), outputs=dict(outputs),
-                record_run_channel=str(cfg["run_into"]) if cfg.get("run_into") else None),
+                record_run_channel=str(cfg["run_into"]) if cfg.get("run_into") else None,
+                trace_dir=trace_dir),
                 child=node_child, **_kw)
         else:
             # §10 update: plugin-registered node types — a plugin manifest's
@@ -793,28 +796,32 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
 
 def run_spec(path: str, inputs: dict[str, Any], *, trace_dir: str = "traces",
              llm_spec: str | None = None) -> list:
-    """Load a spec, run it once, write the trace — the CLI entry point."""
+    """Load a spec, run it once, write the trace — the CLI entry point.
+
+    Thin adapter over :func:`runs.run_spec` (the single deep runner): the CLI
+    needs a different return shape (the event list, rendered to the terminal)
+    but must not fork the build/run/persist sequence into a second
+    implementation. The trace is read back to hand the CLI its event list —
+    runs.run_spec owns the single write path.
+    """
     import os
 
-    from . import dsl as _dsl
-    from .checkpoint import CheckpointStore
-    from .events import ListSink
-    from .runtime import RunConfig, Runtime
+    from . import runs as _runs
+    from .events import Event
 
     spec = load_spec(path)
     path = os.path.abspath(path)
-    _dsl._SUB_TRACE_DIR = trace_dir  # sub-graph traces land beside the parent's
-    graph = build_graph(spec, llm_spec=llm_spec, spec_dir=os.path.dirname(path))
-    sink = ListSink()
-    store = CheckpointStore(os.path.join(trace_dir, "checkpoints"))
-    runtime = Runtime(graph.compile(), store, sink)
-    thread_id = os.path.splitext(os.path.basename(path))[0]
-    runtime.invoke(inputs, RunConfig(thread_id=thread_id))
-
-    os.makedirs(trace_dir, exist_ok=True)
-    out = os.path.join(trace_dir, f"{runtime.emitter.run_id}.jsonl")
-    with open(out, "w", encoding="utf-8") as fh:
-        for event in sink.events:
-            fh.write(event.to_json() + "\n")
-    print(f"\n[trace written to {out}]")
-    return sink.events
+    provider, _, model = (llm_spec.partition(":") if llm_spec else (None, "", ""))
+    result, _, _record = _runs.run_spec(
+        spec, inputs, trace_dir=trace_dir,
+        thread_id=os.path.splitext(os.path.basename(path))[0],
+        provider=provider or None, model=model or None,
+        spec_dir_override=os.path.dirname(path))
+    events = []
+    with open(os.path.join(trace_dir, f"{result.run_id}.jsonl"),
+              encoding="utf-8") as fh:
+        for line in fh:
+            if line.strip():
+                events.append(Event(**json.loads(line)))
+    print(f"\n[trace written to {os.path.join(trace_dir, result.run_id + '.jsonl')}]")
+    return events
