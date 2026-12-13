@@ -193,6 +193,32 @@ class TraceDiff:
         c = self.counts()
         return c["changed"] == 0 and c["only_a"] == 0 and c["only_b"] == 0
 
+    def first_divergence(self) -> dict[str, Any] | None:
+        """Return metadata for the earliest non-identical entry, or None if identical."""
+        for idx, e in enumerate(self.entries):
+            if e.status == "same":
+                continue
+            superstep: int | None = None
+            node: str | None = None
+            if len(e.key) >= 2:
+                k1 = e.key[1]
+                if isinstance(k1, int):
+                    superstep = k1
+                elif isinstance(k1, str) and k1.startswith("ss") and k1[2:].isdigit():
+                    superstep = int(k1[2:])
+            if len(e.key) >= 3 and isinstance(e.key[2], str):
+                node = e.key[2]
+            return {
+                "index": idx,
+                "kind": e.kind,
+                "key": [str(p) for p in e.key],
+                "status": e.status,
+                "superstep": superstep,
+                "node": node,
+                "changed_fields": list(e.changed_fields),
+            }
+        return None
+
 
 def diff_traces(events_a: Sequence[Event], events_b: Sequence[Event]) -> TraceDiff:
     """Align two normalized traces by structural key, first-seen order."""

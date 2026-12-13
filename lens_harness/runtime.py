@@ -214,6 +214,91 @@ class Runtime:
         )
         return result
 
+    def fork(
+        self,
+        checkpoint_id: str,
+        *,
+        patch: dict[str, Any] | None = None,
+        next_nodes: list[str] | None = None,
+        config: RunConfig | None = None,
+    ) -> RunResult:
+        """Time-travel fork from any historical checkpoint into a new branch run.
+
+        Unlike ``resume()`` (which continues an interrupted run under the same
+        ``run_id``), ``fork()`` creates a fresh ``run_id`` whose checkpoints link
+        back to ``checkpoint_id`` via ``parent_id``, allowing counterfactual state
+        patches on *any* checkpoint without overwriting the original run trace.
+        """
+        cfg = config or RunConfig()
+        checkpoint = self.store.load(checkpoint_id)
+        if checkpoint is None:
+            raise FileNotFoundError(f"no such checkpoint: {checkpoint_id}")
+
+        new_run_id = f"r_{uuid.uuid4().hex[:8]}"
+        self.emitter.reset_seq()
+        self.emitter.run_id = new_run_id
+        self.emitter.thread_id = checkpoint.thread_id
+        self.emitter.superstep = -1
+        self.emitter.emit(
+            RUN_START,
+            graph=self.compiled.graph.snapshot(),
+            inputs=summarize_state(checkpoint.state),
+            config={"thread_id": checkpoint.thread_id, "max_supersteps": cfg.max_supersteps},
+            resumed_from=checkpoint_id,
+            forked_from=checkpoint_id,
+            parent_run_id=checkpoint.run_id,
+        )
+
+        state = self.compiled.new_state(checkpoint.state)
+        state.values.pop("__interrupt__", None)
+        if patch is not None:
+            if not isinstance(patch, dict):
+                raise GraphError(
+                    f"fork patch must be a dict of channel -> value, got {type(patch).__name__}"
+                )
+            if patch:
+                before = state.clone()
+                changed = state.apply_patch(patch)
+                diff = {
+                    name: {
+                        "before": summarize_state({name: b}).get(name),
+                        "after": summarize_state({name: a}).get(name),
+                    }
+                    for name, (b, a) in before.diff(state).items()
+                    if not name.startswith("__")
+                }
+                self.emitter.emit(
+                    STATE_MERGE,
+                    patches=summarize_state(patch),
+                    changed_channels=changed,
+                    diff=diff,
+                    state=summarize_state(state.values),
+                    origin="fork_patch",
+                )
+
+        resume_node = checkpoint.interrupt.get("resume_into") if checkpoint.interrupt else None
+        if next_nodes is not None:
+            active = list(next_nodes)
+        else:
+            active = list(checkpoint.next_nodes) or ([resume_node] if resume_node else [])
+        if not active:
+            raise GraphError(
+                f"checkpoint {checkpoint_id} is terminal (no next_nodes to fork from); "
+                "choose an earlier checkpoint or pass next_nodes explicitly"
+            )
+        for nm in active:
+            if nm not in self.compiled.graph.nodes:
+                raise GraphError(f"fork next_nodes contains unknown node {nm!r}")
+
+        return self._drive(
+            state=state,
+            active=active,
+            parent=checkpoint,
+            cfg=cfg,
+            run_id=new_run_id,
+            superstep=checkpoint.superstep + 1,
+        )
+
     # -- internals ---------------------------------------------------------
     def _drive(
         self,
@@ -397,11 +482,15 @@ class Runtime:
             return name, None, f"{name}: {type(exc).__name__}: {exc}"
 
         duration_ms = (_time.perf_counter() - started) * 1000
+        end_extra: dict[str, Any] = {}
+        if "llm" in ctx.meta:
+            end_extra["llm_meta"] = ctx.meta["llm"]
         emitter.emit(
             NODE_END,
             node=name,
             writes=summarize_state(patch or {}),
             duration_ms=round(duration_ms, 2),
+            **end_extra,
         )
         return name, patch, None
 

@@ -256,6 +256,32 @@ def cmd_serve(args: argparse.Namespace) -> int:
         raise SystemExit(f"cannot serve on {args.host}:{args.port}: {exc}")
 
 
+def cmd_eval(args: argparse.Namespace) -> int:
+    """Run a batch of regression test cases against a JSON graph spec.
+
+    Exit 0 when every case passes, 1 when any assertion fails.
+    """
+    from . import dsl
+    from .eval import load_cases, render_eval, run_eval
+
+    spec_path = os.path.abspath(args.spec)
+    cases_path = os.path.abspath(args.cases)
+    spec = dsl.load_spec(spec_path)
+    cases = load_cases(cases_path)
+    provider, _, model = (args.llm.partition(":") if args.llm else (None, "", ""))
+    report = run_eval(
+        spec,
+        cases,
+        trace_dir=args.trace_dir,
+        provider=provider or None,
+        model=model or None,
+        spec_dir_override=os.path.dirname(spec_path),
+        base_dir=os.path.dirname(cases_path),
+    )
+    print(render_eval(report, palette=_palette(args)))
+    return 0 if report.all_passed else 1
+
+
 def _add_color_flag(parser: argparse.ArgumentParser) -> None:
     """``--no-color`` must work both before and after the subcommand."""
     parser.add_argument("--no-color", action="store_true", default=argparse.SUPPRESS,
@@ -342,6 +368,14 @@ def build_parser() -> argparse.ArgumentParser:
                             "(deepseek/moonshot/qwen/zhipu/mistral/xai/openrouter/ollama)")
     p_run.add_argument("--no-tokens", action="store_true")
     p_run.set_defaults(func=cmd_run)
+
+    p_eval = sub.add_parser("eval", help="run batch regression cases against a JSON spec")
+    _add_color_flag(p_eval)
+    p_eval.add_argument("spec", help="path to JSON graph spec")
+    p_eval.add_argument("cases", help="path to JSON eval cases file")
+    p_eval.add_argument("--trace-dir", default="traces")
+    p_eval.add_argument("--llm", default=None, help="mock | auto | <provider>:<model>")
+    p_eval.set_defaults(func=cmd_eval)
     return parser
 
 

@@ -293,8 +293,33 @@ def test_resume_trace_diffs_clean_against_itself():
         # the multi-run_start pairing logic).
         diff = diff_traces(fixture.events(), fixture.events())
         assert_true(diff.identical, f"self diff must be clean: {diff.counts()}")
+        assert_eq(diff.first_divergence(), None, "identical traces have no divergence")
     finally:
         fixture.cleanup()
+
+
+@test
+def test_first_divergence_pinpoints_earliest_difference():
+    """first_divergence() returns None on identical traces and the earliest entry otherwise."""
+    from lens_harness.compare import diff_traces
+
+    f1, f2 = Fixture(), Fixture()
+    try:
+        Runtime(_make_graph("div-a").compile(), f1.store, f1.sink).invoke(
+            {"n": 1, "path": []}, RunConfig(thread_id="t1")
+        )
+        Runtime(_make_graph("div-a").compile(), f2.store, f2.sink).invoke(
+            {"n": 2, "path": []}, RunConfig(thread_id="t2")
+        )
+        diff = diff_traces(f1.events(), f2.events())
+        div = diff.first_divergence()
+        assert_true(div is not None, "divergent traces report first_divergence")
+        assert_eq(div["status"], "changed", "first difference is changed")
+        assert_true("inputs" in div["changed_fields"] or len(div["changed_fields"]) > 0,
+                    f"changed fields populated: {div}")
+    finally:
+        f1.cleanup()
+        f2.cleanup()
 
 
 # --------------------------------------------------------------------------

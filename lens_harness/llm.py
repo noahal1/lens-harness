@@ -15,18 +15,45 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
+
+_MOCK_TOOL_RE = re.compile(r"TOOL:\s*(\w+)\s*\|\s*(.+)", re.DOTALL)
 
 
 @dataclass(slots=True)
 class Message:
     role: str
     content: str
+    tool_calls: list[dict[str, Any]] | None = None
+    tool_call_id: str | None = None
+    name: str | None = None
 
-    def to_dict(self) -> dict[str, str]:
-        return {"role": self.role, "content": self.content}
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"role": self.role, "content": self.content}
+        if self.tool_calls:
+            out["tool_calls"] = [
+                {
+                    "id": tc.get("id") or f"call_{i}",
+                    "type": "function",
+                    "function": {
+                        "name": tc.get("name", ""),
+                        "arguments": (
+                            tc["arguments"]
+                            if isinstance(tc.get("arguments"), str)
+                            else json.dumps(tc.get("arguments") or {}, ensure_ascii=False)
+                        ),
+                    },
+                }
+                for i, tc in enumerate(self.tool_calls)
+            ]
+        if self.tool_call_id:
+            out["tool_call_id"] = self.tool_call_id
+        if self.name:
+            out["name"] = self.name
+        return out
 
 
 @dataclass(slots=True)
@@ -36,12 +63,20 @@ class LLMResponse:
     #: True when this came from a mock — the lens badges these differently.
     mocked: bool = False
     usage: dict[str, int] = field(default_factory=dict)
+    #: Structured tool calls when invoked in native OpenAI tool_mode.
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
 
 
 class LLM(Protocol):
     name: str
 
-    def complete(self, messages: list[Message], *, on_token: Callable[[str], None] | None = None) -> LLMResponse: ...
+    def complete(
+        self,
+        messages: list[Message],
+        *,
+        on_token: Callable[[str], None] | None = None,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> LLMResponse: ...
 
 
 # --------------------------------------------------------------------------
@@ -97,16 +132,26 @@ class MockLLM:
         messages: list[Message],
         *,
         on_token: Callable[[str], None] | None = None,
+        tools: list[dict[str, Any]] | None = None,
     ) -> LLMResponse:
         self.calls.append(list(messages))
         prompt = "\n".join(m.content for m in messages)
         text = self._pick(prompt)
+        parsed_calls: list[dict[str, Any]] = []
+        if tools:
+            m = _MOCK_TOOL_RE.search(text)
+            if m:
+                parsed_calls.append({
+                    "id": f"call_mock_{len(self.calls)}",
+                    "name": m.group(1).strip(),
+                    "arguments": {"arg": m.group(2).strip()},
+                })
         if on_token is not None:
             for i in range(0, len(text), self.chunk_size):
                 if self.delay_s:
                     time.sleep(self.delay_s)
                 on_token(text[i : i + self.chunk_size])
-        return LLMResponse(text=text, model=self.name, mocked=True)
+        return LLMResponse(text=text, model=self.name, mocked=True, tool_calls=parsed_calls)
 
 
 class RecordingLLM:
@@ -123,12 +168,11 @@ class RecordingLLM:
         os.makedirs(cache_dir, exist_ok=True)
 
     @staticmethod
-    def _key(messages: list[Message], model: str) -> str:
-        payload = json.dumps(
-            {"model": model, "messages": [m.to_dict() for m in messages]},
-            sort_keys=True,
-            ensure_ascii=False,
-        )
+    def _key(messages: list[Message], model: str, tools: list[dict[str, Any]] | None = None) -> str:
+        body: dict[str, Any] = {"model": model, "messages": [m.to_dict() for m in messages]}
+        if tools:
+            body["tools"] = tools
+        payload = json.dumps(body, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
     def complete(
@@ -136,8 +180,9 @@ class RecordingLLM:
         messages: list[Message],
         *,
         on_token: Callable[[str], None] | None = None,
+        tools: list[dict[str, Any]] | None = None,
     ) -> LLMResponse:
-        key = self._key(messages, self.name)
+        key = self._key(messages, self.name, tools=tools)
         path = os.path.join(self.cache_dir, f"{key}.json")
         if os.path.exists(path):
             with open(path, "r", encoding="utf-8") as fh:
@@ -155,10 +200,17 @@ class RecordingLLM:
                 # would be a lie here.
                 mocked=False,
                 usage={"cached": 1},
+                tool_calls=list(raw.get("tool_calls") or []),
             )
-        response = self.inner.complete(messages, on_token=on_token)
+        kwargs: dict[str, Any] = {"on_token": on_token}
+        if tools:
+            kwargs["tools"] = tools
+        response = self.inner.complete(messages, **kwargs)
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"text": response.text, "model": response.model}, fh, ensure_ascii=False)
+            out: dict[str, Any] = {"text": response.text, "model": response.model}
+            if response.tool_calls:
+                out["tool_calls"] = response.tool_calls
+            json.dump(out, fh, ensure_ascii=False)
         return response
 
 
@@ -196,16 +248,19 @@ class OpenAICompatibleLLM:
         messages: list[Message],
         *,
         on_token: Callable[[str], None] | None = None,
+        tools: list[dict[str, Any]] | None = None,
     ) -> LLMResponse:
         import urllib.request
 
-        body = json.dumps(
-            {
-                "model": self.model,
-                "messages": [m.to_dict() for m in messages],
-                "temperature": self.temperature,
-            }
-        ).encode("utf-8")
+        req_payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [m.to_dict() for m in messages],
+            "temperature": self.temperature,
+        }
+        if tools:
+            req_payload["tools"] = tools
+            req_payload["tool_choice"] = "auto"
+        body = json.dumps(req_payload).encode("utf-8")
         request = urllib.request.Request(
             f"{self.base_url}/chat/completions",
             data=body,
@@ -217,8 +272,25 @@ class OpenAICompatibleLLM:
         )
         with urllib.request.urlopen(request, timeout=self.timeout_s) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
-        text = raw["choices"][0]["message"]["content"] or ""
-        if on_token:
+        msg = raw["choices"][0]["message"]
+        text = msg.get("content") or ""
+        parsed_calls: list[dict[str, Any]] = []
+        for idx, tc in enumerate(msg.get("tool_calls") or []):
+            fn = tc.get("function") or {}
+            raw_args = fn.get("arguments", "")
+            if isinstance(raw_args, str):
+                try:
+                    args_val: Any = json.loads(raw_args) if raw_args.strip() else {}
+                except json.JSONDecodeError:
+                    args_val = {"arg": raw_args}
+            else:
+                args_val = raw_args
+            parsed_calls.append({
+                "id": tc.get("id") or f"call_{idx}",
+                "name": fn.get("name", ""),
+                "arguments": args_val,
+            })
+        if on_token and text:
             for i in range(0, len(text), 24):
                 on_token(text[i : i + 24])
         usage = raw.get("usage") or {}
@@ -227,6 +299,7 @@ class OpenAICompatibleLLM:
             model=raw.get("model", self.model),
             mocked=False,
             usage={k: v for k, v in usage.items() if isinstance(v, int)},
+            tool_calls=parsed_calls,
         )
 
 

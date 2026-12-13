@@ -142,6 +142,52 @@ def resume_spec(
     return result, trace_path, record
 
 
+def fork_spec(
+    spec: dict[str, Any],
+    checkpoint_id: str,
+    patch: dict[str, Any] | None = None,
+    *,
+    next_nodes: list[str] | None = None,
+    trace_dir: str,
+    thread_id: str = "studio",
+    provider: str | None = None,
+    model: str | None = None,
+    key: str | None = None,
+    real_llm: bool = False,
+    spec_dir_override: str | None = None,
+) -> tuple[RunResult, str, dict[str, Any]]:
+    """Time-travel fork from any historical checkpoint into a new branch trace."""
+    spec = apply_llm_mode(spec, provider=provider, key=key, real_llm=real_llm)
+    store = CheckpointStore(os.path.join(trace_dir, "checkpoints"))
+    ckpt = store.load(checkpoint_id)
+    if ckpt is None:
+        raise FileNotFoundError(f"找不到检查点 {checkpoint_id}")
+    graph = dsl.build_graph(spec, llm_spec=_llm_spec(provider, model),
+                            spec_dir=spec_dir_override or SPEC_DIR,
+                            trace_dir=trace_dir)
+    sink = ListSink()
+    runtime = Runtime(graph.compile(), store, sink)
+    result = runtime.fork(
+        checkpoint_id,
+        patch=patch,
+        next_nodes=next_nodes,
+        config=RunConfig(thread_id=thread_id),
+    )
+    trace_path = os.path.join(trace_dir, f"{result.run_id}.jsonl")
+    with open(trace_path, "w", encoding="utf-8") as fh:
+        for event in sink.events:
+            fh.write(event.to_json() + "\n")
+    record = {
+        "run_id": result.run_id, "trace": trace_path, "status": result.status,
+        "supersteps": result.supersteps, "error": result.error,
+        "state": result.state, "ts": time.time(),
+        "forked_from": checkpoint_id,
+        "parent_run_id": ckpt.run_id,
+    }
+    plugin_registry().dispatch_hook("post_run", record)
+    return result, trace_path, record
+
+
 def format_result_line(result: RunResult, trace_path: str, *, prefix: str = "运行完成") -> str:
     """The chat line studio shows after a run: status, trace, final state."""
     line = (f"{prefix}：status={result.status} supersteps={result.supersteps}"

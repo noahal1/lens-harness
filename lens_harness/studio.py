@@ -966,6 +966,138 @@ class StudioSession:
             reply["decision"] = True
         return reply
 
+    def _cmd_fork(self, payload: dict) -> dict:
+        """Time-travel fork from any historical checkpoint:
+        {"cmd":"fork","checkpoint_id":...,"patch":{...},"next_nodes":[...],"provider":...,"model":...}.
+        Creates a new branch trace without mutating the original run."""
+        checkpoint_id = str(payload.get("checkpoint_id") or "").strip()
+        if not checkpoint_id:
+            raise ValueError("缺 checkpoint_id（可在 Lens 的检查点面板选择某一步分叉）")
+        patch = payload.get("patch")
+        if patch is not None and not isinstance(patch, dict):
+            raise ValueError("patch 必须是 JSON 对象（{通道名: 新值}）")
+        next_nodes = payload.get("next_nodes")
+        if next_nodes is not None:
+            if not isinstance(next_nodes, list) or not all(isinstance(n, str) for n in next_nodes):
+                raise ValueError("next_nodes 必须是节点名字符串列表")
+        spec = self._require_spec()
+        provider = payload.get("provider") if "provider" in payload else self.llm_provider
+        model = payload.get("model") if "model" in payload else self.llm_model
+        key = payload.get("key") if "key" in payload else self.llm_key
+        result, trace_path, record = runs.fork_spec(
+            spec,
+            checkpoint_id,
+            patch,
+            next_nodes=next_nodes,
+            trace_dir=self.trace_dir,
+            provider=provider,
+            model=model,
+            key=key,
+            real_llm=self.real_llm,
+        )
+        parent_run = str(payload.get("from_run_id") or record.get("parent_run_id") or "")
+        if parent_run:
+            record["parent_run_id"] = parent_run
+        self.runs.append(record)
+        patch_note = f"（注入 {len(patch)} 个通道）" if patch else ""
+        line = runs.format_result_line(
+            result, trace_path, prefix=f"已从检查点 {checkpoint_id} 分叉运行{patch_note}"
+        )
+        self.say("assistant", line, {
+            "run": record,
+            "forked_from": checkpoint_id,
+            "parent_run_id": parent_run,
+        })
+        reply = {
+            "ok": result.status in ("complete", "interrupted"),
+            "messages": self.messages[-1:],
+            "spec": self.spec,
+            "runs": self.runs,
+            "trace": trace_path,
+            "run_id": result.run_id,
+            "forked_from": checkpoint_id,
+            "parent_run_id": parent_run,
+        }
+        if result.status == "interrupted":
+            reply["decision"] = True
+            reply["checkpoint_id"] = (
+                result.checkpoints[-1].checkpoint_id if result.checkpoints else None
+            )
+        return reply
+
+    def _cmd_validate_spec(self, payload: dict) -> dict:
+        """Read-only compile-time check of a spec without running it.
+
+        Used by the visual canvas builder to surface SpecError paths and
+        highlight the offending node/edge before applying.
+        """
+        import copy
+        import re as _re
+
+        raw = payload.get("spec")
+        spec = copy.deepcopy(raw) if isinstance(raw, dict) else copy.deepcopy(self.spec or {})
+        for k in ("desc", "desc_en", "input"):
+            spec.pop(k, None)
+        try:
+            g = dsl.build_graph(
+                spec,
+                llm_spec=f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None,
+                spec_dir=runs.SPEC_DIR,
+                trace_dir=self.trace_dir,
+            )
+            g.compile()
+        except Exception as exc:  # noqa: BLE001
+            err = str(exc)
+            m = _re.search(r"\b(?:nodes|edges)\.([A-Za-z0-9_-]+)", err)
+            return {
+                "ok": False,
+                "valid": False,
+                "error": err,
+                "node": m.group(1) if m else None,
+            }
+        return {
+            "ok": True,
+            "valid": True,
+            "nodes": len(spec.get("nodes") or {}),
+            "channels": len(spec.get("state") or {}),
+        }
+
+    def _cmd_eval(self, payload: dict) -> dict:
+        """Run a batch of regression test cases against the current spec:
+        {"cmd":"eval","cases":[{"name":...,"input":{...},"expect":{...}}]}."""
+        from .eval import run_eval
+
+        spec = self._require_spec()
+        cases = payload.get("cases")
+        if not isinstance(cases, list) or not cases:
+            raise ValueError("eval 需要非空的 cases 数组")
+        report = run_eval(
+            spec,
+            cases,
+            trace_dir=self.trace_dir,
+            provider=self.llm_provider,
+            model=self.llm_model,
+            key=self.llm_key,
+            real_llm=self.real_llm,
+            base_dir=self.trace_dir,
+        )
+        for item in report.results:
+            if item.record:
+                self.runs.append(item.record)
+        summary = f"批量回归完成：{report.passed}/{report.total} 通过" + (
+            f"（{report.failed} 失败）" if report.failed else ""
+        )
+        self.say("assistant", summary, {"eval": report.to_dict()})
+        return {
+            "ok": True,
+            "messages": self.messages[-1:],
+            "spec": self.spec,
+            "runs": self.runs,
+            "eval": report.to_dict(),
+            "trace": report.results[-1].trace if report.results else None,
+            "run_id": report.results[-1].run_id if report.results else None,
+        }
+
 
 
     # -- saved orchestrations -------------------------------------------
@@ -1404,7 +1536,7 @@ class StudioSession:
         return self._ok(note)
 
 def create_session(trace_dir: str | None = None) -> StudioSession:
-    return StudioSession(trace_dir or TRACE_DIR)
+    return StudioSession(trace_dir or os.environ.get("LENS_TRACE_DIR") or TRACE_DIR)
 
 
 #: The process-wide session (single user by design — DESIGN §10).

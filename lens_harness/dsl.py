@@ -340,14 +340,44 @@ def _last_assistant(messages: list[dict[str, str]]) -> dict[str, str] | None:
     return next((m for m in reversed(messages or []) if m.get("role") == "assistant"), None)
 
 
+def _openai_tool_schemas(tools: dict[str, Callable[[str], str]]) -> list[dict[str, Any]]:
+    """Build OpenAI-standard function tool schemas for ``tool_mode='native'``."""
+    schemas: list[dict[str, Any]] = []
+    for name in sorted(tools):
+        fn = tools[name]
+        doc = (getattr(fn, "__doc__", "") or f"Invoke tool {name}").strip().splitlines()[0]
+        schemas.append({
+            "type": "function",
+            "function": {
+                "name": name,
+                "description": doc,
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "arg": {"type": "string", "description": "Argument passed to the tool."},
+                    },
+                    "required": ["arg"],
+                },
+            },
+        })
+    return schemas
+
+
 def make_llm_node(llm: Any, *, system: str, max_steps: int,
-                  answer_channel: str = "answer") -> Callable:
+                  answer_channel: str = "answer",
+                  tool_mode: str = "text",
+                  tool_schemas: list[dict[str, Any]] | None = None) -> Callable:
     """One LLM turn: render system + history, complete, append the reply.
 
-    After ``max_steps`` turns the node forces a final answer from the last
-    tool result instead of calling the model again — the visible loop guard
-    the hand-written example also uses.
+    Supports ``tool_mode='text'`` (default ``TOOL: name | arg`` protocol) and
+    ``tool_mode='native'`` (OpenAI ``tools`` / ``tool_calls`` wire format).
     """
+    import inspect as _inspect
+
+    try:
+        _accepts_tools = "tools" in _inspect.signature(llm.complete).parameters
+    except (TypeError, ValueError):
+        _accepts_tools = False
 
     def llm_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
         steps = state.get("steps", 0)
@@ -358,8 +388,16 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 "messages": [{"role": "assistant", "content": f"FINAL: {final}"}],
                 "steps": steps + 1,
             }
-        history = [Message(m.get("role", "user"), m.get("content", ""))
-                   for m in messages_state]
+        history = [
+            Message(
+                m.get("role", "user"),
+                m.get("content", ""),
+                tool_calls=m.get("tool_calls"),
+                tool_call_id=m.get("tool_call_id"),
+                name=m.get("name"),
+            )
+            for m in messages_state
+        ]
         if not any(m.role == "user" for m in history):
             # The user's question lives in its own channel; surface it as the
             # first user turn, or the model sees an empty conversation and
@@ -369,12 +407,37 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 history.append(Message("user", str(q)))
         if system:
             history.insert(0, Message("system", system))
-        response = llm.complete(history, on_token=ctx.emit_token)
-        patch = {
-            "messages": [{"role": "assistant", "content": response.text}],
+        if tool_mode == "native" and tool_schemas and _accepts_tools:
+            response = llm.complete(history, on_token=ctx.emit_token, tools=tool_schemas)
+        else:
+            response = llm.complete(history, on_token=ctx.emit_token)
+        tcalls = list(getattr(response, "tool_calls", None) or [])
+        if hasattr(ctx, "meta") and isinstance(ctx.meta, dict):
+            usage = dict(getattr(response, "usage", None) or {})
+            mocked = bool(getattr(response, "mocked", False))
+            source = "mock" if mocked else ("cached" if usage.get("cached") else "real")
+            llm_info: dict[str, Any] = {
+                "model": str(getattr(response, "model", "") or ("mock" if mocked else "unknown")),
+                "source": source,
+                "tool_mode": tool_mode,
+                "usage": usage,
+                "messages_sent": [
+                    {"role": m.role, "content": m.content[:800] + ("…" if len(m.content) > 800 else "")}
+                    for m in history[-20:]
+                ],
+            }
+            if tcalls:
+                llm_info["tool_calls"] = tcalls
+            ctx.meta["llm"] = llm_info
+        asst_msg: dict[str, Any] = {"role": "assistant", "content": response.text}
+        if tcalls:
+            asst_msg["tool_calls"] = tcalls
+        patch: dict[str, Any] = {
+            "messages": [asst_msg],
             "steps": steps + 1,
         }
-        if not TOOL_CALL_RE.search(response.text) and answer_channel not in state:
+        has_tool_call = bool(tcalls) or bool(TOOL_CALL_RE.search(response.text))
+        if not has_tool_call and answer_channel not in state:
             # the model answered directly (no tool call) and no answer exists
             # yet — record it; routers mapping child outputs rely on it
             patch[answer_channel] = response.text
@@ -384,13 +447,50 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
     return llm_node
 
 
+def _extract_tool_arg(arguments: Any) -> str:
+    if isinstance(arguments, dict):
+        if "arg" in arguments:
+            return str(arguments["arg"])
+        if len(arguments) == 1:
+            return str(next(iter(arguments.values())))
+        return json.dumps(arguments, ensure_ascii=False)
+    return str(arguments or "")
+
+
 def make_tool_node(tools: dict[str, Callable[[str], str]],
                    *, answer_channel: str = "answer") -> Callable:
-    """Execute the last assistant message's ``TOOL: name | arg`` call."""
+    """Execute tool calls from the last assistant message (native ``tool_calls`` or ``TOOL: name | arg``)."""
 
     def tool_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
         last = _last_assistant(state.get("messages", []))
-        match = TOOL_CALL_RE.search(last.get("content", "")) if last else None
+        if not last:
+            return {}
+        native_calls = last.get("tool_calls") or []
+        if native_calls:
+            out_msgs: list[dict[str, Any]] = []
+            used: list[str] = []
+            last_result = ""
+            for idx, tc in enumerate(native_calls):
+                name = str(tc.get("name", "")).strip()
+                arg = _extract_tool_arg(tc.get("arguments")).strip()
+                fn = tools.get(name)
+                result = f"error: unknown tool {name!r}" if fn is None else fn(arg)
+                used.append(name)
+                last_result = result
+                out_msgs.append({
+                    "role": "tool",
+                    "tool_call_id": str(tc.get("id") or f"call_{idx}"),
+                    "name": name,
+                    "arg": arg,
+                    "result": result,
+                    "content": f"{name}({arg}) = {result}",
+                })
+            return {
+                "messages": out_msgs,
+                "tools_used": used,
+                answer_channel: last_result,
+            }
+        match = TOOL_CALL_RE.search(last.get("content", ""))
         if match is None:
             return {}
         name, arg = match.group(1).strip(), match.group(2).strip()
@@ -400,7 +500,8 @@ def make_tool_node(tools: dict[str, Callable[[str], str]],
         else:
             result = fn(arg)
         return {
-            "messages": [{"role": "tool", "content": f"{name}({arg}) = {result}"}],
+            "messages": [{"role": "tool", "name": name, "arg": arg, "result": result,
+                          "content": f"{name}({arg}) = {result}"}],
             "tools_used": [name],
             answer_channel: result,
         }
@@ -601,9 +702,9 @@ def make_subgraph_node(path: str, sub_graph: Any, *, inputs: dict[str, str],
 # Router conditions
 # --------------------------------------------------------------------------
 def cond_tool_call(state: dict[str, Any]) -> str:
-    """Route key: ``tools`` when the last assistant message calls a tool."""
+    """Route key: ``tools`` when the last assistant message calls a tool (native or text)."""
     last = _last_assistant(state.get("messages", []))
-    if last and TOOL_CALL_RE.search(last.get("content", "")):
+    if last and (last.get("tool_calls") or TOOL_CALL_RE.search(last.get("content", ""))):
         return "tools"
     return "end"
 
@@ -697,16 +798,23 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
         if _kind:
             _kw["tags"] = tuple(_kind) if isinstance(_kind, (list, tuple)) else (_kind,)
         if ntype == "llm":
+            tool_mode = str(cfg.get("tool_mode", "text")).strip().lower()
+            if tool_mode not in ("text", "native"):
+                raise _err(f"{path}.tool_mode",
+                           f"unknown tool_mode {tool_mode!r}; have 'text' or 'native'")
             system = str(cfg.get("system", ""))
-            if tools:
+            if tools and tool_mode == "text":
                 # tell the model which tools exist and how to call one, or it
                 # guesses "tools are not available in this environment"
                 listing = "; ".join(sorted(tools))
                 system += (f"\n\n可用工具：{listing}。"
                            f"需要调用时，在回复里写一行 TOOL: 工具名 | 参数。")
             max_steps = int(cfg.get("max_steps", MAX_STEPS_DEFAULT))
-            graph.add_node(node_name, make_llm_node(llm, system=system,
-                                                    max_steps=max_steps), **_kw)
+            schemas = _openai_tool_schemas(tools) if (tools and tool_mode == "native") else None
+            graph.add_node(node_name, make_llm_node(
+                llm, system=system, max_steps=max_steps,
+                tool_mode=tool_mode, tool_schemas=schemas,
+            ), **_kw)
         elif ntype == "tool_loop":
             graph.add_node(node_name, make_tool_node(tools), **_kw)
         elif ntype == "interrupt":

@@ -306,6 +306,73 @@ class TestNewTemplates(unittest.TestCase):
                 build_graph(spec, spec_dir=tmp)
             self.assertIn("inputs.nope", str(cm.exception))
 
+    def test_native_tool_mode_roundtrip_and_recording_cache(self):
+        """P1-6: tool_mode='native' passes OpenAI tool schemas, emits structured
+        tool_calls in assistant messages & llm_meta, executes via tool_loop, and
+        caches tool_calls cleanly in RecordingLLM."""
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+        from lens_harness.llm import Message, MockLLM, RecordingLLM
+        from lens_harness.runtime import RunConfig, Runtime
+
+        spec = {
+            "name": "native-calc",
+            "state": {
+                "question": "str",
+                "messages": ["list[dict]", "add"],
+                "tools_used": ["list[str]", "add_unique"],
+                "steps": ["int", "overwrite"],
+                "answer": "str",
+            },
+            "tools": {"calculator": "builtin:calculator"},
+            "llm": {"replies": ["TOOL: calculator | 17*23", "FINAL: 391"]},
+            "nodes": {
+                "agent": {"type": "llm", "tool_mode": "native", "max_steps": 4},
+                "tools": {"type": "tool_loop"},
+            },
+            "entry": "agent",
+            "edges": {
+                "agent": {"condition": "tool_call", "then": {"tools": "tools", "end": "__end__"}},
+                "tools": "agent",
+            },
+        }
+        sink = ListSink()
+        with tempfile.TemporaryDirectory() as tmp:
+            rt = Runtime(build_graph(spec).compile(), CheckpointStore(tmp), sink)
+            res = rt.invoke({"question": "17*23?"}, RunConfig(thread_id="t"))
+            self.assertEqual(res.status, "complete")
+            self.assertEqual(res.state["answer"], "391")
+            self.assertEqual(res.state["tools_used"], ["calculator"])
+            asst_msgs = [m for m in res.state["messages"] if m.get("role") == "assistant"]
+            self.assertTrue(asst_msgs[0].get("tool_calls"), "structured tool_calls recorded")
+            tool_msgs = [m for m in res.state["messages"] if m.get("role") == "tool"]
+            self.assertEqual(tool_msgs[0].get("name"), "calculator")
+            self.assertEqual(tool_msgs[0].get("result"), "391")
+            llm_ends = [e.data["llm_meta"] for e in sink.events if e.kind == "node_end" and "llm_meta" in e.data]
+            self.assertEqual(llm_ends[0]["tool_mode"], "native")
+            self.assertTrue(llm_ends[0].get("tool_calls"))
+
+            # RecordingLLM preserves tool_calls on cache hit
+            rec = RecordingLLM(MockLLM(replies=["TOOL: calculator | 6*7"]), cache_dir=os.path.join(tmp, "cache"))
+            schemas = [{"type": "function", "function": {"name": "calculator"}}]
+            r_live = rec.complete([Message("user", "6*7")], tools=schemas)
+            r_hit = rec.complete([Message("user", "6*7")], tools=schemas)
+            self.assertEqual(len(r_live.tool_calls), 1)
+            self.assertEqual(r_hit.tool_calls, r_live.tool_calls)
+            self.assertEqual(r_hit.usage.get("cached"), 1)
+
+    def test_unknown_tool_mode_raises_spec_error(self):
+        spec = {
+            "name": "bad-tm",
+            "state": {"question": "str", "messages": ["list[dict]", "add"], "steps": ["int", "overwrite"]},
+            "nodes": {"agent": {"type": "llm", "tool_mode": "xml"}},
+            "entry": "agent",
+            "edges": {"agent": "__end__"},
+        }
+        with self.assertRaises(SpecError) as cm:
+            build_graph(spec)
+        self.assertIn("tool_mode", str(cm.exception))
+
 
 class TestSpecErrors(unittest.TestCase):
     def assertSpecError(self, spec, fragment):

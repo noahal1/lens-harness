@@ -423,6 +423,166 @@ class StudioTestCase(unittest.TestCase):
         self.assertTrue(sub_writes, "subgraph node never ran")
         self.assertTrue(sub_writes[0].get("sub_run", "").startswith("r_"))
 
+    def test_llm_node_emits_llm_meta_and_identical_runs_diff_clean(self):
+        """P0-3: llm node records model/source/usage/messages_sent on node_end,
+        and two identical runs still normalize cleanly under compare.diff_traces."""
+        from lens_harness.compare import diff_traces
+        from lens_harness.events import read_trace
+
+        self.assertTrue(self.run_cmd(cmd="init", template="llm_tool_loop")["ok"])
+        r1 = self.run_cmd(cmd="run", input={"question": "What is 17*23?"})
+        r2 = self.run_cmd(cmd="run", input={"question": "What is 17*23?"})
+        self.assertTrue(r1["ok"] and r2["ok"])
+        ev1 = read_trace(r1["trace"])
+        ev2 = read_trace(r2["trace"])
+        llm_ends = [e for e in ev1 if e.kind == "node_end" and "llm_meta" in e.data]
+        self.assertTrue(llm_ends, "expected llm_meta on llm node_end")
+        meta = llm_ends[0].data["llm_meta"]
+        self.assertEqual(meta["source"], "mock")
+        self.assertTrue(meta["messages_sent"], "prompt history recorded")
+        self.assertTrue(diff_traces(ev1, ev2).identical)
+
+    def test_fork_from_historical_checkpoint_creates_new_branch_and_diffs(self):
+        """P0-2 + P0-1: fork from an earlier checkpoint creates a separate branch trace,
+        leaves the parent trace untouched, and dynamically diffs via /api/diff?a=&b=."""
+        import threading
+        import urllib.error
+        import urllib.request
+        from lens_harness import studio as studio_mod
+        from lens_harness.events import read_trace
+        from lens_harness.serve import make_server
+
+        self.assertTrue(self.run_cmd(cmd="init", template="llm_tool_loop")["ok"])
+        r1 = self.run_cmd(cmd="run", input={"question": "What is 17*23?"})
+        self.assertTrue(r1["ok"], r1.get("messages"))
+        ev1 = read_trace(r1["trace"])
+        cps = [e.data for e in ev1 if e.kind == "checkpoint_created" and e.data.get("next_nodes")]
+        self.assertTrue(cps, "expected a non-terminal checkpoint")
+        early_cp = cps[0]["checkpoint_id"]
+        parent_bytes = open(r1["trace"], "rb").read()
+
+        forked = self.run_cmd(
+            cmd="fork",
+            checkpoint_id=early_cp,
+            patch={"answer": "patched-branch"},
+            from_run_id=r1["run_id"],
+        )
+        self.assertTrue(forked["ok"], forked.get("messages"))
+        self.assertNotEqual(forked["run_id"], r1["run_id"])
+        self.assertEqual(forked["forked_from"], early_cp)
+        self.assertEqual(forked["parent_run_id"], r1["run_id"])
+        self.assertEqual(open(r1["trace"], "rb").read(), parent_bytes, "parent trace untouched")
+
+        fev = read_trace(forked["trace"])
+        self.assertEqual(fev[0].data.get("forked_from"), early_cp)
+        origins = [e.data.get("origin") for e in fev if e.kind == "state_merge"]
+        self.assertIn("fork_patch", origins)
+
+        # Terminal checkpoint with no next_nodes must fail loudly
+        term_cps = [e.data for e in ev1 if e.kind == "checkpoint_created" and not e.data.get("next_nodes")]
+        if term_cps:
+            bad = self.run_cmd(cmd="fork", checkpoint_id=term_cps[-1]["checkpoint_id"])
+            self.assertFalse(bad["ok"])
+
+        # Dynamic /api/diff?a=&b= against the studio session runs
+        prev_sess = studio_mod._SESSION
+        studio_mod._SESSION = self.s
+        srv = make_server(r1["trace"], port=0)
+        port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{port}/api/diff?a={r1['run_id']}&b={forked['run_id']}"
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            self.assertFalse(data["identical"])
+            self.assertIsNotNone(data["first_divergence"])
+            # Traversal attempt must 404
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/api/diff?a=../../README.md&b={forked['run_id']}",
+                    timeout=5,
+                )
+            self.assertEqual(ctx.exception.code, 404)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            studio_mod._SESSION = prev_sess
+
+    def test_validate_spec_reports_valid_and_offending_node(self):
+        """P1-5: validate_spec checks a canvas spec without executing and names the offending node."""
+        good = {
+            "name": "ok-mem",
+            "state": {"x": "str", "prev": "str"},
+            "nodes": {"m": {"type": "memory", "read": {"prev": "last"}, "write": {"last": "x"}}},
+            "entry": "m",
+            "edges": {"m": "__end__"},
+        }
+        r_ok = self.run_cmd(cmd="validate_spec", spec=good)
+        self.assertTrue(r_ok["valid"], r_ok)
+        self.assertEqual(r_ok["nodes"], 1)
+
+        bad = {
+            "name": "bad-edge",
+            "state": {"x": "str"},
+            "nodes": {"a": {"type": "transform", "set": {"x": "{x}"}}},
+            "entry": "a",
+            "edges": {"a": "ghost_node"},
+        }
+        r_bad = self.run_cmd(cmd="validate_spec", spec=bad)
+        self.assertFalse(r_bad["valid"])
+        self.assertIn("ghost_node", r_bad["error"])
+
+    def test_eval_batch_replay_and_cli_exit_codes(self):
+        """P1-4: Studio eval command and CLI `eval` run cases, check assertions, and verify baseline diff."""
+        from lens_harness.cli import build_parser
+
+        self.assertTrue(self.run_cmd(cmd="init", template="llm_tool_loop")["ok"])
+        base = self.run_cmd(cmd="run", input={"question": "What is 17*23?"})
+        self.assertTrue(base["ok"])
+
+        cases = [
+            {
+                "name": "pass with baseline",
+                "input": {"question": "What is 17*23?"},
+                "expect": {
+                    "status": "complete",
+                    "route_includes": ["agent", "tools"],
+                    "final_contains": "391",
+                    "max_supersteps": 6,
+                    "baseline_trace": os.path.basename(base["trace"]),
+                },
+            },
+            {
+                "name": "intentional failure",
+                "input": {"question": "What is 17*23?"},
+                "expect": {"final_contains": "IMPOSSIBLE_TOKEN_999"},
+            },
+        ]
+        out = self.run_cmd(cmd="eval", cases=cases)
+        self.assertTrue(out["ok"])
+        rep = out["eval"]
+        self.assertEqual(rep["total"], 2)
+        self.assertEqual(rep["passed"], 1)
+        self.assertEqual(rep["failed"], 1)
+        self.assertTrue(rep["results"][0]["passed"])
+        self.assertFalse(rep["results"][1]["passed"])
+
+        # CLI eval exit code: 0 on all pass, 1 on failure
+        spec_p = os.path.join(self.tmp, "spec.json")
+        pass_p = os.path.join(self.tmp, "pass.json")
+        fail_p = os.path.join(self.tmp, "fail.json")
+        with open(spec_p, "w", encoding="utf-8") as fh:
+            json.dump(self.s.spec, fh)
+        with open(pass_p, "w", encoding="utf-8") as fh:
+            json.dump([cases[0]], fh)
+        with open(fail_p, "w", encoding="utf-8") as fh:
+            json.dump([cases[1]], fh)
+        parser = build_parser()
+        args_ok = parser.parse_args(["eval", spec_p, pass_p, "--trace-dir", self.s.trace_dir])
+        self.assertEqual(args_ok.func(args_ok), 0)
+        args_fail = parser.parse_args(["eval", spec_p, fail_p, "--trace-dir", self.s.trace_dir])
+        self.assertEqual(args_fail.func(args_fail), 1)
+
 
 if __name__ == "__main__":
     import os as _os

@@ -91,6 +91,7 @@ _DOCS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "do
 # /assets/* serves its hashed JS/CSS bundles; otherwise /docs falls back to
 # the zero-dependency single-file page above.
 _DIST_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "webapp", "dist"))
+_SITE_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "site"))
 _VENDOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "vendor")
 
 
@@ -364,8 +365,18 @@ class LensHandler(BaseHTTPRequestHandler):
         self._send_empty(204)
 
     def do_GET(self) -> None:  # noqa: N802 (stdlib naming)
+        raw_path = self.path.split("?", 1)[0]
         path = self._route_path()
         try:
+            if raw_path == "/overview":
+                self.send_response(302)
+                self.send_header("Location", "/overview/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if raw_path.startswith("/overview/"):
+                self._serve_overview(raw_path)
+                return
             if path.startswith("/assets/"):
                 self._serve_asset(path)
                 return
@@ -487,11 +498,17 @@ class LensHandler(BaseHTTPRequestHandler):
         self._send_bytes(200, body, "text/html; charset=utf-8")
 
     def _serve_compare(self) -> None:
-        if self.compare_path is None:
+        from urllib.parse import parse_qs
+
+        qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
+        has_dynamic = bool((qs.get("a") or [None])[0] or (qs.get("b") or [None])[0])
+        from .studio import get_session
+        has_studio_runs = len(get_session().runs) >= 1
+        if self.compare_path is None and not has_dynamic and not has_studio_runs:
             self._send_bytes(
                 404,
                 b"no comparison configured: start the server with two traces, "
-                b"e.g. `lens serve a.jsonl b.jsonl`",
+                b"e.g. `lens serve a.jsonl b.jsonl`, or run traces in Studio first",
                 "text/plain; charset=utf-8",
             )
             return
@@ -545,13 +562,42 @@ class LensHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _asset_mime(url_path: str) -> str:
-        if url_path.endswith(".js"):
+        low = url_path.lower()
+        if low.endswith(".js") or low.endswith(".mjs"):
             return "text/javascript; charset=utf-8"
-        if url_path.endswith(".css"):
+        if low.endswith(".css"):
             return "text/css; charset=utf-8"
-        if url_path.endswith(".svg"):
+        if low.endswith(".svg"):
             return "image/svg+xml"
+        if low.endswith(".html"):
+            return "text/html; charset=utf-8"
+        if low.endswith(".json"):
+            return "application/json; charset=utf-8"
+        if low.endswith(".jpg") or low.endswith(".jpeg"):
+            return "image/jpeg"
+        if low.endswith(".png"):
+            return "image/png"
+        if low.endswith(".webp"):
+            return "image/webp"
+        if low.endswith(".woff2"):
+            return "font/woff2"
         return "application/octet-stream"
+
+    def _serve_overview(self, raw_path: str) -> None:
+        """Serve the design-taste-frontend showcase site under /overview/."""
+        rel = raw_path[len("/overview/"):] or "index.html"
+        norm = os.path.normpath(rel)
+        if norm.startswith("..") or os.path.isabs(norm) or norm.startswith(".taste-skill"):
+            self._send_bytes(404, b"not found", "text/plain; charset=utf-8")
+            return
+        fs_path = os.path.join(_SITE_DIR, norm)
+        try:
+            with open(fs_path, "rb") as fh:
+                body = fh.read()
+        except (FileNotFoundError, IsADirectoryError):
+            self._send_bytes(404, b"not found", "text/plain; charset=utf-8")
+            return
+        self._send_bytes(200, body, self._asset_mime(fs_path))
 
     def _serve_docs_built(self) -> None:
         self._serve_file(self._docs_html_path())
@@ -611,13 +657,34 @@ class LensHandler(BaseHTTPRequestHandler):
         from .studio import get_session
         sess = get_session()
         runs = []
+        seen: set[str] = set()
         for rec in reversed(sess.runs[-50:]):
+            rid = rec.get("run_id")
+            if rid:
+                seen.add(rid)
             runs.append({
-                "run_id": rec.get("run_id"),
+                "run_id": rid,
                 "status": rec.get("status"),
                 "ts": rec.get("ts"),
                 "supersteps": rec.get("supersteps"),
+                "forked_from": rec.get("forked_from"),
+                "parent_run_id": rec.get("parent_run_id"),
             })
+        # Also expose the startup feed_path / compare_path so /compare dropdowns
+        # can always include them alongside Studio session runs.
+        for extra_path in (self.feed_path, self.compare_path):
+            if not extra_path or not os.path.isfile(extra_path):
+                continue
+            base = os.path.basename(extra_path)
+            stem = base[:-6] if base.endswith(".jsonl") else base
+            if stem not in seen and base not in seen:
+                seen.add(stem)
+                runs.append({
+                    "run_id": base,
+                    "status": "startup",
+                    "ts": None,
+                    "supersteps": None,
+                })
         payload = json.dumps({"ok": True, "runs": runs},
                              ensure_ascii=False).encode("utf-8")
         self._send_bytes(200, payload, "application/json; charset=utf-8")
@@ -634,24 +701,70 @@ class LensHandler(BaseHTTPRequestHandler):
             self._send_bytes(404, b"POST only on /api/studio",
                              "text/plain; charset=utf-8")
 
+    def _resolve_diff_trace(self, want: str) -> str | None:
+        """Resolve a trace selector (run_id or bare filename) safely.
+
+        Accepts the server's startup feed_path / compare_path by basename, or a
+        bare file inside the studio session's trace_dir. Never allows path
+        traversal or arbitrary filesystem reads.
+        """
+        base = os.path.basename(want.strip())
+        if not base or base in (".", ".."):
+            return None
+        for known in (self.feed_path, self.compare_path):
+            if not known or not os.path.isfile(known):
+                continue
+            kb = os.path.basename(known)
+            ks = kb[:-6] if kb.endswith(".jsonl") else kb
+            if base in (kb, ks):
+                return known
+        from .studio import get_session
+        trace_dir = get_session().trace_dir
+        cand = os.path.join(trace_dir, base)
+        if not os.path.isfile(cand) and not base.endswith(".jsonl"):
+            cand += ".jsonl"
+        return cand if os.path.isfile(cand) else None
+
     def _serve_api_diff(self) -> None:
         """The precomputed M3 comparison as one JSON document.
 
-        Computed per request from the two trace files: both are small by
-        design and a running `watch`/rerun may have rewritten them, so a
-        stale cached diff would lie about what the files hold *now*. 504
-        when no second trace was configured.
+        Supports both startup ``--compare`` traces and dynamic ``?a=<id>&b=<id>``
+        queries against Studio runs. Computed per request so rewritten traces
+        never show stale results. Returns 504 when no pair is configured.
         """
+        from urllib.parse import parse_qs
         from .compare import diff_traces, normalize
 
-        if self.compare_path is None:
+        qs = parse_qs(self.path.split("?", 1)[1]) if "?" in self.path else {}
+        qa = (qs.get("a") or [None])[0]
+        qb = (qs.get("b") or [None])[0]
+
+        if qa or qb:
+            if not (qa and qb):
+                self._send_bytes(400, b"both ?a= and ?b= trace selectors are required",
+                                 "text/plain; charset=utf-8")
+                return
+            path_a = self._resolve_diff_trace(qa)
+            path_b = self._resolve_diff_trace(qb)
+            if path_a is None:
+                self._send_bytes(404, f"no such trace for a: {qa}".encode("utf-8"),
+                                 "text/plain; charset=utf-8")
+                return
+            if path_b is None:
+                self._send_bytes(404, f"no such trace for b: {qb}".encode("utf-8"),
+                                 "text/plain; charset=utf-8")
+                return
+        elif self.compare_path is not None:
+            path_a = self.feed_path
+            path_b = self.compare_path
+        else:
             self._send_bytes(504, b"no second trace configured", "text/plain; charset=utf-8")
             return
         try:
             from .events import read_trace
 
-            events_a = read_trace(self.feed_path)
-            events_b = read_trace(self.compare_path)
+            events_a = read_trace(path_a)
+            events_b = read_trace(path_b)
         except (OSError, ValueError) as exc:
             self._send_bytes(
                 500,
@@ -662,11 +775,12 @@ class LensHandler(BaseHTTPRequestHandler):
 
         diff = diff_traces(events_a, events_b)
         payload = {
-            "a": {"trace": os.path.basename(self.feed_path), "events": len(events_a),
+            "a": {"trace": os.path.basename(path_a), "events": len(events_a),
                   "records": len(normalize(events_a))},
-            "b": {"trace": os.path.basename(self.compare_path), "events": len(events_b),
+            "b": {"trace": os.path.basename(path_b), "events": len(events_b),
                   "records": len(normalize(events_b))},
             "identical": diff.identical,
+            "first_divergence": diff.first_divergence(),
             "entries": [
                 {
                     "kind": e.kind,

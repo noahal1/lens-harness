@@ -48,6 +48,7 @@ class NodeContext:
     node: str
     emit_token: Callable[[str], None]
     config: dict[str, Any] = field(default_factory=dict)
+    meta: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
