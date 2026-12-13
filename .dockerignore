@@ -1,0 +1,31 @@
+# VCS and local caches
+.git/
+.gitignore
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Test and probe scratch
+.test-tmp/
+.lens-test-tmp/
+.probe_*/
+.verify_*/
+.cite*.py
+.remap.py
+.probe_fixes.py
+
+# Local secrets and frontend build dependencies (webapp/dist is copied as-is)
+.env
+.env.*
+!.env.example
+webapp/node_modules/
+site/.taste-skill/
+site/shots/
+
+# Generated traces — keep only the three pinned example traces so the container
+# boots immediately with real demo data.
+traces/*
+!traces/r_70b323a6.jsonl
+!traces/r_a0567c7f.jsonl
+!traces/r_c22281d6.jsonl

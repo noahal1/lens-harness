@@ -1,0 +1,94 @@
+services:
+  # -------------------------------------------------------------------------
+  # Main service: Studio (/), Overview (/overview/), Lens (/lens),
+  # Dynamic Compare (/compare), and Docs (/docs).
+  # Bound to 127.0.0.1 by default (no auth — set LENS_BIND_HOST=0.0.0.0 only
+  # on trusted private networks).
+  # -------------------------------------------------------------------------
+  lens:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: lens-harness:latest
+    container_name: lens-harness
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${LENS_BIND_HOST:-127.0.0.1}:${LENS_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      LENS_PORT: "8000"
+      LENS_TRACE: "${LENS_TRACE:-traces/r_70b323a6.jsonl}"
+      LENS_COMPARE: "${LENS_COMPARE:-}"
+      LENS_FOLLOW: "${LENS_FOLLOW:-0}"
+      LENS_SERVE_LOG: "${LENS_SERVE_LOG:-1}"
+      LENS_TRACE_DIR: /data/traces/studio
+      LENS_KB_PATH: /data/kb/kb.json
+      LENS_KG_PATH: /data/kg/kg.json
+      LENS_VARS_PATH: /data/vars/vars.json
+      LENS_PLUGIN_PATH: /data/plugins
+      # Optional LLM provider config (leave empty to run offline with MockLLM)
+      LENS_LLM: "${LENS_LLM:-}"
+      LENS_LLM_API_KEY: "${LENS_LLM_API_KEY:-}"
+      LENS_LLM_BASE_URL: "${LENS_LLM_BASE_URL:-}"
+      LENS_LLM_MODEL: "${LENS_LLM_MODEL:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      MOONSHOT_API_KEY: "${MOONSHOT_API_KEY:-}"
+      QWEN_API_KEY: "${QWEN_API_KEY:-}"
+      ZHIPU_API_KEY: "${ZHIPU_API_KEY:-}"
+      MISTRAL_API_KEY: "${MISTRAL_API_KEY:-}"
+      XAI_API_KEY: "${XAI_API_KEY:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+    volumes:
+      - lens_data:/data
+      # Uncomment to mount local traces or custom plugins directly:
+      # - ./traces:/app/traces
+      # - ./my-plugins:/data/plugins:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test:
+        - "CMD"
+        - "python3"
+        - "-c"
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+
+  # -------------------------------------------------------------------------
+  # Optional local LLM sidecar (start with: docker compose --profile ollama up -d)
+  # Inside Studio / LENS_LLM, configure custom endpoint http://ollama:11434/v1
+  # -------------------------------------------------------------------------
+  ollama:
+    image: ollama/ollama:latest
+    container_name: lens-ollama
+    profiles: ["ollama"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      - ollama_models:/root/.ollama
+
+  # -------------------------------------------------------------------------
+  # Optional frontend builder (run with: docker compose --profile build run --rm webapp-build)
+  # Rebuilds webapp/dist/ in Node 22 without requiring a local Node toolchain.
+  # -------------------------------------------------------------------------
+  webapp-build:
+    image: node:22-alpine
+    profiles: ["build"]
+    working_dir: /workspace/webapp
+    volumes:
+      - .:/workspace
+    command:
+      - sh
+      - -c
+      - "npm install --no-package-lock --no-audit --no-fund && npm run build"
+
+volumes:
+  lens_data:
+  ollama_models:
