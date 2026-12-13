@@ -6,10 +6,10 @@ starting an HTTP server or touching StudioSession.
 
 import json
 import os
-import tempfile
 import unittest
 
 from lens_harness import runs
+from tests._scratch import mkdtemp
 
 SPEC = {
     "entry": "echo",
@@ -23,7 +23,7 @@ SPEC = {
 
 class RunSpecTests(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
+        self.dir = mkdtemp()
 
     def test_run_spec_end_to_end(self):
         result, trace_path, record = runs.run_spec(

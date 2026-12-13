@@ -2,6 +2,8 @@ import json, os, sys, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from tests._scratch import mkdtemp
+
 from lens_harness.plugins import PluginRegistry
 
 
@@ -20,7 +22,7 @@ class TestPlugins(unittest.TestCase):
         return reg
 
     def test_capability_tool_registered_and_toggleable(self):
-        import uuid; tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), "plug-t1-" + uuid.uuid4().hex[:8])
+        tmp = mkdtemp(prefix="plug-t1-")
         reg = self._registry_with(tmp, {
             "name": "demo", "kind": "capability",
             "tools": {"echo": "python:code.py:echo"},
@@ -32,7 +34,7 @@ class TestPlugins(unittest.TestCase):
         self.assertIn("echo", reg.tools())
 
     def test_ui_widget_registered(self):
-        import uuid; tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), "plug-t2-" + uuid.uuid4().hex[:8])
+        tmp = mkdtemp(prefix="plug-t2-")
         reg = self._registry_with(tmp, {
             "name": "w", "kind": "ui",
             "ui": [{"slot": "sidebar", "html": "<b>x</b>"}],
@@ -42,7 +44,7 @@ class TestPlugins(unittest.TestCase):
 
     def test_builtin_tool_reachable_in_build(self):
         from lens_harness.dsl import build_graph
-        import uuid; tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), "plug-t3-" + uuid.uuid4().hex[:8])
+        tmp = mkdtemp(prefix="plug-t3-")
         self._registry_with(tmp, {
             "name": "demo2", "kind": "capability",
             "tools": {"shout": "python:code.py:shout"},
@@ -56,7 +58,6 @@ class TestPlugins(unittest.TestCase):
 
 
 # ---------------------------------------------------------------- kg plugin --
-import uuid
 
 
 class KnowledgeGraphPluginTests(unittest.TestCase):
@@ -64,8 +65,7 @@ class KnowledgeGraphPluginTests(unittest.TestCase):
 
     def _kg_reg(self):
         import lens_harness.plugins as P
-        os.environ["LENS_KG_PATH"] = os.path.join(
-            os.environ.get("TMPDIR", "/tmp"), "kg-test-" + uuid.uuid4().hex[:8] + ".json")
+        os.environ["LENS_KG_PATH"] = os.path.join(mkdtemp(prefix="kg-test-"), "kg.json")
         reg = P.registry()
         reg.scan()
         return reg
@@ -93,11 +93,10 @@ class KnowledgeGraphPluginTests(unittest.TestCase):
                                  "entity": "{entity}", "into": "facts"}},
             "entry": "recall", "edges": {"recall": "__end__"},
         }
-        import tempfile as tf
-        p = tf.mktemp(suffix=".json")
+        p = os.path.join(mkdtemp(prefix="spec-"), "spec.json")
         with open(p, "w", encoding="utf-8") as fh:
             json.dump(spec, fh, ensure_ascii=False)
-        ev = run_spec(p, {"entity": "北京"}, trace_dir=tf.mkdtemp())
+        ev = run_spec(p, {"entity": "北京"}, trace_dir=mkdtemp(prefix="trace-"))
         writes = [e.data["writes"] for e in ev if e.kind == "node_end"]
         self.assertTrue(any("北京 --[是]--> 中国首都" in w.get("facts", "")
                             for w in writes))
@@ -112,11 +111,10 @@ class KnowledgeGraphPluginTests(unittest.TestCase):
                                 "subj": "{topic}", "rel": "属于", "obj": "知识图谱"}},
             "entry": "learn", "edges": {"learn": "__end__"},
         }
-        import tempfile as tf
-        p = tf.mktemp(suffix=".json")
+        p = os.path.join(mkdtemp(prefix="spec-"), "spec.json")
         with open(p, "w", encoding="utf-8") as fh:
             json.dump(spec, fh, ensure_ascii=False)
-        ev = run_spec(p, {"topic": "三元组"}, trace_dir=tf.mkdtemp())
+        ev = run_spec(p, {"topic": "三元组"}, trace_dir=mkdtemp(prefix="trace-"))
         writes = [e.data["writes"] for e in ev if e.kind == "node_end"]
         self.assertIn("learned: 三元组 --[属于]--> 知识图谱", writes[-1]["kg_last"])
 
@@ -128,8 +126,7 @@ class KnowledgeGraphPluginTests(unittest.TestCase):
             "nodes": {"n": {"type": "kg", "op": "merge"}},
             "entry": "n", "edges": {"n": "__end__"},
         }
-        import tempfile as tf
-        p = tf.mktemp(suffix=".json")
+        p = os.path.join(mkdtemp(prefix="spec-"), "spec.json")
         with open(p, "w", encoding="utf-8") as fh:
             json.dump(spec, fh, ensure_ascii=False)
         with self.assertRaises(ValueError):

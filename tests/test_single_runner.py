@@ -7,10 +7,10 @@ dsl._SUB_TRACE_DIR (the global no longer exists).
 
 import json
 import os
-import tempfile
 import unittest
 
 from lens_harness import dsl, runs
+from tests._scratch import mkdtemp
 
 SUB_SPEC = {
     "name": "child",
@@ -35,8 +35,8 @@ PARENT_SPEC = {
 
 class SingleRunnerTests(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.mkdtemp()
-        self.spec_dir = tempfile.mkdtemp()
+        self.dir = mkdtemp()
+        self.spec_dir = mkdtemp()
         with open(os.path.join(self.spec_dir, "child.json"), "w",
                   encoding="utf-8") as fh:
             json.dump(SUB_SPEC, fh)
@@ -79,7 +79,7 @@ class SingleRunnerTests(unittest.TestCase):
         path = os.path.join(self.spec_dir, "parent.json")
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(PARENT_SPEC, fh)
-        tdir = tempfile.mkdtemp()
+        tdir = mkdtemp()
         events = dsl.run_spec(path, {"question": "yo"}, trace_dir=tdir)
         self.assertTrue(any(e.kind == "run_start" for e in events))
         self.assertTrue(any(e.kind == "run_end" for e in events))

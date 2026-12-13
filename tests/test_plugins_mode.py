@@ -1,10 +1,10 @@
 """DSH-style plugin mode: injects, hooks, persistence, unload reversibility."""
 import json
 import os
-import tempfile
 import unittest
 
 from lens_harness.plugins import PluginError, PluginRegistry
+from tests._scratch import mkdtemp
 
 
 def _write_plugin(d: str, manifest: dict, files: dict | None = None) -> None:
@@ -19,7 +19,7 @@ def _write_plugin(d: str, manifest: dict, files: dict | None = None) -> None:
 
 class PluginModeTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
+        self.tmp = mkdtemp()
         self.reg = PluginRegistry(state_path=os.path.join(self.tmp, "state.json"))
 
     def test_inject_missing_dep_fails_loudly(self):

@@ -11,10 +11,11 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from tests._scratch import TemporaryDirectory, mkdtemp  # noqa: E402
 
 from lens_harness.dsl import (  # noqa: E402
     BUILTIN_TOOLS,
@@ -48,7 +49,7 @@ class TestCompile(unittest.TestCase):
         from lens_harness.checkpoint import CheckpointStore
         from lens_harness.events import ListSink
 
-        rt = Runtime(graph, CheckpointStore(tempfile.mkdtemp()), ListSink())
+        rt = Runtime(graph, CheckpointStore(mkdtemp()), ListSink())
         res = rt.invoke({"x": "hi"}, RunConfig(thread_id="t"))
         self.assertEqual(res.status, "complete")
         self.assertEqual(res.state["x"], "echo:hi")
@@ -81,7 +82,7 @@ class TestCompile(unittest.TestCase):
         from lens_harness.events import ListSink
 
         rt = Runtime(build_graph(spec).compile(),
-                     CheckpointStore(tempfile.mkdtemp()), ListSink())
+                     CheckpointStore(mkdtemp()), ListSink())
         res = rt.invoke({"messages": [], "answer": "", "steps": 0,
                          "tools_used": []}, RunConfig(thread_id="t"))
         self.assertEqual(res.status, "complete")
@@ -107,7 +108,7 @@ class TestCompile(unittest.TestCase):
         from lens_harness.checkpoint import CheckpointStore
         from lens_harness.events import ListSink
 
-        store = CheckpointStore(tempfile.mkdtemp())
+        store = CheckpointStore(mkdtemp())
         rt = Runtime(build_graph(spec).compile(), store, ListSink())
         res = rt.invoke({"decision": "", "log": []}, RunConfig(thread_id="t"))
         self.assertEqual(res.status, "interrupted")
@@ -126,7 +127,7 @@ class TestNewTemplates(unittest.TestCase):
         from lens_harness.events import ListSink
 
         rt = Runtime(build_graph(spec).compile(),
-                     CheckpointStore(tempfile.mkdtemp()), ListSink())
+                     CheckpointStore(mkdtemp()), ListSink())
         return rt.invoke(inputs, RunConfig(thread_id="t"))
 
     def _run_expect_failure(self, spec, inputs):
@@ -139,7 +140,7 @@ class TestNewTemplates(unittest.TestCase):
         class _Expect:
             def __enter__(self):
                 res = Runtime(build_graph(spec).compile(),
-                              CheckpointStore(tempfile.mkdtemp()),
+                              CheckpointStore(mkdtemp()),
                               ListSink()).invoke(inputs, RunConfig(thread_id="t"))
                 assert res.status == "failed", f"expected failed, got {res.status}"
                 return str(res.error)
@@ -171,7 +172,7 @@ class TestNewTemplates(unittest.TestCase):
         from lens_harness.runtime import RunConfig, Runtime
         from lens_harness.checkpoint import CheckpointStore
         from lens_harness.events import ListSink
-        res = Runtime(rt, CheckpointStore(tempfile.mkdtemp()), ListSink()).invoke(
+        res = Runtime(rt, CheckpointStore(mkdtemp()), ListSink()).invoke(
             {"x": ""}, RunConfig(thread_id="t"))
         self.assertEqual(res.status, "failed")
         self.assertIn("ghost", str(res.error))
@@ -212,7 +213,7 @@ class TestNewTemplates(unittest.TestCase):
         from lens_harness.checkpoint import CheckpointStore
         from lens_harness.events import ListSink
         g = build_graph(spec).compile()
-        rt = Runtime(g, CheckpointStore(tempfile.mkdtemp()), ListSink())
+        rt = Runtime(g, CheckpointStore(mkdtemp()), ListSink())
         res = rt.invoke({"x": "hello"}, RunConfig(thread_id="t"))
         self.assertEqual(res.status, "complete")
         self.assertEqual(res.state["out"], "HELLO!")
@@ -226,7 +227,7 @@ class TestNewTemplates(unittest.TestCase):
         from lens_harness.runtime import Runtime, RunConfig
         from lens_harness.checkpoint import CheckpointStore
         from lens_harness.events import ListSink
-        rt = Runtime(build_graph(spec).compile(), CheckpointStore(tempfile.mkdtemp()), ListSink())
+        rt = Runtime(build_graph(spec).compile(), CheckpointStore(mkdtemp()), ListSink())
         res = rt.invoke({"x": "hi"}, RunConfig(thread_id="t"))
         self.assertEqual(res.state["x"], "hi!")
 
@@ -249,7 +250,7 @@ class TestNewTemplates(unittest.TestCase):
         spec = {"name": "plug", "state": {"x": "str", "out": "str"},
                 "nodes": {"a": {"type": "shout", "src": "x", "dst": "out", "bang": 2}},
                 "entry": "a", "edges": {"a": "__end__"}}
-        rt = Runtime(build_graph(spec).compile(), CheckpointStore(tempfile.mkdtemp()), ListSink())
+        rt = Runtime(build_graph(spec).compile(), CheckpointStore(mkdtemp()), ListSink())
         res = rt.invoke({"x": "hello"}, RunConfig(thread_id="t"))
         self.assertEqual(res.state["out"], "HELLO!!")
 
@@ -261,7 +262,7 @@ class TestNewTemplates(unittest.TestCase):
         self.assertIn("plugin types", str(cm.exception))
 
     def test_subgraph_runs_child_and_maps_outputs(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with TemporaryDirectory() as tmp:
             child = os.path.join(tmp, "child.json")
             with open(child, "w") as fh:
                 json.dump({
@@ -286,7 +287,7 @@ class TestNewTemplates(unittest.TestCase):
             from lens_harness.checkpoint import CheckpointStore
             from lens_harness.events import ListSink
 
-            rt = Runtime(graph, CheckpointStore(tempfile.mkdtemp()), ListSink())
+            rt = Runtime(graph, CheckpointStore(mkdtemp()), ListSink())
             res = rt.invoke({"x": "hello", "marker": "", "sub_run": ""},
                             RunConfig(thread_id="t"))
             self.assertEqual(res.status, "complete")
@@ -294,7 +295,7 @@ class TestNewTemplates(unittest.TestCase):
             self.assertTrue(res.state["sub_run"].startswith("r_"))
 
     def test_subgraph_mapping_channels_must_be_declared(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with TemporaryDirectory() as tmp:
             child = os.path.join(tmp, "child.json")
             with open(child, "w") as fh:
                 json.dump(base_spec(), fh)
@@ -337,7 +338,7 @@ class TestNewTemplates(unittest.TestCase):
             },
         }
         sink = ListSink()
-        with tempfile.TemporaryDirectory() as tmp:
+        with TemporaryDirectory() as tmp:
             rt = Runtime(build_graph(spec).compile(), CheckpointStore(tmp), sink)
             res = rt.invoke({"question": "17*23?"}, RunConfig(thread_id="t"))
             self.assertEqual(res.status, "complete")
@@ -381,7 +382,7 @@ class TestSpecErrors(unittest.TestCase):
         self.assertIn(fragment, str(cm.exception))
 
     def test_bad_json_path_is_reported(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "bad.json")
             with open(path, "w") as fh:
                 fh.write("{not json")
@@ -409,13 +410,12 @@ class TestSpecErrors(unittest.TestCase):
     def test_router_returning_undeclared_key_fails_loudly(self):
         # A condition (python) returning a key outside the declared mapping
         # must fail at routing time with a message naming both sides.
-        import tempfile as _tf
 
         from lens_harness.runtime import RunConfig, Runtime
         from lens_harness.checkpoint import CheckpointStore
         from lens_harness.events import ListSink
 
-        mod = os.path.join(_tf.mkdtemp(), "badcond.py")
+        mod = os.path.join(mkdtemp(), "badcond.py")
         with open(mod, "w") as fh:
             fh.write("def route(state):\n    return 'nowhere'\n")
         sys.path.insert(0, os.path.dirname(mod))
@@ -425,7 +425,7 @@ class TestSpecErrors(unittest.TestCase):
                              "then": {"end": "__end__"}}},
             )
             rt = Runtime(build_graph(spec).compile(),
-                         CheckpointStore(_tf.mkdtemp()), ListSink())
+                         CheckpointStore(mkdtemp()), ListSink())
             with self.assertRaises(SpecError) as cm:
                 rt.invoke({"x": ""}, RunConfig(thread_id="t"))
             self.assertIn("'nowhere'", str(cm.exception))
@@ -449,7 +449,7 @@ class TestSpecErrors(unittest.TestCase):
 
 class TestCliEntry(unittest.TestCase):
     def test_run_spec_writes_a_trace(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with TemporaryDirectory() as tmp:
             spec_path = os.path.join(tmp, "spec.json")
             with open(spec_path, "w") as fh:
                 json.dump(base_spec(), fh)
@@ -466,8 +466,7 @@ class TestCliEntry(unittest.TestCase):
         """memory node: run 1 writes a var, run 2 reads it back — the value
         survives the run boundary (Dify conversation variables). Errors for
         undeclared channels and missing read/write raise SpecError."""
-        import tempfile
-        with tempfile.TemporaryDirectory() as tmp:
+        with TemporaryDirectory() as tmp:
             os.environ["LENS_VARS_PATH"] = os.path.join(tmp, "vars.json")
             spec = {
                 "name": "memo", "state": {"x": "str", "memo": "str"},

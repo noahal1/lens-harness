@@ -10,17 +10,18 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from tests._scratch import mkdtemp  # noqa: E402
 
 from lens_harness.studio import StudioSession  # noqa: E402
 
 
 class StudioTestCase(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="studio-test-")
+        self.tmp = mkdtemp(prefix="studio-test-")
         self.shared = os.path.join(self.tmp, "studio_traces")
         self.s = StudioSession(os.path.join(self.tmp, "studio_traces"))
 
@@ -534,7 +535,7 @@ class StudioTestCase(unittest.TestCase):
 
     def test_eval_batch_replay_and_cli_exit_codes(self):
         """P1-4: Studio eval command and CLI `eval` run cases, check assertions, and verify baseline diff."""
-        from lens_harness.cli import build_parser
+        from lens_harness.cli import main
 
         self.assertTrue(self.run_cmd(cmd="init", template="llm_tool_loop")["ok"])
         base = self.run_cmd(cmd="run", input={"question": "What is 17*23?"})
@@ -577,11 +578,11 @@ class StudioTestCase(unittest.TestCase):
             json.dump([cases[0]], fh)
         with open(fail_p, "w", encoding="utf-8") as fh:
             json.dump([cases[1]], fh)
-        parser = build_parser()
-        args_ok = parser.parse_args(["eval", spec_p, pass_p, "--trace-dir", self.s.trace_dir])
-        self.assertEqual(args_ok.func(args_ok), 0)
-        args_fail = parser.parse_args(["eval", spec_p, fail_p, "--trace-dir", self.s.trace_dir])
-        self.assertEqual(args_fail.func(args_fail), 1)
+        # Drive the real entry point, not args.func: main() is what installs the
+        # UTF-8 stdout guard, and calling the handler directly skips it -- the
+        # eval report's check marks then crash on a GBK console.
+        self.assertEqual(main(["eval", spec_p, pass_p, "--trace-dir", self.s.trace_dir]), 0)
+        self.assertEqual(main(["eval", spec_p, fail_p, "--trace-dir", self.s.trace_dir]), 1)
 
 
 if __name__ == "__main__":
