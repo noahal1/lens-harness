@@ -10,7 +10,7 @@ import DocsApp from './DocsApp.jsx'
 // provides the component chrome (buttons, badges, tables) and the palette
 // comes from real Radix scale vars instead of hand-picked hexes.
 ReactDOM.createRoot(document.getElementById('root')).render(
-  <Theme accentColor="teal" grayColor="slate" radius="medium" appearance="light">
+  <Theme accentColor="sky" grayColor="slate" radius="small" appearance="dark">
     <DocsApp />
   </Theme>,
 )

@@ -3,170 +3,471 @@
 <head>
 <meta charset="utf-8">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CiAgPHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMwZjE3MmEiLz4KICA8ZyBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiPgogICAgPGxpbmUgeDE9IjgiIHkxPSIzMiIgeDI9IjI0IiB5Mj0iMzIiIHN0cm9rZT0iI2UyZThmMCIgc3Ryb2tlLXdpZHRoPSIzIi8+CiAgICA8cGF0aCBkPSJNMjQgMjQgTDQwIDMyIEwyNCA0MCBaIiBmaWxsPSJub25lIiBzdHJva2U9IiNlMmU4ZjAiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgICA8bGluZSB4MT0iNDAiIHkxPSIzMiIgeDI9IjU2IiB5Mj0iMTgiIHN0cm9rZT0iIzM4YmRmOCIgc3Ryb2tlLXdpZHRoPSIyLjUiLz4KICAgIDxsaW5lIHgxPSI0MCIgeTE9IjMyIiB4Mj0iNTYiIHkyPSIzMiIgc3Ryb2tlPSIjYTc4YmZhIiBzdHJva2Utd2lkdGg9IjIuNSIvPgogICAgPGxpbmUgeDE9IjQwIiB5MT0iMzIiIHgyPSI1NiIgeTI9IjQ2IiBzdHJva2U9IiNmNTllMGIiIHN0cm9rZS13aWR0aD0iMi41Ii8+CiAgPC9nPgo8L3N2Zz4=">
-
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>lens · trace diff</title>
 <style>
-  /* Same design language as index.html: one palette, one radius scale,
-     mono-first. Pure consumer of /api/diff — only the paint changed. */
   :root {
-    /* light workbench palette, shared with the lens pages */
-    --bg: #fcfcfd; --panel: #ffffff; --panel-2: #f9f9fb; --line: #e0e1e6; --line-2: #d9d9e0;
-    --fg: #1c2024; --dim: #60646c;
-    --same: #d9d9e0; --changed: #ad6200; --onlya: #ce2c31; --onlyb: #0072de;
-    --accent: #00826d; --green: #00824d;
-    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --bg: #0a0d14;
+    --panel: #131824;
+    --surface: #182032;
+    --line: rgba(233, 237, 243, 0.09);
+    --line-2: rgba(233, 237, 243, 0.17);
+    --ink: #e9edf3;
+    --ink-2: #c2cad6;
+    --ink-3: #8891a1;
+    --accent: #5ab9fc;
+    --accent-dark: #93d1ff;
+    --accent-soft: rgba(90, 185, 252, 0.12);
+    --accent-line: rgba(90, 185, 252, 0.34);
+    --changed: #fbbf24;
+    --changed-soft: rgba(245, 158, 11, 0.12);
+    --changed-line: rgba(245, 158, 11, 0.34);
+    --onlya: #f87171;
+    --onlya-soft: rgba(248, 113, 113, 0.12);
+    --onlya-line: rgba(248, 113, 113, 0.34);
+    --onlyb: #5ab9fc;
+    --onlyb-soft: rgba(90, 185, 252, 0.12);
+    --onlyb-line: rgba(90, 185, 252, 0.34);
+    --green: #34d399;
+    --green-soft: rgba(52, 211, 153, 0.12);
+    --green-line: rgba(52, 211, 153, 0.34);
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
   * { box-sizing: border-box; }
+  ::selection { background: rgba(90, 185, 252, 0.26); color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    font-family: var(--sans); font-size: 13px; line-height: 1.5;
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 13.5px/1.55 var(--sans);
     -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
   }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 4px; }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
+  /* Unified 48px Header */
   header {
-    padding: 10px 16px; border-bottom: 1px solid var(--line);
-    display: flex; gap: 18px; align-items: baseline; flex-wrap: wrap;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    min-height: 48px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    background: rgba(10, 13, 20, 0.94);
+    backdrop-filter: blur(8px);
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    text-decoration: none;
+    color: var(--ink);
+  }
+  .brand h1 {
+    font-size: 14.5px;
+    margin: 0;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .brand-badge {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-line);
+    padding: 1px 7px;
+    border-radius: 4px;
+  }
+  .hdr-sep { width: 1px; height: 16px; background: var(--line-2); flex: none; }
+  .trace-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--ink-2);
+    min-width: 0;
+  }
+  .tpill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--line);
     background: var(--panel);
-    
-    position: relative; z-index: 2;
+    color: var(--ink);
+    white-space: nowrap;
   }
-  header h1 {
-    font-size: 14px; margin: 0; color: var(--accent); letter-spacing: 0; font-weight: 600;
+  .tpill .lbl { font-weight: 700; font-size: 10px; text-transform: uppercase; }
+  .tpill.a .lbl { color: var(--onlya); }
+  .tpill.b .lbl { color: var(--onlyb); }
+  .tpill .rec { color: var(--ink-3); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+  .hdr-nav {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
-  header h1::before {
-    content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 9px;
-    border-radius: 50%; vertical-align: 1px;
+  .hdr-nav a {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 29px;
+    padding: 0 10px;
+    border-radius: 4px;
+    color: var(--ink-2);
+    text-decoration: none;
+    font-size: 12.5px;
+    font-weight: 500;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .hdr-nav a:hover { background: var(--panel); color: var(--ink); }
+
+  /* Main Container */
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 20px 24px 64px; }
+
+  /* Dynamic Run Picker Bar */
+  .picker-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+    padding: 10px 12px; margin-bottom: 14px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  }
+  .picker-grp { display: inline-flex; align-items: center; gap: 6px; flex: 1 1 220px; min-width: 0; }
+  .picker-lbl {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 700;
+    padding: 2px 6px; border-radius: 4px; text-transform: uppercase;
+  }
+  .picker-lbl.a { background: var(--onlya-soft); color: var(--onlya); border: 1px solid var(--onlya-line); }
+  .picker-lbl.b { background: var(--onlyb-soft); color: var(--onlyb); border: 1px solid var(--onlyb-line); }
+  .picker-sel {
+    flex: 1; min-width: 0; height: 30px; padding: 0 9px;
+    border-radius: 4px; border: 1px solid var(--line-2);
+    background: var(--bg); color: var(--ink); font: 400 12px var(--mono);
+  }
+  .picker-sel:focus { outline: none; border-color: var(--accent); }
+  .picker-btn {
+    height: 30px; padding: 0 11px; border-radius: 4px;
+    border: 1px solid var(--line-2); background: var(--surface); color: var(--ink);
+    font: 550 12px var(--sans); cursor: pointer; white-space: nowrap;
+    transition: border-color .14s ease, background .14s ease, color .14s ease;
+  }
+  .picker-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .picker-btn.pri { background: var(--accent); border-color: var(--accent); color: #0a0d14; }
+  .picker-btn.pri:hover { background: var(--accent-dark); color: #0a0d14; }
+
+  /* First Divergence Callout */
+  .div-banner {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 11px 14px; margin-bottom: 16px;
+    background: var(--changed-soft); border: 1px solid var(--changed-line);
+    border-radius: 6px; color: var(--ink); font-size: 12.5px;
+  }
+  .div-banner-tag {
+    font-family: var(--mono); font-size: 10px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.04em; padding: 2px 7px; border-radius: 4px;
+    background: rgba(245, 158, 11, 0.22); color: var(--changed);
+  }
+  .div-banner code { font-family: var(--mono); font-size: 12px; color: var(--ink); }
+  .div-jump {
+    margin-left: auto; height: 27px; padding: 0 10px; border-radius: 4px;
+    border: 1px solid var(--changed-line); background: var(--panel); color: var(--changed);
+    font: 550 11.5px var(--sans); cursor: pointer;
+  }
+  .div-jump:hover { background: var(--changed); color: #0a0d14; }
+  .entry.is-first-div { box-shadow: 0 0 0 2px var(--changed); }
+
+  /* Filter + Summary Strip */
+  #counts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .fchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 31px;
+    padding: 0 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--ink-2);
+    font: 500 12px var(--sans);
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  }
+  .fchip:hover { border-color: var(--accent); color: var(--ink); }
+  .fchip:active { transform: translateY(1px); }
+  .fchip.on {
     background: var(--accent);
-    box-shadow: none;
+    border-color: var(--accent);
+    color: #0a0d14;
   }
-  header .meta { color: var(--dim); }
-  #counts { display: flex; gap: 14px; margin-left: auto; }
-  #counts span b { font-size: 15px; font-variant-numeric: tabular-nums; }
-  #counts .chip {
-    padding: 3px 10px; border: 1px solid var(--line-2); border-radius: 999px;
-    background: var(--panel); font-size: 11px;
+  .fchip b {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
   }
-  main { padding: 14px 16px 40px; max-width: 1100px; }
+  .fdot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ink-3); }
+  .fchip[data-f="changed"] .fdot { background: var(--changed); }
+  .fchip[data-f="only_a"] .fdot { background: var(--onlya); }
+  .fchip[data-f="only_b"] .fdot { background: var(--onlyb); }
+  .fchip[data-f="same"] .fdot { background: var(--green); }
+  .fchip.on .fdot { background: #0a0d14; }
+
+  /* Status Banners */
   .identical {
-    color: var(--green); padding: 28px 16px; font-size: 15px;
-    border: 1px solid #83cdc1; border-radius: 10px; background: #f3fbf9;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--green);
+    padding: 18px 20px;
+    font-size: 14px;
+    font-weight: 550;
+    border: 1px solid var(--green-line);
+    border-radius: 12px;
+    background: var(--green-soft);
   }
+  .error-card {
+    border: 1px solid var(--onlya-line);
+    background: var(--panel);
+    border-radius: 12px;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .error-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 650;
+    font-size: 14px;
+    color: var(--onlya);
+  }
+  .error-detail { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+  .error-tip {
+    font-size: 12.5px;
+    color: var(--ink-2);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .error-tip code {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--ink);
+  }
+
+  /* Diff Sections & Entry Cards */
   section { margin: 0 0 26px; }
   section h2 {
-    font-size: 12px; text-transform: none;color: var(--dim); border-bottom: 1px solid var(--line);
-    padding-bottom: 6px; margin: 0 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-3);
+    margin: 0 0 10px;
   }
-  .entry {
-    padding: 8px 12px; border-left: 3px solid var(--same); margin: 0 0 10px;
-    background: var(--panel); border-radius: 4px 8px 8px 4px;
-    transition: border-color .12s, background .12s;
+  section h2 .sec-cnt {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--ink-2);
   }
-  .entry:hover { background: var(--panel-2); }
-  .entry.changed  { border-left-color: var(--changed); }
-  .entry.only_a   { border-left-color: var(--onlya); }
-  .entry.only_b   { border-left-color: var(--onlyb); }
-  .entry .head { display: flex; gap: 10px; align-items: baseline; }
-  .entry .kind { color: var(--changed); font-weight: bold; }
-  .entry.only_a .kind { color: var(--onlya); }
-  .entry.only_b .kind { color: var(--onlyb); }
-  .entry .key { color: var(--dim); }
-  .entry .fields { color: var(--dim); margin-left: auto; font-size: 11px; }
-  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
-  .pair .side {
-    background: var(--panel-2); border: 1px solid var(--line); padding: 7px 9px;
-    white-space: pre-wrap; word-break: break-all; border-radius: 6px; min-width: 0;
-  }
-  .pair .side:first-child { color: var(--onlya); }
-  .pair .side:last-child  { color: var(--green); }
-  .pair .tag { color: var(--dim); font-size: 11px; margin-bottom: 2px; letter-spacing: 0; text-transform: none;}
-  .single {
-    background: var(--panel-2); border: 1px solid var(--line); padding: 7px 9px; margin-top: 6px;
-    white-space: pre-wrap; word-break: break-all; border-radius: 6px; color: var(--dim);
-  }
-  .error { color: var(--onlya); padding: 24px 4px; }
-  .drow{animation:fadein .2s ease}
-  @keyframes fadein{from{opacity:0}to{opacity:1}}
-  @media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
 
-  /* ===== Radix Themes component primitives (inlined, per radix-ui.com/themes) ===== */
-  :root {
-    --gray-a3: #f0f0f3; --gray-a4: #e7e8ec; --gray-a5: #e0e1e6;
-    --gray-6: #d9d9e0; --gray-9: #8b8d98; --gray-11: #60646c; --gray-12: #1c2024;
-    --accent-9: #00826d; --accent-10: #00796a;
-    --rt-radius: 6px;
+  .entry {
+    padding: 12px 14px;
+    margin: 0 0 10px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    transition: border-color 0.14s ease, transform 0.15s ease;
   }
-  /* Button: variant=solid (accent) / soft / surface / ghost; size=2 */
-  .rt-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px;
-    height:28px; padding:0 12px; border-radius:var(--rt-radius);
-    font:500 12.5px var(--sans); line-height:1; cursor:pointer; border:1px solid transparent;
-    transition:background .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease;
-    user-select:none; white-space:nowrap; }
-  .rt-btn:focus-visible { outline:2px solid var(--accent-9); outline-offset:1px; }
-  .rt-btn:disabled { opacity:.5; pointer-events:none; }
-  .rt-btn--solid { background:var(--accent-9); color:#fff; }
-  .rt-btn--solid:hover { background:var(--accent-10); }
-  .rt-btn--surface { background:#fff; border-color:var(--gray-a5); color:var(--gray-12);
-    box-shadow:0 1px 1px rgba(28,32,36,.05); }
-  .rt-btn--surface:hover { border-color:var(--gray-6); background:var(--gray-a3); }
-  .rt-btn--soft { background:var(--accent-9); color:var(--accent-9);
-    background-color:#e5f4f1; }
-  .rt-btn--soft:hover { background-color:#d5efe9; }
-  .rt-btn--ghost { background:transparent; color:var(--gray-11); }
-  .rt-btn--ghost:hover { background:var(--gray-a3); color:var(--gray-12); }
-  /* Badge: variant=soft, pill radius */
-  .rt-badge { display:inline-flex; align-items:center; height:18px; padding:0 8px;
-    border-radius:999px; font:500 10.5px var(--sans); letter-spacing:.01em; }
-  .rt-badge--teal { background:#e5f4f1; color:#00796a; }
-  .rt-badge--gray { background:var(--gray-a4); color:var(--gray-11); }
-  .rt-badge--amber { background:#fefbe9; color:#8f6c00; }
-  .rt-badge--red { background:#fff7f7; color:#ce2c31; }
-  /* Text field: size=2 */
-  .rt-input { height:28px; padding:0 10px; border-radius:var(--rt-radius);
-    border:1px solid var(--gray-a5); background:#fff; color:var(--gray-12);
-    font:400 12.5px var(--sans); transition:border-color .15s ease,box-shadow .15s ease; }
-  .rt-input::placeholder { color:var(--gray-9); }
-  .rt-input:hover { border-color:var(--gray-6); }
-  .rt-input:focus { outline:none; border-color:var(--accent-9);
-    box-shadow:0 0 0 3px rgba(0,130,109,.15); }
-  select.rt-input { padding-right:22px; }
-  /* Tabs (text style) */
-  .rt-tabs { display:flex; gap:14px; align-items:flex-end; }
-  .rt-tab { background:none; border:none; padding:7px 1px; cursor:pointer;
-    font:500 12.5px var(--sans); color:var(--gray-11);
-    border-bottom:2px solid transparent; border-radius:0;
-    transition:color .15s ease,border-color .15s ease; }
-  .rt-tab:hover { color:var(--gray-12); }
-  .rt-tab[aria-selected="true"] { color:var(--accent-9); border-bottom-color:var(--accent-9); }
-  .rt-tab:focus-visible { outline:2px solid var(--accent-9); outline-offset:-1px; }
-  /* Card (surface) */
-  .rt-card { background:#fff; border:1px solid var(--gray-a5); border-radius:var(--rt-radius); }
-  /* Popover/menu (surface + shadow, per Themes popover) */
-  .rt-menu { background:#fff; border:1px solid var(--gray-a5); border-radius:var(--rt-radius);
-    box-shadow:0 4px 12px rgba(28,32,36,.10), 0 10px 24px rgba(28,32,36,.08); }
+  .entry:hover {
+    border-color: var(--line-2);
+    transform: translateY(-1px);
+  }
+  .entry.changed { border-color: var(--changed-line); }
+  .entry.only_a  { border-color: var(--onlya-line); }
+  .entry.only_b  { border-color: var(--onlyb-line); }
+
+  .entry .head {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .status-pill {
+    font-size: 10.5px;
+    font-weight: 650;
+    padding: 1px 8px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .entry.changed .status-pill { background: var(--changed-soft); color: var(--changed); border: 1px solid var(--changed-line); }
+  .entry.only_a  .status-pill { background: var(--onlya-soft); color: var(--onlya); border: 1px solid var(--onlya-line); }
+  .entry.only_b  .status-pill { background: var(--onlyb-soft); color: var(--onlyb); border: 1px solid var(--onlyb-line); }
+  .entry.same    .status-pill { background: var(--green-soft); color: var(--green); border: 1px solid var(--green-line); }
+
+  .entry .kind { font-family: var(--mono); font-weight: 650; font-size: 12.5px; color: var(--ink); }
+  .entry .key { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+  .entry .fields {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-2);
+    background: var(--surface);
+    padding: 1px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+  }
+
+  .field-block { margin-top: 10px; }
+  .field-name {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-2);
+    margin-bottom: 5px;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .pair .side {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    padding: 9px 11px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    border-radius: 8px;
+    min-width: 0;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    max-height: 280px;
+    overflow: auto;
+  }
+  .pair .side.side-a { background: var(--onlya-soft); border-color: var(--onlya-line); }
+  .pair .side.side-b { background: var(--green-soft); border-color: var(--green-line); }
+  .pair .tag {
+    display: inline-block;
+    font-family: var(--sans);
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 5px;
+    color: var(--ink-3);
+  }
+  .pair .side.side-a .tag { color: var(--onlya); }
+  .pair .side.side-b .tag { color: var(--green); }
+
+  .single {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    padding: 9px 11px;
+    margin-top: 9px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--ink-2);
+    max-height: 260px;
+    overflow: auto;
+  }
+
+  .j-k { color: #5ab9fc; }
+  .j-s { color: #34d399; }
+  .j-n { color: #fbbf24; }
+  .j-l { color: #2dd4bf; }
+
+  @media (max-width: 760px) {
+    .pair { grid-template-columns: 1fr; }
+    .wrap { padding: 14px 14px 48px; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>lens · trace diff</h1>
-  <span class="meta" id="meta">loading…</span>
-  <div id="counts">
-    <span class="chip">same <b id="c-same">–</b></span>
-    <span class="chip" style="color:var(--changed)">changed <b id="c-changed">–</b></span>
-    <span class="chip" style="color:var(--onlya)">only-a <b id="c-onlya">–</b></span>
-    <span class="chip" style="color:var(--onlyb)">only-b <b id="c-onlyb">–</b></span>
-  </div>
+  <a class="brand" href="/">
+    <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="10" fill="#0a0d14" stroke="rgba(233,237,243,0.16)" stroke-width="2"/>
+      <g stroke-linecap="round" fill="none">
+        <line x1="8" y1="32" x2="23" y2="32" stroke="#e9edf3" stroke-width="3.2"/>
+        <path d="M23 23 L40 32 L23 41 Z" fill="rgba(90,185,252,0.12)" stroke="#e9edf3" stroke-width="2.6" stroke-linejoin="round"/>
+        <line x1="40" y1="32" x2="56" y2="18" stroke="#5ab9fc" stroke-width="2.8"/>
+        <line x1="40" y1="32" x2="56" y2="32" stroke="#93c5fd" stroke-width="2.8"/>
+        <line x1="40" y1="32" x2="56" y2="46" stroke="#f59e0b" stroke-width="2.8"/>
+      </g>
+    </svg>
+    <h1>lens-harness</h1>
+    <span class="brand-badge">Trace Diff</span>
+  </a>
+  <span class="hdr-sep"></span>
+  <div class="trace-pair" id="meta">loading…</div>
+  <nav class="hdr-nav">
+    <a href="/overview/">Overview</a>
+    <a href="/">Studio</a>
+    <a href="/lens">Lens</a>
+    <a href="/docs">Docs</a>
+  </nav>
 </header>
-<main id="main"><div class="meta">…</div></main>
+
+<div class="wrap">
+  <div class="picker-bar" id="pickerBar" hidden>
+    <div class="picker-grp">
+      <span class="picker-lbl a">A</span>
+      <select class="picker-sel" id="selA" aria-label="Trace A"></select>
+    </div>
+    <button class="picker-btn" id="swapBtn" type="button" title="Swap A and B">⇄</button>
+    <div class="picker-grp">
+      <span class="picker-lbl b">B</span>
+      <select class="picker-sel" id="selB" aria-label="Trace B"></select>
+    </div>
+    <button class="picker-btn pri" id="goCompare" type="button">Compare</button>
+  </div>
+  <div id="divHost"></div>
+  <div id="counts">
+    <button class="fchip on" data-f="diff"><span class="fdot"></span>Differences <b id="c-diff">–</b></button>
+    <button class="fchip" data-f="changed"><span class="fdot"></span>Changed <b id="c-changed">–</b></button>
+    <button class="fchip" data-f="only_a"><span class="fdot"></span>Only A <b id="c-onlya">–</b></button>
+    <button class="fchip" data-f="only_b"><span class="fdot"></span>Only B <b id="c-onlyb">–</b></button>
+    <button class="fchip" data-f="same"><span class="fdot"></span>Same <b id="c-same">–</b></button>
+  </div>
+  <main id="main"><div class="error-detail">Loading comparison…</div></main>
+</div>
 
 <script>
-/* The M3 browser lens. Like index.html it is a pure consumer of server data:
-   one GET to /api/diff, one paint. It imports nothing from the kernel and
-   computes nothing itself — the comparison was made by compare.py, and this
-   page only renders the verdict. Pure function + painter, same as M2:
-   render(data) returns the DOM; no global mutable state beyond the fetch. */
+/* The M3 browser lens. Pure consumer of /api/diff: never imports the kernel
+   and computes nothing itself — comparison runs in compare.py and this page
+   renders the verdict cleanly. */
+
+var DATA = null;
+var FILTER = "diff";
 
 function esc(text) {
   var d = document.createElement("div");
@@ -174,63 +475,217 @@ function esc(text) {
   return d.innerHTML;
 }
 
-function fmt(value) {
-  if (value === undefined) return "(missing)";
-  try { return JSON.stringify(value, null, 1); } catch (e) { return String(value); }
+function colorize(text) {
+  return esc(text).replace(
+    /("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
+    function (m, str, colon, lit, num) {
+      if (str) return colon ? '<span class="j-k">' + str + "</span>" + colon : '<span class="j-s">' + str + "</span>";
+      if (lit) return '<span class="j-l">' + lit + "</span>";
+      if (num) return '<span class="j-n">' + num + "</span>";
+      return m;
+    }
+  );
 }
 
-function keyLabel(key) { return key.slice(1).join(" ") || "-"; }
+function fmt(value) {
+  if (value === undefined) return "(missing)";
+  try { return JSON.stringify(value, null, 2); } catch (e) { return String(value); }
+}
+
+function keyLabel(key) { return (key || []).slice(1).join(" · ") || "-"; }
+
+function statusLabel(st) {
+  if (st === "changed") return "changed";
+  if (st === "only_a") return "only in a";
+  if (st === "only_b") return "only in b";
+  return "same";
+}
 
 function entryHTML(e) {
-  var head = '<div class="head"><span class="kind">' + esc(e.kind) + "</span>"
+  var idxAttr = ' data-idx="' + e._idx + '"';
+  var isDiv = DATA && DATA.first_divergence && DATA.first_divergence.index === e._idx;
+  var head = '<div class="head">'
+    + '<span class="status-pill">' + statusLabel(e.status) + "</span>"
+    + '<span class="kind">' + esc(e.kind) + "</span>"
     + '<span class="key">' + esc(keyLabel(e.key)) + "</span>";
   if (e.changed_fields && e.changed_fields.length) {
     head += '<span class="fields">' + esc(e.changed_fields.join(", ")) + "</span>";
   }
   head += "</div>";
+
   if (e.status === "changed") {
-    return '<div class="entry changed">' + head
-      + '<div class="pair"><div class="side"><div class="tag">a</div>' + esc(fmt(e.a[e.changed_fields[0]])) + "</div>"
-      + '<div class="side"><div class="tag">b</div>' + esc(fmt(e.b[e.changed_fields[0]])) + "</div></div></div>";
+    var fields = (e.changed_fields && e.changed_fields.length) ? e.changed_fields : [null];
+    var blocks = fields.map(function (f) {
+      var valA = f ? (e.a || {})[f] : e.a;
+      var valB = f ? (e.b || {})[f] : e.b;
+      return '<div class="field-block">'
+        + (f ? '<div class="field-name">' + esc(f) + "</div>" : "")
+        + '<div class="pair">'
+        + '<div class="side side-a"><div class="tag">Trace A</div><div>' + colorize(fmt(valA)) + "</div></div>"
+        + '<div class="side side-b"><div class="tag">Trace B</div><div>' + colorize(fmt(valB)) + "</div></div>"
+        + "</div></div>";
+    }).join("");
+    return '<div class="entry changed' + (isDiv ? ' is-first-div' : '') + '"' + idxAttr + '>' + head + blocks + "</div>";
   }
-  var solo = e.status === "only_a" ? e.a : e.b;
-  return '<div class="entry ' + e.status + '">' + head
-    + '<div class="single">' + esc(fmt(solo)) + "</div></div>";
+
+  var solo = e.status === "only_a" ? e.a : (e.b !== undefined ? e.b : e.a);
+  return '<div class="entry ' + esc(e.status) + (isDiv ? ' is-first-div' : '') + '"' + idxAttr + '>' + head
+    + '<div class="single">' + colorize(fmt(solo)) + "</div></div>";
+}
+
+function renderDivergence(data) {
+  var host = document.getElementById("divHost");
+  if (!data || data.identical || !data.first_divergence) { host.innerHTML = ""; return; }
+  var d = data.first_divergence;
+  var loc = [];
+  if (d.superstep !== null && d.superstep !== undefined) loc.push("superstep " + d.superstep);
+  if (d.node) loc.push(d.node);
+  var flds = (d.changed_fields && d.changed_fields.length) ? " · fields: " + d.changed_fields.join(", ") : "";
+  host.innerHTML =
+    '<div class="div-banner">'
+    + '<span class="div-banner-tag">First divergence</span>'
+    + '<span><code>' + esc(d.kind) + '</code>' + (loc.length ? ' at <code>' + esc(loc.join(' · ')) + '</code>' : '')
+    + ' (' + esc(statusLabel(d.status)) + esc(flds) + ')</span>'
+    + '<button class="div-jump" id="jumpDiv" type="button">Jump to divergence ↓</button>'
+    + '</div>';
+  var btn = document.getElementById("jumpDiv");
+  if (btn) btn.addEventListener("click", function () {
+    if (FILTER === "same") {
+      FILTER = "diff";
+      document.querySelectorAll(".fchip").forEach(function (b) {
+        b.classList.toggle("on", b.getAttribute("data-f") === "diff");
+      });
+      render(DATA);
+    }
+    var target = document.querySelector('.entry[data-idx="' + d.index + '"]');
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
 }
 
 function render(data) {
   var main = document.getElementById("main");
-  if (data.identical) {
-    main.innerHTML = '<div class="identical">■ identical — every behavioral field matches after normalization</div>';
+  if (!data) return;
+  if (data.identical && FILTER === "diff") {
+    main.innerHTML = '<div class="identical">'
+      + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
+      + '<span>Identical — every behavioral field matches after normalization.</span></div>';
     return;
   }
-  var changed = data.entries.filter(function (e) { return e.status === "changed"; });
-  var onlyA  = data.entries.filter(function (e) { return e.status === "only_a"; });
-  var onlyB  = data.entries.filter(function (e) { return e.status === "only_b"; });
+  var indexed = data.entries.map(function (e, i) { e._idx = i; return e; });
+  var changed = indexed.filter(function (e) { return e.status === "changed"; });
+  var onlyA   = indexed.filter(function (e) { return e.status === "only_a"; });
+  var onlyB   = indexed.filter(function (e) { return e.status === "only_b"; });
+  var same    = indexed.filter(function (e) { return e.status === "same"; });
+
   var html = "";
-  if (changed.length) {
-    html += '<section><h2>changed</h2>' + changed.map(entryHTML).join("") + "</section>";
+  if ((FILTER === "diff" || FILTER === "changed") && changed.length) {
+    html += '<section><h2>Changed <span class="sec-cnt">' + changed.length + "</span></h2>" + changed.map(entryHTML).join("") + "</section>";
   }
-  if (onlyA.length) {
-    html += '<section><h2>only in a · ' + esc(data.a.trace) + "</h2>" + onlyA.map(entryHTML).join("") + "</section>";
+  if ((FILTER === "diff" || FILTER === "only_a") && onlyA.length) {
+    html += '<section><h2>Only in A · ' + esc(data.a.trace) + ' <span class="sec-cnt">' + onlyA.length + "</span></h2>" + onlyA.map(entryHTML).join("") + "</section>";
   }
-  if (onlyB.length) {
-    html += '<section><h2>only in b · ' + esc(data.b.trace) + "</h2>" + onlyB.map(entryHTML).join("") + "</section>";
+  if ((FILTER === "diff" || FILTER === "only_b") && onlyB.length) {
+    html += '<section><h2>Only in B · ' + esc(data.b.trace) + ' <span class="sec-cnt">' + onlyB.length + "</span></h2>" + onlyB.map(entryHTML).join("") + "</section>";
+  }
+  if (FILTER === "same" && same.length) {
+    html += '<section><h2>Matching records <span class="sec-cnt">' + same.length + "</span></h2>" + same.map(entryHTML).join("") + "</section>";
+  }
+  if (!html) {
+    html = '<div class="identical" style="background:var(--panel);border-color:var(--line);color:var(--ink-2)">No entries in this filter.</div>';
   }
   main.innerHTML = html;
 }
 
-fetch("/api/diff").then(function (r) { return r.json(); }).then(function (data) {
-  document.getElementById("meta").textContent =
-    "a: " + data.a.trace + " (" + data.a.records + " records)   b: " + data.b.trace + " (" + data.b.records + " records)";
-  document.getElementById("c-same").textContent = data.entries.filter(function (e) { return e.status === "same"; }).length;
-  document.getElementById("c-changed").textContent = data.entries.filter(function (e) { return e.status === "changed"; }).length;
-  document.getElementById("c-onlya").textContent = data.entries.filter(function (e) { return e.status === "only_a"; }).length;
-  document.getElementById("c-onlyb").textContent = data.entries.filter(function (e) { return e.status === "only_b"; }).length;
-  render(data);
-}).catch(function (err) {
-  document.getElementById("main").innerHTML = '<div class="error">failed to load /api/diff: ' + esc(err) + "</div>";
+function loadDiff(qa, qb) {
+  var apiUrl = "/api/diff";
+  if (qa && qb) {
+    apiUrl += "?a=" + encodeURIComponent(qa) + "&b=" + encodeURIComponent(qb);
+    try { history.replaceState(null, "", "/compare?a=" + encodeURIComponent(qa) + "&b=" + encodeURIComponent(qb)); } catch (e) {}
+  }
+  document.getElementById("main").innerHTML = '<div class="error-detail">Loading comparison…</div>';
+  return fetch(apiUrl).then(function (r) {
+    if (!r.ok) return r.text().then(function (txt) { throw new Error("HTTP " + r.status + (txt ? " — " + txt.trim() : "")); });
+    return r.json();
+  }).then(function (data) {
+    DATA = data;
+    document.getElementById("meta").innerHTML =
+      '<span class="tpill a"><span class="lbl">A</span> ' + esc(data.a.trace) + ' <span class="rec">(' + data.a.records + ')</span></span>'
+      + '<span style="color:var(--ink-3)">vs</span>'
+      + '<span class="tpill b"><span class="lbl">B</span> ' + esc(data.b.trace) + ' <span class="rec">(' + data.b.records + ')</span></span>';
+    var nSame = data.entries.filter(function (e) { return e.status === "same"; }).length;
+    var nChanged = data.entries.filter(function (e) { return e.status === "changed"; }).length;
+    var nOnlyA = data.entries.filter(function (e) { return e.status === "only_a"; }).length;
+    var nOnlyB = data.entries.filter(function (e) { return e.status === "only_b"; }).length;
+    document.getElementById("c-same").textContent = nSame;
+    document.getElementById("c-changed").textContent = nChanged;
+    document.getElementById("c-onlya").textContent = nOnlyA;
+    document.getElementById("c-onlyb").textContent = nOnlyB;
+    document.getElementById("c-diff").textContent = nChanged + nOnlyA + nOnlyB;
+    renderDivergence(data);
+    render(data);
+  }).catch(function (err) {
+    document.getElementById("divHost").innerHTML = "";
+    document.getElementById("meta").textContent = "no comparison loaded";
+    document.getElementById("main").innerHTML =
+      '<div class="error-card">'
+      + '<div class="error-title">Unable to load trace comparison</div>'
+      + '<div class="error-detail">' + esc(err.message || err) + '</div>'
+      + '<div class="error-tip">Pick two runs above, or launch compare mode from the CLI: <code>py -3.13 -m lens_harness serve traces/a.jsonl --compare traces/b.jsonl</code></div>'
+      + '</div>';
+  });
+}
+
+document.getElementById("counts").addEventListener("click", function (ev) {
+  var btn = ev.target.closest(".fchip");
+  if (!btn) return;
+  FILTER = btn.getAttribute("data-f");
+  document.querySelectorAll(".fchip").forEach(function (b) {
+    b.classList.toggle("on", b === btn);
+  });
+  render(DATA);
 });
+
+(function init() {
+  var params = new URLSearchParams(location.search);
+  var qa = params.get("a") || "";
+  var qb = params.get("b") || "";
+
+  fetch("/api/studio_traces").then(function (r) { return r.json(); }).then(function (d) {
+    var runs = (d && d.runs) || [];
+    if (runs.length >= 2) {
+      var bar = document.getElementById("pickerBar");
+      var selA = document.getElementById("selA");
+      var selB = document.getElementById("selB");
+      var opts = runs.map(function (r) {
+        var rid = r.run_id || "";
+        var extra = r.forked_from ? " [fork]" : (r.status ? " · " + r.status : "");
+        return '<option value="' + esc(rid) + '">' + esc(rid + extra) + '</option>';
+      }).join("");
+      selA.innerHTML = opts;
+      selB.innerHTML = opts;
+      if (qa) selA.value = qa;
+      else selA.selectedIndex = Math.min(1, runs.length - 1);
+      if (qb) selB.value = qb;
+      else selB.selectedIndex = 0;
+      bar.hidden = false;
+
+      document.getElementById("goCompare").addEventListener("click", function () {
+        loadDiff(selA.value, selB.value);
+      });
+      document.getElementById("swapBtn").addEventListener("click", function () {
+        var tmp = selA.value; selA.value = selB.value; selB.value = tmp;
+        loadDiff(selA.value, selB.value);
+      });
+      if (!qa && !qb) {
+        loadDiff(selA.value, selB.value);
+        return;
+      }
+    }
+    loadDiff(qa, qb);
+  }).catch(function () {
+    loadDiff(qa, qb);
+  });
+})();
 </script>
 </body>
 </html>

@@ -13,6 +13,13 @@ const FREE_PRESETS = [
   { prov: '__custom', model: 'Qwen/Qwen2.5-7B-Instruct', key: 'freeSilicon', base: 'https://api.siliconflow.cn/v1' },
 ]
 
+function mpIsFree(id) {
+  const s = String(id).toLowerCase()
+  return s.includes(':free') || s.includes('-free') || s.includes('_free')
+    || s.includes('flash') || s.includes('mini') || s.includes('nano')
+    || s.includes('glm-4-flash') || s.startsWith('ollama/') || s.includes('small')
+}
+
 /* Settings dialog — the deep module for everything behind the gear button:
    model (provider/key/picker), custom tools, plugins, KB manager, language.
    Owns the closures that only serve the dialog; StudioApp passes state and
@@ -27,7 +34,14 @@ export default function SettingsDialog({
   setToolName, setToolDesc, setToolCode, setToolStatus, setToolLibState, setSpecTools,
   api, sendRaw, add, openPlugins, refreshTools, setSettingsOpen,
 }) {
-const saveLlm = async () => {
+  const mpShown = (mp.models || []).filter((m) => {
+    if (mp.filter === 'free' && !mpIsFree(m)) return false
+    if (mp.filter === 'paid' && mpIsFree(m)) return false
+    if (mp.query.trim() && !m.toLowerCase().includes(mp.query.trim().toLowerCase())) return false
+    return true
+  })
+
+  const saveLlm = async () => {
     let prov = llmProvider
     if (prov === 'mock') { setLlmStatus({ text: t('mockNow'), ok: false }); return }
     let name = prov
@@ -181,9 +195,14 @@ const saveLlm = async () => {
   return (
     <>
         <div className="settings-veil" onClick={() => setSettingsOpen(false)} />
-        <div className="settings-dialog" role="dialog" aria-label="settings">
-          <button className="close" aria-label="close" onClick={() => setSettingsOpen(false)}><Ic name="x" size={16} /></button>
-          <h2>{t('setTitle')}</h2>
+        <div className="settings-dialog" role="dialog" aria-modal="true" aria-label="settings">
+          <div className="settings-head">
+            <div>
+              <h2>{t('setTitle')}</h2>
+              <p className="settings-sub">{zh ? '模型连接、自定义工具、插件能力与偏好设置' : 'Model provider, custom tools, plugins, and workspace preferences'}</p>
+            </div>
+            <button className="close" aria-label="close" onClick={() => setSettingsOpen(false)}><Ic name="x" size={16} /></button>
+          </div>
           <div className="settings-body">
             <nav className="settings-tabs">
               {paneBtn('paneModel', 'settings', t('tabModel'), t('tabModelSub'))}
@@ -210,7 +229,10 @@ const saveLlm = async () => {
                     </Select.Content>
                   </Select.Root>
                   {llmProvider === '__custom' && (
-                    <TextField.Root id="llmBaseUrl" placeholder={t('baseUrlPh')} spellCheck={false} value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)} />
+                    <>
+                      <label>Base URL</label>
+                      <TextField.Root id="llmBaseUrl" placeholder={t('baseUrlPh')} spellCheck={false} value={llmBaseUrl} onChange={(e) => setLlmBaseUrl(e.target.value)} />
+                    </>
                   )}
                   <label>{t('setModelLbl')}</label>
                   <div style={{ display: 'flex', gap: 6 }}>

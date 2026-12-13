@@ -1,27 +1,36 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Switch, TextArea, TextField, Select } from '@radix-ui/themes'
 import { I18N, curLang, esc, renderMsgText } from './studio-i18n.js'
-import { Ic } from './icons.jsx'
+import { Ic, PrismMark } from './icons.jsx'
 import { toolLib, saveToolLib } from './tool-lib.js'
 import SettingsDialog from './SettingsDialog.jsx'
 import MonacoEditor from './MonacoEditor.jsx'
 
 /* Studio React port of web/studio.html. Same wire protocol (POST /api/studio),
-   same feature surface: DSH sidebar (templates / runs / my orchestrations /
-   settings), chat with hero welcome, composer with orch+model chips, advanced
-   builder/JSON panel, human-approval decision row, settings dialog (model +
-   custom tools + plugins + KB manager + language), lens iframe pane with
-   zoom/close, postMessage bridge to the lens builder. */
+   same feature surface: tonal sidebar (templates / runs / my orchestrations /
+   settings), chat with welcome quick-starts, composer with orch+model chips,
+   advanced builder/JSON panel, human-approval gate card, settings dialog
+   (model + custom tools + plugins + KB/KG/vars managers + language), resizable
+   lens iframe pane with zoom/hide, postMessage bridge to the lens builder. */
 
 const TPL_ICON = {
-  sequential: 'link', graph_state: 'split', llm_tool_loop: 'bot', approval: 'shield',
-  supervisor: 'compass', reflection: 'mirror', plan_execute: 'map', debate: 'scale',
+  sequential: 'link',
+  memory_vars: 'bookmark',
+  graph_state: 'split',
+  llm_tool_loop: 'bot',
+  kb_rag: 'database',
+  approval: 'shield',
+  supervisor: 'compass',
+  orchestrator_workers: 'layers',
+  reflection: 'mirror',
+  plan_execute: 'map',
+  master_router: 'share-2',
+  map_reduce: 'zap',
+  retry_loop: 'refresh-cw',
+  fallback: 'shield',
+  debate: 'scale',
 }
-const TPL_LIST = [
-  'sequential', 'graph_state', 'llm_tool_loop', 'approval', 'supervisor', 'reflection',
-  'plan_execute', 'kb_rag', 'master_router', 'map_reduce', 'orchestrator_workers', 'debate',
-]
 
+const FEATURED_TPLS = ['llm_tool_loop', 'approval', 'kb_rag', 'reflection']
 
 async function api(payload) {
   const r = await fetch('/api/studio', {
@@ -44,14 +53,6 @@ function parseToolIntent(raw) {
   return null
 }
 
-function mpIsFree(id) {
-  const s = String(id).toLowerCase()
-  return s.includes(':free') || s.includes('-free') || s.includes('_free')
-    || s.includes('flash') || s.includes('mini') || s.includes('nano')
-    || s.includes('glm-4-flash') || s.startsWith('ollama/') || s.includes('small')
-}
-
-
 export default function StudioApp() {
   const [langState, setLangState] = useState(curLang())
   const t = useCallback((k, ...a) => {
@@ -60,19 +61,33 @@ export default function StudioApp() {
   }, [langState])
   const zh = langState === 'zh'
 
+  const toggleLang = useCallback(() => {
+    const next = langState === 'zh' ? 'en' : 'zh'
+    try { localStorage.setItem('lens-lang', next) } catch (e) {}
+    setLangState(next)
+  }, [langState])
+
   // chat + protocol state
   const [messages, setMessages] = useState([])
   const [decision, setDecision] = useState(null)
   const [tpls, setTpls] = useState([])
+  const [tplQuery, setTplQuery] = useState('')
   const [curTplName, setCurTplName] = useState(null)
   const [curSpec, setCurSpec] = useState(null)
   const [curRuns, setCurRuns] = useState([])
   const [provider, setProvider] = useState('mock')
   const [model, setModel] = useState('')
   const [lastTrace, setLastTrace] = useState(null)
+  const [lensHidden, setLensHidden] = useState(false)
   const [runId, setRunId] = useState('')
+  const [busy, setBusy] = useState(false)
   const lensFrame = useRef(null)
   const chatRef = useRef(null)
+  const mainRef = useRef(null)
+
+  // resizable split between chat and right lens pane
+  const [leftPct, setLeftPct] = useState(44)
+  const [resizing, setResizing] = useState(false)
 
   // ui state
   const [input, setInput] = useState('')
@@ -86,11 +101,18 @@ export default function StudioApp() {
   const [realLlm, setRealLlm] = useState(false)
   const [tplEdit, setTplEdit] = useState(null)
   const [builderMode, setBuilderMode] = useState(false)
+  const [evalOpen, setEvalOpen] = useState(false)
+  const [evalText, setEvalText] = useState('')
+  const [evalBusy, setEvalBusy] = useState(false)
+  const [evalErr, setEvalErr] = useState('')
+  const [evalReport, setEvalReport] = useState(null)
+
   // zoom state must land on <body> for the CSS collapse rules to apply
   useEffect(() => {
     document.body.classList.toggle('zoomed', zoomed)
   }, [zoomed])
-  const hasTrace = !!lastTrace
+
+  const hasTrace = !!lastTrace && !lensHidden
 
   const add = useCallback((role, text, extra = {}) => {
     setMessages((ms) => [...ms, { id: Math.random().toString(36).slice(2), role, text, ...extra }])
@@ -110,6 +132,8 @@ export default function StudioApp() {
   const maybeLoadLens = useCallback((res) => {
     if (res.trace && res.trace !== lastTrace) {
       setLastTrace(res.trace)
+      setLensHidden(false)
+      setBuilderMode(false)
       setRunId(res.run_id || '')
       if (lensFrame.current) {
         lensFrame.current.src = '/lens?studio=' + encodeURIComponent(res.run_id) + '&nocache=' + Date.now()
@@ -120,35 +144,40 @@ export default function StudioApp() {
   const friendlyCmd = useCallback((p) => {
     if (!p || typeof p !== 'object' || !p.cmd) return null
     switch (p.cmd) {
-      case 'init': return t('runBtn') === '▶ 运行' ? '新建编排：' + (p.template || '') : 'New orchestration: ' + (p.template || '')
-      case 'run': return t('runBtn')
+      case 'init': return (zh ? '新建编排：' : 'New orchestration: ') + (p.template || '')
+      case 'run': return zh ? '运行编排' : 'Run orchestration'
       case 'get_spec': return 'get_spec'
       case 'set_llm': return p.clear ? 'mock' : (p.provider || '') + ':' + (p.model || '')
       case 'merge_template': return (zh ? '合并编排 ' : 'merge ') + (p.template || '') + (p.prefix ? ' (' + p.prefix + '_)' : '')
       default: return null
     }
-  }, [t, zh])
+  }, [zh])
 
   const sendRaw = useCallback(async (lines, opts = {}) => {
-    for (const line of lines) {
-      let payload
-      try { payload = JSON.parse(line) } catch (e) {
-        add('assistant', t('invalid') + e.message + '\n' + t('help'), { error: true })
-        continue
+    setBusy(true)
+    try {
+      for (const line of lines) {
+        let payload
+        try { payload = JSON.parse(line) } catch (e) {
+          add('assistant', t('invalid') + e.message + '\n' + t('help'), { error: true })
+          continue
+        }
+        const label = friendlyCmd(payload)
+        if (label) add('user', label, { quiet: true })
+        else if (!opts.quiet) add('user', line)
+        try {
+          const res = await api(payload)
+          for (const m of res.messages || []) add(m.role === 'user' ? 'user' : 'assistant', m.text, m)
+          const dec = (res.messages || []).find((m) => m.decision)
+          if (dec) setDecision(dec)
+          refreshChips(res)
+          maybeLoadLens(res)
+        } catch (e) {
+          add('assistant', t('requestFailed') + e.message, { error: true })
+        }
       }
-      const label = friendlyCmd(payload)
-      if (label) add('user', label, { quiet: true })
-      else if (!opts.quiet) add('user', line)
-      try {
-        const res = await api(payload)
-        for (const m of res.messages || []) add(m.role === 'user' ? 'user' : 'assistant', m.text, m)
-        const dec = (res.messages || []).find((m) => m.decision)
-        if (dec) setDecision(dec)
-        refreshChips(res)
-        maybeLoadLens(res)
-      } catch (e) {
-        add('assistant', t('requestFailed') + e.message, { error: true })
-      }
+    } finally {
+      setBusy(false)
     }
   }, [add, friendlyCmd, refreshChips, maybeLoadLens, t])
 
@@ -165,7 +194,7 @@ export default function StudioApp() {
   }, [zh])
 
   useEffect(() => {
-    (async () => {
+    ;(async () => {
       try {
         const res = await api({ cmd: 'get_spec' })
         refreshChips(res)
@@ -174,6 +203,7 @@ export default function StudioApp() {
       try {
         const st = await api({ cmd: 'llm_status' })
         if (st.llm) { setProvider(st.llm.provider); setModel(st.llm.model) }
+        if (typeof st.real_llm === 'boolean') setRealLlm(st.real_llm)
       } catch (e) {}
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -205,29 +235,79 @@ export default function StudioApp() {
             const fr = lensFrame.current
             if (fr && fr.contentWindow) {
               const nodes = Object.keys((d.spec || {}).nodes || {}).length
-              fr.contentWindow.postMessage({ type: 'lens:applied', summary: nodes + ' 个节点' }, '*')
+              fr.contentWindow.postMessage({ type: 'lens:applied', summary: nodes + (zh ? ' 个节点' : ' nodes') }, '*')
             }
           })
+        return
+      }
+      if (d.type === 'lens:fork' && d.checkpoint_id) {
+        const cmd = { cmd: 'fork', checkpoint_id: d.checkpoint_id }
+        if (d.patch && typeof d.patch === 'object') cmd.patch = d.patch
+        if (d.from_run_id) cmd.from_run_id = d.from_run_id
+        sendRaw([JSON.stringify(cmd)], { quiet: true })
+        return
+      }
+      if (d.type === 'lens:validate' && d.spec) {
+        api({ cmd: 'validate_spec', spec: d.spec }).then((res) => {
+          const fr = lensFrame.current
+          if (fr && fr.contentWindow) {
+            fr.contentWindow.postMessage({
+              type: 'lens:validated',
+              valid: !!res.valid,
+              nodes: res.nodes || 0,
+              channels: res.channels || 0,
+              error: res.error || '',
+              node: res.node || null,
+            }, '*')
+          }
+        })
       }
     }
     window.addEventListener('message', handler)
     return () => window.removeEventListener('message', handler)
-  }, [sendRaw])
+  }, [sendRaw, zh])
 
-  // ESC: zoom out / close settings / close orch menu
+  // ESC + click-outside dismissal for orchMenu
   useEffect(() => {
     const onKey = (e) => {
       if (e.key !== 'Escape') return
       if (orchMenuOpen) { setOrchMenuOpen(false); return }
+      if (tplEdit) { setTplEdit(null); return }
       if (settingsOpen) { setSettingsOpen(false); return }
       if (zoomed) setZoomed(false)
     }
+    const onDocClick = () => {
+      if (orchMenuOpen) setOrchMenuOpen(false)
+    }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [orchMenuOpen, settingsOpen, zoomed])
+    document.addEventListener('click', onDocClick)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('click', onDocClick)
+    }
+  }, [orchMenuOpen, settingsOpen, zoomed, tplEdit])
+
+  // draggable split resize handler
+  useEffect(() => {
+    if (!resizing) return
+    const onMove = (e) => {
+      const box = mainRef.current && mainRef.current.getBoundingClientRect()
+      if (!box || box.width <= 0) return
+      const pct = ((e.clientX - box.left) / box.width) * 100
+      setLeftPct(Math.max(26, Math.min(68, pct)))
+    }
+    const onUp = () => setResizing(false)
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [resizing])
 
   // composer run
   const onRun = useCallback(() => {
+    if (busy) return
     const raw = input.trim()
     const intent = raw && !/^[{[]/.test(raw) ? parseToolIntent(raw) : null
     if (intent) {
@@ -245,34 +325,33 @@ export default function StudioApp() {
     sendRaw([JSON.stringify(payload)], { quiet: true })
     if (raw && !/^{[\s\S]*}$/.test(raw)) add('user', raw)
     setInput('')
-  }, [input, add, sendRaw])
+  }, [busy, input, add, sendRaw])
 
   const pickTemplate = useCallback((tp) => {
-    setInput(tp.input ? JSON.stringify(tp.input) : '')
+    setInput(tp.input && Object.keys(tp.input).length ? JSON.stringify(tp.input) : '')
     setCurTplName(tp.name)
     sendRaw([JSON.stringify({ cmd: 'init', template: tp.name })])
   }, [sendRaw])
 
   // open the lens pane in builder mode without running anything first
   const openBuilderEdit = useCallback(() => {
+    setLensHidden(false)
     const fr = lensFrame.current
     if (fr) {
       if (fr.src) {
-        // already-loaded lens page: just tell it to open the builder — no
-        // reload, no grey flash
         try { fr.contentWindow.postMessage({ type: 'lens:openBuilder' }, '*') } catch (e) {}
       } else {
-        // first open: load once; onLoad posts lens:openBuilder
         fr.src = '/lens?studio=builder'
       }
     }
     setZoomed(false)
     setBuilderMode(true)
-    setLastTrace((tr) => tr || 'builder')  // reveal the right pane
+    setLastTrace((tr) => tr || 'builder')
   }, [])
 
+  const nodeCount = curSpec ? Object.keys(curSpec.nodes || {}).length : 0
   const chipSpecLabel = curSpec
-    ? curSpec.name + ' · ' + Object.keys(curSpec.nodes || {}).length + t('nodes')
+    ? curSpec.name + ' · ' + nodeCount + t('nodes')
     : t('noSpec')
 
   const modelChipLabel = provider === 'mock' ? t('mockNow') : provider + ':' + model
@@ -281,7 +360,8 @@ export default function StudioApp() {
     e.stopPropagation()
     if (orchMenuOpen) { setOrchMenuOpen(false); return }
     const r = e.currentTarget.getBoundingClientRect()
-    setOrchMenuPos({ left: Math.max(8, r.left), bottom: window.innerHeight - r.top + 8 })
+    const maxLeft = Math.max(8, window.innerWidth - 340)
+    setOrchMenuPos({ left: Math.min(Math.max(8, r.left), maxLeft), bottom: window.innerHeight - r.top + 8 })
     setOrchMenuOpen(true)
   }
 
@@ -295,6 +375,7 @@ export default function StudioApp() {
     a.click()
     URL.revokeObjectURL(a.href)
   }
+
   const importOrch = () => {
     setOrchMenuOpen(false)
     const inp = document.createElement('input')
@@ -318,29 +399,135 @@ export default function StudioApp() {
   }
 
   const savedOrchs = tpls.filter((tp) => tp.saved)
+  const qLower = tplQuery.trim().toLowerCase()
+  const filteredBuiltin = tpls.filter((tp) => {
+    if (tp.saved) return false
+    if (!qLower) return true
+    const hay = [tp.name, tp.cat, tp.desc, tp.desc_en].filter(Boolean).join(' ').toLowerCase()
+    return hay.includes(qLower)
+  })
+  const featuredTpls = FEATURED_TPLS
+    .map((nm) => tpls.find((tp) => tp.name === nm))
+    .filter(Boolean)
 
   /* ---------------- message rendering ---------------- */
-  const Hero = () => (
-    <div className="msg assistant hero">
-      <div className="hero-title">{t('heroTitle')}</div>
-      {t('heroSteps').map((st, i) => (
-        <div className="hero-step" key={i}>
-          <span className="hero-num">{i + 1}</span>
-          <span className="hero-body" dangerouslySetInnerHTML={{ __html: esc(st).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') }} />
+  const WelcomeCanvas = () => (
+    <div className="welcome-wrap">
+      <div className="welcome-head">
+        <div className="welcome-mark"><PrismMark size={34} /></div>
+        <h2>{t('heroTitle')}</h2>
+        <p className="welcome-sub">
+          {zh
+            ? '把 agent 框架两次 await 之间的状态合并、条件路由与检查点全部摊开。'
+            : 'See every state merge, conditional route, and checkpoint between awaits.'}
+        </p>
+      </div>
+
+      <div className="welcome-flow">
+        {t('heroSteps').map((st, i) => (
+          <div className="wf-step" key={i}>
+            <span className="wf-num">{i + 1}</span>
+            <span className="wf-text" dangerouslySetInnerHTML={{ __html: esc(st).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') }} />
+          </div>
+        ))}
+      </div>
+
+      {featuredTpls.length > 0 && (
+        <div className="starter-section">
+          <div className="starter-head">
+            <span>{zh ? '推荐起步模板' : 'Featured starter templates'}</span>
+            <button className="starter-edit" onClick={openBuilderEdit}>
+              <Ic name="pencil" size={12} /> {zh ? '从空白画布开始' : 'Start on blank canvas'}
+            </button>
+          </div>
+          <div className="starter-grid">
+            {featuredTpls.map((tp) => {
+              const desc = zh ? tp.desc : (tp.desc_en || tp.desc)
+              return (
+                <button
+                  key={tp.name}
+                  className={'starter-card' + (curTplName === tp.name ? ' on' : '')}
+                  onClick={() => pickTemplate(tp)}
+                >
+                  <div className="sc-top">
+                    <span className="sc-ic"><Ic name={TPL_ICON[tp.name] || 'puzzle'} size={15} /></span>
+                    <span className="sc-name">{tp.name}</span>
+                    {tp.cat && <span className="sc-cat">{tp.cat}</span>}
+                  </div>
+                  <div className="sc-desc">{desc}</div>
+                </button>
+              )
+            })}
+          </div>
         </div>
-      ))}
-      <div className="hero-note" dangerouslySetInnerHTML={{ __html: esc(t('heroNote')).replace(/\n/g, '<br>') }} />
+      )}
     </div>
   )
 
   const Msg = ({ m }) => {
     const cls = 'msg ' + m.role + (m.error ? ' error' : '') + (m.quiet ? ' quiet' : '') + (m.hero ? ' hero' : '')
     const parts = renderMsgText(m.text)
+    if (m.quiet) {
+      return (
+        <div className={cls} data-i18n-msg="quiet">
+          <span className="quiet-dot" />
+          <span>{m.text}</span>
+        </div>
+      )
+    }
     return (
-      <div className={cls} data-i18n-msg={m.quiet ? 'quiet' : undefined}>
-        {parts.map((p, i) => p.pre
-          ? <pre key={i}>{p.pre}</pre>
-          : <span key={i} dangerouslySetInnerHTML={{ __html: p.html }} />)}
+      <div className={cls}>
+        {m.role === 'assistant' && (
+          <div className="msg-av">
+            {m.error ? <Ic name="triangle-alert" size={14} /> : <PrismMark size={18} />}
+          </div>
+        )}
+        <div className="msg-content">
+          {parts.map((p, i) => p.pre
+            ? <pre key={i}>{p.pre}</pre>
+            : <span key={i} dangerouslySetInnerHTML={{ __html: p.html }} />)}
+          {m.eval && Array.isArray(m.eval.results) && (
+            <div className="eval-inline">
+              {m.eval.results.map((r, idx) => (
+                <div key={idx} className={'eval-row ' + (r.passed ? 'ok' : 'fail')}>
+                  <span className={'eval-tag ' + (r.passed ? 'ok' : 'fail')}>{r.passed ? 'PASS' : 'FAIL'}</span>
+                  <span className="eval-nm">{r.name}</span>
+                  <span className="eval-meta">{r.status} · ss {r.supersteps} · {r.duration_ms}ms</span>
+                  <button
+                    type="button"
+                    className="eval-act"
+                    onClick={() => { setLastTrace(null); maybeLoadLens({ trace: 'x', run_id: r.run_id }) }}
+                  >
+                    {zh ? '看 Trace' : 'Trace'}
+                  </button>
+                  {r.baseline_trace && (
+                    <a
+                      className="eval-act"
+                      href={'/compare?a=' + encodeURIComponent(r.baseline_trace) + '&b=' + encodeURIComponent(r.run_id)}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Diff
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+          {m.run && m.parent_run_id && m.run.run_id && m.parent_run_id !== m.run.run_id && (
+            <div className="msg-actions">
+              <a
+                className="msg-diff-link"
+                href={'/compare?a=' + encodeURIComponent(m.parent_run_id) + '&b=' + encodeURIComponent(m.run.run_id)}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Ic name="git-compare" size={12} />
+                <span>{zh ? '与原 Run 对比差异' : 'Compare with parent run'}</span>
+              </a>
+            </div>
+          )}
+        </div>
       </div>
     )
   }
@@ -411,6 +598,59 @@ export default function StudioApp() {
     } catch (e) {}
   }, [])
 
+  const openEval = () => {
+    setEvalErr('')
+    if (!evalText.trim()) {
+      const curTp = tpls.find((tp) => tp.name === curTplName)
+      const baseIn = (curTp && curTp.input && Object.keys(curTp.input).length)
+        ? curTp.input
+        : { question: 'What is 17*23?' }
+      const nodes = Object.keys((curSpec && curSpec.nodes) || {})
+      const starter = [
+        {
+          name: (curTplName || 'spec') + ' basic',
+          input: baseIn,
+          expect: {
+            status: 'complete',
+            max_supersteps: 8,
+            ...(nodes.length ? { route_includes: [nodes[0]] } : {}),
+          },
+        },
+      ]
+      setEvalText(JSON.stringify(starter, null, 2))
+    }
+    setEvalOpen(true)
+  }
+
+  const runEvalBatch = async () => {
+    setEvalErr('')
+    let cases
+    try {
+      cases = JSON.parse(evalText)
+      if (cases && !Array.isArray(cases) && Array.isArray(cases.cases)) cases = cases.cases
+      if (!Array.isArray(cases) || !cases.length) throw new Error(zh ? '需要非空的用例 JSON 数组' : 'Cases must be a non-empty JSON array')
+    } catch (e) {
+      setEvalErr((zh ? 'JSON 解析失败：' : 'Invalid JSON: ') + e.message)
+      return
+    }
+    setEvalBusy(true)
+    try {
+      const res = await api({ cmd: 'eval', cases })
+      if (!res.ok) {
+        setEvalErr((res.messages && res.messages[0] && res.messages[0].text) || (zh ? '回归运行失败' : 'Eval failed'))
+        return
+      }
+      setEvalReport(res.eval || null)
+      for (const m of res.messages || []) add(m.role === 'user' ? 'user' : 'assistant', m.text, m)
+      refreshChips(res)
+      maybeLoadLens(res)
+    } catch (e) {
+      setEvalErr(e.message || String(e))
+    } finally {
+      setEvalBusy(false)
+    }
+  }
+
   const openSettings = () => {
     setSettingsOpen(true)
     setLlmStatus({ text: '', ok: false })
@@ -418,7 +658,7 @@ export default function StudioApp() {
     setSettingsPane('paneModel')
   }
 
-      const saveTplEdit = async () => {
+  const saveTplEdit = async () => {
     if (!tplEdit) return
     const p = { cmd: 'edit_template', name: tplEdit.orig }
     if (tplEdit.name && tplEdit.name !== tplEdit.orig) p.set_name = tplEdit.name
@@ -432,13 +672,6 @@ export default function StudioApp() {
       if (t2.templates) setTpls(Object.entries(t2.templates).map(([name, v]) => ({ name, ...v })))
     }
   }
-
-      const mpShown = mp.models.filter((m) => {
-    if (mp.filter === 'free' && !mpIsFree(m)) return false
-    if (mp.filter === 'paid' && mpIsFree(m)) return false
-    if (mp.query.trim() && !m.toLowerCase().includes(mp.query.trim().toLowerCase())) return false
-    return true
-  })
 
   /* custom tools pane */
   const [toolName, setToolName] = useState('')
@@ -456,7 +689,7 @@ export default function StudioApp() {
     } catch (e) {}
   }, [])
 
-      /* plugins + KB pane */
+  /* plugins + KB / KG / Vars pane */
   const [plugins, setPlugins] = useState({ plugins: [], errors: [], widgets: [] })
   const [kb, setKb] = useState(null)
   const [kbForm, setKbForm] = useState(null)
@@ -483,123 +716,296 @@ export default function StudioApp() {
     if (settingsPane === 'paneTools') refreshTools()
   }, [settingsPane, openPlugins, refreshTools])
 
-          /* ---------------- render ---------------- */
-
+  /* ---------------- render ---------------- */
   return (
     <div className="studio-page">
       <header className="studio-header">
-        <div className="dot" />
-        <h1>lens-harness</h1>
-        <span className="chip">{chipSpecLabel}</span>
-        <span className="chip">{(curRuns || []).length + t('runs')}</span>
-        <a href="/docs">{t('docs')}</a>
+        <div className="hdr-brand">
+          <PrismMark size={22} />
+          <h1>lens-harness</h1>
+          <span className="hdr-badge">Studio</span>
+        </div>
+
+        <span className="hdr-sep" />
+
+        <div className="hdr-meta">
+          <button
+            className={'chip chip-spec' + (curSpec ? ' has-spec' : '')}
+            title={curSpec ? t('specBtn') : ''}
+            onClick={() => curSpec && sendRaw(['{"cmd":"get_spec"}'])}
+          >
+            <span className="chip-dot" />
+            <span>{chipSpecLabel}</span>
+          </button>
+          <span className="chip chip-runs">{(curRuns || []).length + t('runs')}</span>
+        </div>
+
+        <div className="hdr-actions">
+          {lastTrace && lensHidden && (
+            <button className="hdr-btn hdr-btn--accent" onClick={() => setLensHidden(false)}>
+              <Ic name="panel-right" size={14} /> {t('showLens')}
+            </button>
+          )}
+          <a className="hdr-link" href="/overview/" title={zh ? '项目概览页' : 'Product overview'}>
+            <Ic name="compass" size={14} /> <span>{zh ? '概览' : 'Overview'}</span>
+          </a>
+          <button className="hdr-btn" onClick={openEval} title={zh ? '对当前编排跑批量回归用例' : 'Run batch regression eval cases'}>
+            <Ic name="check" size={14} /> <span>{zh ? '回归' : 'Eval'}</span>
+          </button>
+          <a className="hdr-link" href="/lens" title="Lens trace viewer">
+            <Ic name="eye" size={14} /> <span>Lens</span>
+          </a>
+          {(curRuns || []).length >= 2 && (() => {
+            const a = curRuns[curRuns.length - 2].run_id || curRuns[curRuns.length - 2].id
+            const b = curRuns[curRuns.length - 1].run_id || curRuns[curRuns.length - 1].id
+            return (
+              <a
+                className="hdr-link"
+                href={'/compare?a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b)}
+                target="_blank"
+                rel="noreferrer"
+                title={zh ? '对比最近两次运行' : 'Compare latest two runs'}
+              >
+                <Ic name="git-compare" size={14} /> <span>{zh ? '对比' : 'Diff'}</span>
+              </a>
+            )
+          })()}
+          <a className="hdr-link" href="/docs">
+            <Ic name="book" size={14} /> <span>{t('docs')}</span>
+          </a>
+          <span className="hdr-sep" />
+          <button className="hdr-btn" onClick={toggleLang} title={zh ? 'Switch to English' : '切换到中文'}>
+            <Ic name="globe" size={13} /> {zh ? 'EN' : '中文'}
+          </button>
+          <button className="hdr-btn hdr-btn--icon" onClick={openSettings} title={t('sbSettings')} aria-label={t('sbSettings')}>
+            <Ic name="settings" size={15} />
+          </button>
+        </div>
       </header>
 
       <div id="frame">
         <aside className="studio-sidebar">
-          <button className="sb-new" onClick={() => sendRaw([JSON.stringify({ cmd: 'init', template: 'sequential' })])}>
-            <Ic name="plus" /> {t('sbNew')}
-          </button>
-          <div className="sb-sec" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Ic name="layers" />{t('sbTemplates')}</span>
-            <button className="sb-edit-link" title={zh ? '跳过模板，直接在画布上编辑编排' : 'Skip templates — edit the orchestration on the canvas directly'} onClick={openBuilderEdit}>
-              <Ic name="pencil" /> {zh ? '直接编辑' : 'Edit'}
+          <div className="sb-top">
+            <button
+              className="sb-new"
+              onClick={() => sendRaw([JSON.stringify({ cmd: 'init', template: 'sequential' })])}
+            >
+              <Ic name="plus" size={14} />
+              <span>{t('sbNew')}</span>
+            </button>
+            <div className="sb-search">
+              <Ic name="search" size={13} />
+              <input
+                type="text"
+                value={tplQuery}
+                onChange={(e) => setTplQuery(e.target.value)}
+                placeholder={zh ? '筛选 15 个模板…' : 'Filter templates…'}
+                aria-label={zh ? '筛选模板' : 'Filter templates'}
+              />
+              {tplQuery && (
+                <button className="sb-search-clear" onClick={() => setTplQuery('')} aria-label="clear">
+                  <Ic name="x" size={12} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="sb-sec sb-sec-row">
+            <span className="sb-sec-title"><Ic name="layers" size={12} />{t('sbTemplates')}</span>
+            <button
+              className="sb-edit-link"
+              title={zh ? '跳过模板，直接在画布上编辑编排' : 'Skip templates — edit on the canvas directly'}
+              onClick={openBuilderEdit}
+            >
+              <Ic name="pencil" size={11} /> {zh ? '直接编辑' : 'Edit'}
             </button>
           </div>
-          <div className="sb-tpl">
-            {(() => {
-              // group builtin templates by their learning category (cat)
-              const builtin = tpls.filter((tp) => !tp.saved);
-              const groups = [];
-              const seen = {};
-              for (const tp of builtin) {
-                const c = tp.cat || '';
-                if (!seen[c]) { seen[c] = []; groups.push([c, seen[c]]); }
-                seen[c].push(tp);
-              }
-              return groups.map(([cat, list]) => (
-                <div key={cat || '_'} className="sb-cat">
-                  {cat && <div className="sb-cat-label">{cat}</div>}
-                  {list.map((tp) => (
+
+          <div className="sb-scroll">
+            <div className="sb-tpl">
+              {(() => {
+                const groups = []
+                const seen = {}
+                for (const tp of filteredBuiltin) {
+                  const c = tp.cat || ''
+                  if (!seen[c]) { seen[c] = []; groups.push([c, seen[c]]) }
+                  seen[c].push(tp)
+                }
+                if (!groups.length) {
+                  return <div className="sb-empty">{zh ? '没有匹配的模板' : 'No matching templates'}</div>
+                }
+                return groups.map(([cat, list]) => (
+                  <div key={cat || '_'} className="sb-cat">
+                    {cat && <div className="sb-cat-label">{cat}</div>}
+                    {list.map((tp) => (
+                      <button
+                        key={tp.name}
+                        className={curTplName === tp.name ? 'on' : ''}
+                        title={(zh ? tp.desc : (tp.desc_en || tp.desc)) + '\n' + (zh ? '默认输入: ' : 'default input: ') + JSON.stringify(tp.input || {})}
+                        onClick={() => pickTemplate(tp)}
+                      >
+                        <span className="tpl-name">
+                          <span className="tpl-ic"><Ic name={TPL_ICON[tp.name] || 'puzzle'} size={13} /></span>
+                          <span className="tpl-id">{tp.name}</span>
+                          <span
+                            className="tpl-edit"
+                            title={zh ? '编辑名称/分类/描述' : 'edit name/category/description'}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setTplEdit({ orig: tp.name, name: tp.name, cat: tp.cat || '', desc: tp.desc || '', desc_en: tp.desc_en || '' })
+                            }}
+                          >
+                            <Ic name="pencil" size={11} />
+                          </span>
+                        </span>
+                        <span className="tpl-desc">{zh ? tp.desc : (tp.desc_en || tp.desc) || ''}</span>
+                      </button>
+                    ))}
+                  </div>
+                ))
+              })()}
+            </div>
+
+            {savedOrchs.length > 0 && (
+              <div className="sb-block">
+                <div className="sb-sec"><Ic name="dna" size={12} /> {t('sbMy')}</div>
+                <div className="sb-tpl">
+                  {savedOrchs.map((tp) => (
                     <button
                       key={tp.name}
-                      className={curTplName === tp.name ? 'on' : ''}
-                      title={(zh ? tp.desc : (tp.desc_en || tp.desc)) + '\n' + (zh ? '默认输入: ' : 'default input: ') + JSON.stringify(tp.input || {})}
-                      onClick={() => pickTemplate(tp)}
+                      className={'sb-item' + (curTplName === tp.name ? ' on' : '')}
+                      title={(tp.desc || '') + '\n' + (zh ? '点击载入；Shift+点击删除' : 'click to load; Shift+click to delete')}
+                      onClick={(ev) => {
+                        if (ev.shiftKey) {
+                          sendRaw([JSON.stringify({ cmd: 'delete_orchestration', name: tp.name })], { quiet: true })
+                          setTimeout(buildTemplateButtons, 400)
+                          return
+                        }
+                        pickTemplate(tp)
+                      }}
                     >
                       <span className="tpl-name">
-                        <Ic name={TPL_ICON[tp.name] || 'puzzle'} /> {tp.name}
-                        <span
-                          className="tpl-edit"
-                          title={zh ? '编辑名称/分类/描述' : 'edit name/category/description'}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setTplEdit({ orig: tp.name, name: tp.name, cat: tp.cat || '', desc: tp.desc || '', desc_en: tp.desc_en || '' })
-                          }}
-                        ><Ic name="pencil" /></span>
+                        <span className="tpl-ic"><Ic name="dna" size={13} /></span>
+                        <span className="tpl-id">{tp.name}</span>
                       </span>
-                      <span className="tpl-desc">{(zh ? tp.desc : (tp.desc_en || tp.desc) || '').slice(0, 30)}</span>
                     </button>
                   ))}
                 </div>
-              ));
-            })()}
-          </div>
-          <div className="sb-sec"><Ic name="activity" /> {t('sbRuns')}</div>
-          {savedOrchs.length > 0 && (
-            <>
-              <div className="sb-sec"><Ic name="dna" /> {t('sbMy')}</div>
-              <div className="sb-tpl">
-                {savedOrchs.map((tp) => (
-                  <button
-                    key={tp.name}
-                    className={'sb-item' + (curTplName === tp.name ? ' on' : '')}
-                    title={tp.desc + '\n' + (zh ? '点击载入；Shift+点击删除' : 'click to load; Shift+click to delete')}
-                    onClick={(ev) => {
-                      if (ev.shiftKey) {
-                        sendRaw([JSON.stringify({ cmd: 'delete_orchestration', name: tp.name })], { quiet: true })
-                        setTimeout(buildTemplateButtons, 400)
-                        return
-                      }
-                      pickTemplate(tp)
-                    }}
-                  >
-                    <Ic name="dna" /> {tp.name}
-                  </button>
-                ))}
               </div>
-            </>
-          )}
-          <div className="sb-runs">
-            {(curRuns || []).slice().reverse().map((r) => (
-              <button
-                key={r.run_id || r.id}
-                onClick={() => {
-                  setLastTrace(null)
-                  maybeLoadLens({ trace: 'x', run_id: r.run_id || r.id })
-                }}
-              >
-                <span>{(r.run_id || r.id || '').slice(0, 12)}</span>
-                {r.status ? <span className="st">{r.status}</span> : null}
-              </button>
-            ))}
+            )}
           </div>
+
+          <div className="sb-runs-box">
+            <div className="sb-sec sb-sec-row">
+              <span className="sb-sec-title"><Ic name="activity" size={12} /> {t('sbRuns')}</span>
+              <span className="sb-sec-right">
+                {(curRuns || []).length >= 2 && (() => {
+                  const a = curRuns[curRuns.length - 2].run_id || curRuns[curRuns.length - 2].id
+                  const b = curRuns[curRuns.length - 1].run_id || curRuns[curRuns.length - 1].id
+                  return (
+                    <a
+                      className="sb-diff-link"
+                      href={'/compare?a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b)}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={zh ? '对比最近两次运行' : 'Compare latest two runs'}
+                    >
+                      <Ic name="git-compare" size={11} /> {zh ? '对比' : 'Diff'}
+                    </a>
+                  )
+                })()}
+                <span className="sb-count">{(curRuns || []).length}</span>
+              </span>
+            </div>
+            <div className="sb-runs">
+              {!(curRuns || []).length ? (
+                <div className="sb-empty-sm">{zh ? '运行后记录会出现在这里' : 'Recent runs appear here'}</div>
+              ) : (
+                (curRuns || []).slice().reverse().map((r) => {
+                  const id = r.run_id || r.id || ''
+                  const isActive = runId && id === runId && hasTrace
+                  const otherTarget = r.parent_run_id && r.parent_run_id !== id
+                    ? r.parent_run_id
+                    : (runId && runId !== id ? runId : '')
+                  return (
+                    <div key={id} className={'sb-run-row' + (isActive ? ' on' : '')}>
+                      <button
+                        className={'sb-run-btn' + (isActive ? ' on' : '')}
+                        onClick={() => {
+                          setLastTrace(null)
+                          maybeLoadLens({ trace: 'x', run_id: id })
+                        }}
+                      >
+                        <span className={'run-dot ' + (r.status || 'complete')} />
+                        <span className="run-id">{id.slice(0, 12)}</span>
+                        {r.forked_from ? <span className="run-fork">fork</span> : null}
+                        {r.status ? <span className={'st ' + r.status}>{r.status}</span> : null}
+                      </button>
+                      {otherTarget && (
+                        <a
+                          className="sb-run-cmp"
+                          href={'/compare?a=' + encodeURIComponent(otherTarget) + '&b=' + encodeURIComponent(id)}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={(zh ? '与 ' : 'Compare with ') + otherTarget}
+                        >
+                          <Ic name="git-compare" size={11} />
+                        </a>
+                      )}
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </div>
+
           <div className="sb-foot">
             <button onClick={openSettings}>
-              <Ic name="settings" /> <span>{t('sbSettings')}</span>
+              <Ic name="settings" size={14} /> <span>{t('sbSettings')}</span>
             </button>
           </div>
         </aside>
 
-        <main>
-          <div className="studio-left">
-            <div id="chat" ref={chatRef}>
-              <Hero />
-              {messages.map((m) => <Msg key={m.id} m={m} />)}
+        <main ref={mainRef} className={resizing ? 'is-resizing' : ''}>
+          <div
+            className="studio-left"
+            style={hasTrace && !zoomed ? { flex: '0 0 ' + leftPct + '%' } : undefined}
+          >
+            <div id="chat" ref={chatRef} className={messages.length === 0 ? 'is-empty' : ''}>
+              {messages.length === 0 ? <WelcomeCanvas /> : messages.map((m) => <Msg key={m.id} m={m} />)}
+
               {decision && (
-                <div className="decisionRow">
-                  <button className="decBtn ok" onClick={() => { setDecision(null); sendRaw([JSON.stringify({ cmd: 'resume', checkpoint_id: decision.checkpoint_id, decision: 'approve' })], { quiet: true }) }}>批准</button>
-                  <button className="decBtn no" onClick={() => { setDecision(null); sendRaw([JSON.stringify({ cmd: 'resume', checkpoint_id: decision.checkpoint_id, decision: 'reject' })], { quiet: true }) }}>拒绝</button>
+                <div className="decisionCard">
+                  <div className="dec-head">
+                    <span className="dec-ic"><Ic name="shield" size={15} /></span>
+                    <div>
+                      <div className="dec-title">{zh ? '等待人工审批' : 'Human approval required'}</div>
+                      <div className="dec-sub">
+                        {zh ? '检查点 ' : 'Checkpoint '}
+                        <code>{decision.checkpoint_id}</code>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="decisionRow">
+                    <button
+                      className="decBtn ok"
+                      onClick={() => {
+                        setDecision(null)
+                        sendRaw([JSON.stringify({ cmd: 'resume', checkpoint_id: decision.checkpoint_id, decision: 'approve' })], { quiet: true })
+                      }}
+                    >
+                      <Ic name="check" size={13} /> {zh ? '批准并继续' : 'Approve & resume'}
+                    </button>
+                    <button
+                      className="decBtn no"
+                      onClick={() => {
+                        setDecision(null)
+                        sendRaw([JSON.stringify({ cmd: 'resume', checkpoint_id: decision.checkpoint_id, decision: 'reject' })], { quiet: true })
+                      }}
+                    >
+                      <Ic name="x" size={13} /> {zh ? '拒绝' : 'Reject'}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -623,35 +1029,74 @@ export default function StudioApp() {
                 />
                 <div className="composer-bar">
                   <div className="composer-left">
-                    <button className="slim" onClick={saveOrchestration}><Ic name="save" /></button>
-                    <button className="slim" onClick={() => sendRaw(['{"cmd":"get_spec"}'])}><Ic name="brace" /></button>
-                    <button className="model-chip orch-chip" id="orchChip" title={zh ? '当前 agent 编排' : 'current agent orchestration'} onClick={openOrchMenu}>
-                      {curTplName || t('defaultOrch')}
+                    <button
+                      className="model-chip orch-chip"
+                      id="orchChip"
+                      title={zh ? '切换当前编排模板 / 导入导出' : 'Switch orchestration / import & export'}
+                      onClick={openOrchMenu}
+                    >
+                      <Ic name={TPL_ICON[curTplName] || 'layers'} size={12} />
+                      <span className="orch-label">{curTplName || t('defaultOrch')}</span>
+                      <Ic name="chevron-down" size={12} />
+                    </button>
+                    <button className="slim" onClick={openBuilderEdit} title={zh ? '在画布中拖拽编辑编排' : 'Open drag-and-drop graph editor'}>
+                      <Ic name="pencil" size={13} />
+                    </button>
+                    <button className="slim" onClick={saveOrchestration} title={zh ? '保存当前编排' : 'Save orchestration'}>
+                      <Ic name="save" size={13} />
+                    </button>
+                    <button className="slim" onClick={() => sendRaw(['{"cmd":"get_spec"}'])} title={t('specBtn')}>
+                      <Ic name="brace" size={13} />
                     </button>
                   </div>
                   <div className="composer-right">
-                    <button className="model-chip" id="modelChip" title={zh ? '当前模型' : 'current model'} onClick={openSettings}>
+                    <button
+                      className={'model-chip' + (provider !== 'mock' ? ' is-real' : '')}
+                      id="modelChip"
+                      title={zh ? '配置模型厂商与 API Key' : 'Configure model provider & API key'}
+                      onClick={openSettings}
+                    >
                       <span className="dot" />
-                      {modelChipLabel}
+                      <span>{modelChipLabel}</span>
                     </button>
-                    <button id="quickRun" onClick={onRun} title={t('runBtn')}><Ic name="play" /></button>
+                    <button
+                      id="quickRun"
+                      className={busy ? 'is-busy' : ''}
+                      disabled={busy}
+                      onClick={onRun}
+                      title={t('runBtn')}
+                      aria-label={t('runBtn')}
+                    >
+                      <Ic name="play" size={14} />
+                    </button>
                   </div>
                 </div>
               </div>
 
               {orchMenuOpen && (
-                <div id="orchMenu" style={{ left: orchMenuPos.left, top: orchMenuPos.bottom }} onClick={(e) => e.stopPropagation()}>
+                <div
+                  id="orchMenu"
+                  style={{ left: orchMenuPos.left, bottom: orchMenuPos.bottom }}
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <div className="om-h">{t('chooseOrch')}</div>
-                  {tpls.filter((tp) => !tp.saved).map((tp) => (
-                    <button
-                      key={tp.name}
-                      className={tp.name === curTplName ? 'on' : ''}
-                      onClick={() => { setOrchMenuOpen(false); setCurTplName(tp.name); sendRaw([JSON.stringify({ cmd: 'init', template: tp.name })], { quiet: true }) }}
-                    >
-                      <span className="om-n">{esc(tp.name)}</span>
-                      <span className="om-d">{esc((zh ? tp.desc : (tp.desc_en || tp.desc)) || '')}</span>
-                    </button>
-                  ))}
+                  <div className="om-list">
+                    {tpls.filter((tp) => !tp.saved).map((tp) => (
+                      <button
+                        key={tp.name}
+                        className={tp.name === curTplName ? 'on' : ''}
+                        onClick={() => {
+                          setOrchMenuOpen(false)
+                          pickTemplate(tp)
+                        }}
+                      >
+                        <span className="om-n">
+                          <Ic name={TPL_ICON[tp.name] || 'puzzle'} size={12} /> {tp.name}
+                        </span>
+                        <span className="om-d">{(zh ? tp.desc : (tp.desc_en || tp.desc)) || ''}</span>
+                      </button>
+                    ))}
+                  </div>
                   <div className="om-foot">
                     <button onClick={exportOrch}>{t('exportOrch')}</button>
                     <button onClick={importOrch}>{t('importOrch')}</button>
@@ -661,6 +1106,7 @@ export default function StudioApp() {
 
               <details className="raw" id="advPanel" open={advOpen} onToggle={(e) => setAdvOpen(e.target.open)}>
                 <summary>
+                  <Ic name="sliders" size={12} />
                   <span>{t('advTitle')}</span>
                   <span className="adv-hint">{t('advHint')}</span>
                 </summary>
@@ -679,7 +1125,7 @@ export default function StudioApp() {
                           <option value="set_node">改节点</option>
                           <option value="remove_node">删节点</option>
                         </select>
-                        <input className="rt-input" placeholder="节点名" spellCheck={false} value={nodeName} onChange={(e) => setNodeName(e.target.value)} />
+                        <input className="rt-input" placeholder={zh ? '节点名' : 'Node name'} spellCheck={false} value={nodeName} onChange={(e) => setNodeName(e.target.value)} />
                       </div>
                       {nodeOp !== 'remove_node' && (
                         <div className="adv-row">
@@ -691,6 +1137,7 @@ export default function StudioApp() {
                             <option value="interrupt">interrupt · 人工审批</option>
                             <option value="python">python · 内联代码</option>
                             <option value="map">map · 逐项处理</option>
+                            <option value="memory">memory · 跨次记忆</option>
                             <option value="subgraph">subgraph · 子编排</option>
                           </select>
                           <input className="rt-input" placeholder='{"out": "hi {x}"}' spellCheck={false} style={{ flex: 1 }} value={nodeSet} onChange={(e) => setNodeSet(e.target.value)} />
@@ -717,15 +1164,23 @@ export default function StudioApp() {
                   {advTab === 'json' && (
                     <div className="adv-pane" id="advPaneJson">
                       <MonacoEditor id="cmd" language="json" value={cmdText} onChange={setCmdText} height={170} />
-                      <button className="run" id="send" onClick={() => {
-                        const lines = cmdText.split('\n').map((l) => l.trim()).filter(Boolean)
-                        setCmdText('')
-                        sendRaw(lines)
-                      }}>{t('send')}</button>
-                      <div className="adv-cheats" id="advCheats">
-                        {cheats.map(([label, json]) => (
-                          <button key={label} onClick={() => setCmdText(json)}>{label}</button>
-                        ))}
+                      <div className="adv-row" style={{ justifyContent: 'space-between' }}>
+                        <div className="adv-cheats" id="advCheats">
+                          {cheats.map(([label, json]) => (
+                            <button key={label} onClick={() => setCmdText(json)}>{label}</button>
+                          ))}
+                        </div>
+                        <button
+                          className="act primary"
+                          id="send"
+                          onClick={() => {
+                            const lines = cmdText.split('\n').map((l) => l.trim()).filter(Boolean)
+                            setCmdText('')
+                            sendRaw(lines)
+                          }}
+                        >
+                          {t('send')}
+                        </button>
                       </div>
                     </div>
                   )}
@@ -734,44 +1189,169 @@ export default function StudioApp() {
             </div>
           </div>
 
-          <div id="right" className={hasTrace ? 'hasTrace' : ''} >
+          {hasTrace && !zoomed && (
+            <div
+              className="split-handle"
+              role="separator"
+              aria-orientation="vertical"
+              title={zh ? '拖动调整左右宽度（双击重置）' : 'Drag to resize (double-click to reset)'}
+              onMouseDown={(e) => { e.preventDefault(); setResizing(true) }}
+              onDoubleClick={() => setLeftPct(44)}
+            />
+          )}
+
+          <div id="right" className={hasTrace ? 'hasTrace' : ''}>
             <div className="lens-frame">
-            <div className="bar">
-              <span id="lensLabel">{t('lensBar')}</span>
-              <span id="lensTrace">{runId ? 'trace ' + runId : ''}</span>
-              <button id="zoomBtn" title={zoomed ? t('zoomOut') : t('zoomIn')} onClick={() => setZoomed(!zoomed)}>{zoomed ? t('zoomOut') : t('zoomIn')}</button>
-            </div>
-            <iframe id="lens" ref={lensFrame} title="lens trace view"
-              onLoad={() => { if (builderMode && lensFrame.current) { try { lensFrame.current.contentWindow.postMessage({ type: 'lens:openBuilder' }, '*') } catch (e) {} } }} />
+              <div className="bar">
+                <span className="bar-dot" />
+                <span id="lensLabel">{builderMode ? (zh ? 'lens — 画布编辑器' : 'lens — graph editor') : t('lensBar')}</span>
+                {runId && <span id="lensTrace" className="bar-trace">{runId}</span>}
+                <div className="bar-actions">
+                  <button
+                    id="zoomBtn"
+                    title={zoomed ? t('zoomOut') : t('zoomIn')}
+                    onClick={() => setZoomed(!zoomed)}
+                  >
+                    <Ic name={zoomed ? 'minimize' : 'maximize'} size={12} />
+                    <span>{zoomed ? t('zoomOut') : t('zoomIn')}</span>
+                  </button>
+                  <button
+                    className="bar-close"
+                    title={t('hideLensTitle')}
+                    onClick={() => { setZoomed(false); setLensHidden(true) }}
+                  >
+                    <Ic name="x" size={13} />
+                  </button>
+                </div>
+              </div>
+              <div className="iframe-wrap">
+                {resizing && <div className="drag-shield" />}
+                <iframe
+                  id="lens"
+                  ref={lensFrame}
+                  title="lens trace view"
+                  onLoad={() => {
+                    if (builderMode && lensFrame.current) {
+                      try { lensFrame.current.contentWindow.postMessage({ type: 'lens:openBuilder' }, '*') } catch (e) {}
+                    }
+                  }}
+                />
+              </div>
             </div>
           </div>
         </main>
       </div>
 
-      {tplEdit && (
-        <div className="tpl-edit-dia">
-          <div className="settings-dialog tpl-edit-card">
+      {evalOpen && (
+        <div className="tpl-edit-dia" onClick={() => setEvalOpen(false)}>
+          <div className="settings-dialog eval-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="settings-head">
-              <b>{zh ? '编辑模板' : 'Edit template'}</b>
-              <button className="x" onClick={() => setTplEdit(null)}>×</button>
+              <div>
+                <h2>{zh ? '批量回归测试（Eval）' : 'Batch Regression Eval'}</h2>
+                <p className="settings-sub">
+                  {zh
+                    ? '批量运行多条用例并校验 status / route_includes / final_contains / max_supersteps / baseline_trace'
+                    : 'Run cases against the active spec and assert status, routes, final state, supersteps, or normalized baseline diff.'}
+                </p>
+              </div>
+              <button className="close" onClick={() => setEvalOpen(false)} aria-label="close">
+                <Ic name="x" size={16} />
+              </button>
             </div>
-            {[
-              [zh ? '名称' : 'Name', 'name'],
-              [zh ? '分类' : 'Category', 'cat'],
-              [zh ? '描述' : 'Description', 'desc'],
-              [zh ? '描述（英文）' : 'Description (EN)', 'desc_en'],
-            ].map(([label, k]) => (
-              <label key={k} className="tpl-edit-row">
-                <span>{label}</span>
-                <input
-                  value={tplEdit[k]}
-                  onChange={(e) => setTplEdit({ ...tplEdit, [k]: e.target.value })}
-                />
-              </label>
-            ))}
-            <div className="tpl-edit-actions">
-              <button className="act primary" onClick={saveTplEdit}>{zh ? '保存' : 'Save'}</button>
-              <button className="act" onClick={() => setTplEdit(null)}>{zh ? '取消' : 'Cancel'}</button>
+            <div className="eval-body">
+              <textarea
+                className="rt-input eval-ta"
+                spellCheck={false}
+                value={evalText}
+                onChange={(e) => setEvalText(e.target.value)}
+              />
+              {evalErr && <div className="plugerr"><Ic name="triangle-alert" size={14} /><span>{evalErr}</span></div>}
+              <div className="eval-bar">
+                <button className="act primary" disabled={evalBusy} onClick={runEvalBatch}>
+                  <Ic name="play" size={12} /> {evalBusy ? (zh ? '运行中…' : 'Running…') : (zh ? '运行全部用例' : 'Run Eval Cases')}
+                </button>
+                <button className="act" onClick={() => { setEvalText(''); setEvalReport(null); setEvalErr('') }}>
+                  {zh ? '重置示例' : 'Reset'}
+                </button>
+                {evalReport && (
+                  <span className={'eval-summary ' + (evalReport.all_passed ? 'ok' : 'fail')}>
+                    {evalReport.passed}/{evalReport.total} {zh ? '通过' : 'passed'}
+                  </span>
+                )}
+              </div>
+              {evalReport && Array.isArray(evalReport.results) && (
+                <div className="eval-results">
+                  {evalReport.results.map((r, idx) => (
+                    <div key={idx} className={'eval-card ' + (r.passed ? 'ok' : 'fail')}>
+                      <div className="eval-card-h">
+                        <span className={'eval-tag ' + (r.passed ? 'ok' : 'fail')}>{r.passed ? 'PASS' : 'FAIL'}</span>
+                        <b>{r.name}</b>
+                        <span className="eval-meta">{r.run_id} · {r.status} · ss {r.supersteps} · {r.duration_ms}ms</span>
+                        <button
+                          type="button"
+                          className="eval-act"
+                          onClick={() => { setEvalOpen(false); setLastTrace(null); maybeLoadLens({ trace: 'x', run_id: r.run_id }) }}
+                        >
+                          {zh ? '打开 Trace' : 'Inspect Trace'}
+                        </button>
+                        {r.baseline_trace && (
+                          <a
+                            className="eval-act"
+                            href={'/compare?a=' + encodeURIComponent(r.baseline_trace) + '&b=' + encodeURIComponent(r.run_id)}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {zh ? '对比基线' : 'Compare'}
+                          </a>
+                        )}
+                      </div>
+                      <div className="eval-checks">
+                        {(r.checks || []).map((ck, ci) => (
+                          <span key={ci} className={'eval-ck ' + (ck.ok ? 'ok' : 'fail')}>
+                            {ck.ok ? '✓' : '✗'} {ck.name}: {ck.detail}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tplEdit && (
+        <div className="tpl-edit-dia" onClick={() => setTplEdit(null)}>
+          <div className="settings-dialog tpl-edit-card" onClick={(e) => e.stopPropagation()}>
+            <div className="settings-head">
+              <div>
+                <h2>{zh ? '编辑模板元信息' : 'Edit template metadata'}</h2>
+              </div>
+              <button className="close" onClick={() => setTplEdit(null)} aria-label="close">
+                <Ic name="x" size={16} />
+              </button>
+            </div>
+            <div className="tpl-edit-body">
+              {[
+                [zh ? '名称' : 'Name', 'name'],
+                [zh ? '分类' : 'Category', 'cat'],
+                [zh ? '描述' : 'Description', 'desc'],
+                [zh ? '描述（英文）' : 'Description (EN)', 'desc_en'],
+              ].map(([label, k]) => (
+                <label key={k} className="tpl-edit-row">
+                  <span>{label}</span>
+                  <input
+                    className="rt-input"
+                    value={tplEdit[k]}
+                    onChange={(e) => setTplEdit({ ...tplEdit, [k]: e.target.value })}
+                  />
+                </label>
+              ))}
+              <div className="tpl-edit-actions">
+                <button className="act" onClick={() => setTplEdit(null)}>{zh ? '取消' : 'Cancel'}</button>
+                <button className="act primary" onClick={saveTplEdit}>{zh ? '保存' : 'Save'}</button>
+              </div>
             </div>
           </div>
         </div>

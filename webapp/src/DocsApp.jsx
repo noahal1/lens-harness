@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Badge, Box, Button, Card, Flex, Heading, Section, Table, Text } from '@radix-ui/themes'
+import { Badge, Box, Flex, Heading, Section, Table, Text } from '@radix-ui/themes'
+import { Ic, PrismMark } from './icons.jsx'
 
 // Docs page, React + Radix Themes port of web/docs.html.
 // zh copy lives here in the source (same rule as before: zh is the source of
@@ -38,9 +39,10 @@ const EN = {
   s1p3: 'To edit the graph, hit <b>Edit</b> in the lens panel head: drag node cards, click ports to wire edges, edit names and write-templates in the props panel, then apply and run again.',
   s2t: 'Studio: conversational orchestration',
   s2l: 'Chat on the left, graph on the right. The wire format is structured commands, not natural language — a deliberate boundary.',
-  s2h1: 'Templates (14)',
+  s2h1: 'Templates (15)',
   thTpl: 'Template', thWhat: 'Teaches',
   t1: 'Pipeline: transforms rewrite values end to end (simplest starter)',
+  t15: 'Memory across runs: reads conversation variables at start and writes them back at end',
   t2: 'Results that pile up vs get replaced: two nodes, two reducers',
   t3: 'Tool-calling loop: agent ⇄ tools',
   t4: 'Human approval: interrupt → approve in UI → resume',
@@ -115,9 +117,10 @@ const ZH = {
   s1p3: '想改图？点 lens 面板头部的 <b>编排</b> 打开拖拽 builder：拖节点卡、点端口连线、\n    属性面板改名称和写入模板，「应用到编排」后回 Studio 再跑一次即可看到新图。',
   s2t: 'Studio：对话式编排',
   s2l: '左聊天右图。发给后端的是结构化命令，不是自然语言。这是刻意划定的边界。',
-  s2h1: '模板（14 个）',
+  s2h1: '模板（15 个）',
   thTpl: '模板', thWhat: '教什么',
   t1: '流水线：transform 一路改写（最简入门）',
+  t15: '跨次运行记忆：开头读会话变量，结尾写回（memory 节点）',
   t2: '结果怎么攒：out 覆盖式（顶掉旧值），log 追加式（越攒越多）',
   t3: 'tool-calling loop：agent ⇄ tools',
   t4: '人工审批：interrupt → 界面批准 → resume',
@@ -216,15 +219,30 @@ function useT() {
 // Inline html string from the dicts; code spans inside get mono styling via CSS.
 const H = ({ k, t }) => <span dangerouslySetInnerHTML={{ __html: t(k) }} />
 
-const Pre = ({ children }) => (
-  <Box asChild>
-    <pre className="docs-pre"><code>{children}</code></pre>
-  </Box>
-)
+const Pre = ({ children, lang }) => {
+  const [copied, setCopied] = useState(false)
+  const copy = () => {
+    try {
+      navigator.clipboard.writeText(String(children))
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch (e) {}
+  }
+  return (
+    <div className="docs-pre-wrap">
+      <button className="docs-copy" onClick={copy} title={lang === 'en' ? 'Copy' : '复制'}>
+        <Ic name={copied ? 'check' : 'copy'} size={12} />
+        <span>{copied ? (lang === 'en' ? 'Copied' : '已复制') : (lang === 'en' ? 'Copy' : '复制')}</span>
+      </button>
+      <pre className="docs-pre"><code>{children}</code></pre>
+    </div>
+  )
+}
 
 const Tip = ({ t, k, warn }) => (
   <Box className={warn ? 'docs-tip warn' : 'docs-tip'}>
-    <H k={k} t={t} />
+    <span className="docs-tip-ic"><Ic name={warn ? 'triangle-alert' : 'sparkles'} size={14} /></span>
+    <div className="docs-tip-body"><H k={k} t={t} /></div>
   </Box>
 )
 
@@ -253,7 +271,7 @@ export default function DocsApp() {
   }, [])
 
   const templates = useMemo(() => [
-    ['sequential', 't1'], ['graph_state', 't2'], ['llm_tool_loop', 't3'],
+    ['sequential', 't1'], ['memory_vars', 't15'], ['graph_state', 't2'], ['llm_tool_loop', 't3'],
     ['approval', 't4'], ['supervisor', 't5'], ['reflection', 't6'],
     ['plan_execute', 't7'], ['kb_rag', 't8'], ['master_router', 't12'],
     ['map_reduce', 't10'], ['orchestrator_workers', 't11'], ['debate', 't9'],
@@ -283,14 +301,22 @@ export default function DocsApp() {
   return (
     <Box className="docs-page">
       <header className="docs-header">
-        <Heading size="2" className="docs-brand">{t('brand')}</Heading>
-        <Text size="1" color="gray">{t('tagline')}</Text>
-        <Flex gap="4" ml="auto" align="center">
-          <a href="/">Studio</a><a href="/lens">Lens</a>
-          <Button size="1" variant="soft" color="gray" onClick={toggle}>
-            {lang === 'zh' ? 'English' : '中文'}
-          </Button>
-        </Flex>
+        <a className="docs-brand-link" href="/">
+          <PrismMark size={22} />
+          <span className="docs-brand-name">lens-harness</span>
+          <span className="docs-brand-badge">{lang === 'en' ? 'Docs' : '文档'}</span>
+        </a>
+        <span className="docs-hdr-sep" />
+        <Text size="1" color="gray" className="docs-tagline">{t('tagline')}</Text>
+        <div className="docs-hdr-actions">
+          <a className="docs-nav-link" href="/overview/"><Ic name="compass" size={14} /> {lang === 'zh' ? '概览' : 'Overview'}</a>
+          <a className="docs-nav-link" href="/"><Ic name="layers" size={14} /> Studio</a>
+          <a className="docs-nav-link" href="/lens"><Ic name="eye" size={14} /> Lens</a>
+          <span className="docs-hdr-sep" />
+          <button className="docs-lang-btn" onClick={toggle}>
+            <Ic name="globe" size={13} /> {lang === 'zh' ? 'EN' : '中文'}
+          </button>
+        </div>
       </header>
 
       <Flex className="docs-frame" display={{ initial: 'flex', md: 'flex' }}>
@@ -334,7 +360,7 @@ export default function DocsApp() {
             </Table.Root>
             <Heading size="3" mt="4">{t('s2h2')}</Heading>
             <Text as="p"><H k="s2p1" t={t} /></Text>
-            <Pre>{CMDS}</Pre>
+            <Pre lang={lang}>{CMDS}</Pre>
             <Text as="p"><H k="s2p2" t={t} /></Text>
           </Section>
 
@@ -389,7 +415,7 @@ export default function DocsApp() {
             </Table.Root>
             <Text as="p"><H k="s4p2" t={t} /></Text>
             <Text as="p"><H k="s4p3" t={t} /></Text>
-            <Pre>{KBPY}</Pre>
+            <Pre lang={lang}>{KBPY}</Pre>
           </Section>
 
           <Section id="lens" className="docs-section">
@@ -418,7 +444,7 @@ export default function DocsApp() {
           <Section id="cli" className="docs-section">
             <Heading size="4">{t('s6t')}</Heading>
             <Text as="p" size="1" color="gray" className="lead"><H k="s6l" t={t} /></Text>
-            <Pre>{CLI}</Pre>
+            <Pre lang={lang}>{CLI}</Pre>
             <Text as="p"><H k="s6p1" t={t} /></Text>
           </Section>
 
