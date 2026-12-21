@@ -374,6 +374,20 @@ class TestNewTemplates(unittest.TestCase):
             build_graph(spec)
         self.assertIn("tool_mode", str(cm.exception))
 
+    def test_spec_layout_persists_into_graph_snapshot_and_validates(self):
+        spec = base_spec(_layout={"a": [120, 240], "deleted_node": [999, 999], "__end__": [480, 240]})
+        snap = build_graph(spec).compile().graph.snapshot()
+        self.assertEqual(snap.get("layout"), {"a": [120.0, 240.0], "__end__": [480.0, 240.0]})
+
+        # Specs without _layout omit the layout key to preserve exact snapshot stability
+        plain_snap = build_graph(base_spec()).compile().graph.snapshot()
+        self.assertNotIn("layout", plain_snap)
+
+        # Malformed _layout fails loudly
+        with self.assertRaises(SpecError) as cm:
+            build_graph(base_spec(_layout=["not", "a", "dict"]))
+        self.assertIn("_layout", str(cm.exception))
+
 
 class TestSpecErrors(unittest.TestCase):
     def assertSpecError(self, spec, fragment):

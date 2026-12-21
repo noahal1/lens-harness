@@ -322,6 +322,25 @@ def test_first_divergence_pinpoints_earliest_difference():
         f2.cleanup()
 
 
+@test
+def test_visual_layout_change_is_ignored_in_behavioral_diff():
+    """Moving node coordinates (_layout) must not create a behavioral trace diff."""
+    from lens_harness.compare import diff_traces
+
+    f1, f2 = Fixture(), Fixture()
+    try:
+        g1 = _make_graph("layout-diff")
+        g2 = _make_graph("layout-diff")
+        g2.layout = {"a": [120.0, 240.0], "b": [420.0, 120.0], "__end__": [740.0, 180.0]}
+        f1.run(g1, {"n": 0, "path": []})
+        f2.run(g2, {"n": 0, "path": []})
+        diff = diff_traces(f1.events(), f2.events())
+        assert_true(diff.identical, f"pure visual layout must be ignored in diff: {diff.entries}")
+    finally:
+        f1.cleanup()
+        f2.cleanup()
+
+
 # --------------------------------------------------------------------------
 def main() -> int:
     failures: list[tuple[str, str]] = []

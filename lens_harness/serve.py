@@ -841,15 +841,34 @@ class LensHandler(BaseHTTPRequestHandler):
             want = (parse_qs(qs[1]).get("trace") or [None])[0]
             if want:
                 from .studio import get_session
-                base = os.path.basename(want)
-                cand = os.path.join(get_session().trace_dir, base)
-                if not os.path.isfile(cand) and not base.endswith(".jsonl"):
-                    cand += ".jsonl"  # accept ?trace=r_x as shorthand for r_x.jsonl
-                if not os.path.isfile(cand):
-                    self._send_bytes(404, f"no such studio trace: {want}\n".encode("utf-8"),
-                                     "text/plain; charset=utf-8")
-                    return
-                feed_path = cand
+                sess = get_session()
+                if want == "latest":
+                    # Resolve the current Studio conversation's latest run trace
+                    cand = None
+                    if sess.runs:
+                        last_t = sess.runs[-1].get("trace")
+                        if last_t and os.path.isfile(last_t):
+                            cand = last_t
+                    if cand is None and os.path.isdir(sess.trace_dir):
+                        jfiles = [
+                            os.path.join(sess.trace_dir, fn)
+                            for fn in os.listdir(sess.trace_dir)
+                            if fn.endswith(".jsonl")
+                        ]
+                        if jfiles:
+                            cand = max(jfiles, key=os.path.getmtime)
+                    if cand and os.path.isfile(cand):
+                        feed_path = cand
+                else:
+                    base = os.path.basename(want)
+                    cand = os.path.join(sess.trace_dir, base)
+                    if not os.path.isfile(cand) and not base.endswith(".jsonl"):
+                        cand += ".jsonl"  # accept ?trace=r_x as shorthand for r_x.jsonl
+                    if not os.path.isfile(cand):
+                        self._send_bytes(404, f"no such studio trace: {want}\n".encode("utf-8"),
+                                         "text/plain; charset=utf-8")
+                        return
+                    feed_path = cand
 
         # A stream has no Content-Length, so it can only end by closing the
         # socket. HTTP/1.1 would otherwise leave this connection in keep-alive

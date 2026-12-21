@@ -26,3 +26,13 @@ webapp/node_modules/
 .env
 site/.taste-skill/
 site/shots/
+
+# Desktop app: toolchain caches, staging and packaged output are build artifacts.
+desktop/node_modules/
+desktop/.cache/
+desktop/.stage/
+desktop/dist/
+
+# Local tool caches from building the frontend / desktop app.
+.cache/
+.npm-cache/

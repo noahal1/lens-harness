@@ -51,14 +51,17 @@ def apply_llm_mode(
             os.environ[f"{provider.upper()}_API_KEY"] = key
         if real_llm:
             real = spec.get("real_llm") or {}
-            for _name, _n in (spec.get("nodes") or {}).items():
-                if (isinstance(_n, dict) and _n.get("type") == "python"
-                        and _n.get("kind") == "llm" and _name in real):
+            spec["nodes"] = dict(spec.get("nodes") or {})
+            for _name, _n in list(spec["nodes"].items()):
+                if (isinstance(_n, dict) and _n.get("kind") == "llm"
+                        and _n.get("type") != "llm" and _name in real):
                     _n = dict(_n)
                     _n["type"] = "llm"
                     _n["system"] = real[_name].get("system") or _n.get("desc", "")
-                    _n.pop("code", None)
-                    _n.pop("fn", None)
+                    if real[_name].get("answer_channel"):
+                        _n["answer_channel"] = real[_name]["answer_channel"]
+                    for _drop in ("code", "fn", "role", "op"):
+                        _n.pop(_drop, None)
                     spec["nodes"][_name] = _n
     return spec
 

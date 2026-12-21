@@ -89,6 +89,9 @@ def _normalize_data(data: dict[str, Any], id_map: dict[str, str]) -> dict[str, A
             continue
         if k in PLACEHOLDER_FIELDS and isinstance(v, str):
             out[k] = id_map.get(v, v if v is None else _placeholder(v, id_map))
+        elif k == "graph" and isinstance(v, dict) and "layout" in v:
+            # Visual coordinates from Builder (_layout) do not change execution behavior.
+            out[k] = _canon({gk: gv for gk, gv in v.items() if gk != "layout"})
         else:
             out[k] = _canon(v)
     return out

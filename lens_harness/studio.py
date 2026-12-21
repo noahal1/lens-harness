@@ -241,7 +241,9 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
         "llm": {"replies": ["我先查一下知识库。TOOL: kb_search | 知识图谱",
                             "FINAL: 根据知识库的检索结果作答（见上方 kb_search 的输出）。"]},
         "tools": {"kb_search": "builtin:kb_search",
+                  "kb_read": "builtin:kb_read",
                   "kb_write": "builtin:kb_write",
+                  "kb_list": "builtin:kb_list",
                   "kb_graph": "builtin:kb_graph"},
         "name": "studio-kb-rag",
         "state": {"question": "str",
@@ -249,8 +251,8 @@ _TEMPLATES: dict[str, dict[str, Any]] = {
                   "answer": "str", "steps": "int",
                   "tools_used": ["list[str]", "add_unique"]},
         "nodes": {"agent": {"type": "llm", "desc": "思考：先查知识库还是直接回答", "kind": "llm",
-                            "system": "你是知识库问答助手：不确定的先调 kb_search 查资料，再根据资料回答。"},
-                  "kb": {"type": "tool_loop", "desc": "执行 kb_search / kb_write / kb_graph", "kind": "side-effect"}},
+                            "system": "你是知识库问答助手：不确定的先调 kb_search 查资料，需要原文再调 kb_read，最后根据资料回答。"},
+                  "kb": {"type": "tool_loop", "desc": "执行 kb_search / kb_read / kb_write / kb_list / kb_graph", "kind": "side-effect"}},
         "entry": "agent",
         "edges": {"agent": {"condition": "tool_call",
                             "then": {"tools": "kb", "end": "__end__"}},
@@ -497,11 +499,15 @@ class StudioSession:
         with self.lock:
             try:
                 handler = getattr(self, "_cmd_" + str(cmd), None)
-                if handler is None:
-                    return self._fail(ValueError(
-                        f"不认识这个指令 {cmd!r}。可在左侧选模板开始、"
-                        "直接打字运行、或展开「高级」面板查看可用命令。"), cmd or "?")
-                return handler(payload)
+                if handler is not None:
+                    return handler(payload)
+                from .plugins import registry
+                plug_cmd = registry().commands().get(str(cmd))
+                if plug_cmd is not None:
+                    return plug_cmd(payload, self)
+                return self._fail(ValueError(
+                    f"不认识这个指令 {cmd!r}。可在左侧选模板开始、"
+                    "直接打字运行、或展开「高级」面板查看可用命令。"), cmd or "?")
             except Exception as exc:  # noqa: BLE001 - errors go to the chat
                 return self._fail(exc, cmd or "?")
 
@@ -512,6 +518,16 @@ class StudioSession:
                 "（或点输入框上方的编排芯片）。")
         return self.spec
 
+    @staticmethod
+    def _all_templates() -> dict[str, dict[str, Any]]:
+        """Built-in templates merged with templates contributed by enabled plugins."""
+        from .plugins import registry
+        out = dict(_TEMPLATES)
+        for name, spec in registry().templates().items():
+            if name not in out:
+                out[name] = spec
+        return out
+
     def _cmd_init(self, payload: dict) -> dict:
         name = payload.get("template", "sequential")
         saved_path = os.path.join(self._saved_dir(), f"{self._safe_name(name)}.json") \
@@ -521,7 +537,7 @@ class StudioSession:
             with open(saved_path, encoding="utf-8") as fh:
                 rec = json.load(fh)
             spec = copy.deepcopy(rec["spec"])
-            spec.pop("desc", None); spec.pop("input", {}); spec.pop("desc_en", None)
+            spec.pop("desc", None); spec.pop("input", {}); spec.pop("desc_en", None); spec.pop("cat", None); spec.pop("_plugin", None)
             self.default_input = rec.get("input") or {}
             self.spec = spec
             self.cur_template = name
@@ -529,16 +545,19 @@ class StudioSession:
             self.say("user", f"init template={name}")
             return self._ok(f"已载入保存的编排：**{name}**\n{rec.get('desc', '')}"
                             f"\n（{len(spec.get('nodes') or {})} 个节点，入口 {spec.get('entry')}）")
-        if name not in _TEMPLATES:
+        all_tpls = self._all_templates()
+        if name not in all_tpls:
             raise ValueError(f"没有叫 {name!r} 的模板。看看左侧模板列表，"
-                             f"可用：{', '.join(sorted(_TEMPLATES))}")
+                             f"可用：{', '.join(sorted(all_tpls))}")
         import copy
         self.cur_template = name
-        spec = copy.deepcopy(_TEMPLATES[name])
-        # desc / input are studio metadata, not spec fields — keep them out of
-        # the JSON the user exports, or build_graph would reject the unknown keys.
+        spec = copy.deepcopy(all_tpls[name])
+        # desc / input / cat / _plugin are studio metadata, not spec fields — keep
+        # them out of the JSON the user exports, or build_graph would reject them.
         desc, default_input = spec.pop("desc", ""), spec.pop("input", {})
-        spec.pop("desc_en", None)  # bilingual description is studio metadata too
+        spec.pop("desc_en", None)
+        spec.pop("cat", None)
+        spec.pop("_plugin", None)
         self.default_input = default_input
         self.spec = spec
         self.runs = []
@@ -547,12 +566,13 @@ class StudioSession:
         return self._ok(note)
 
     def _cmd_templates(self, payload: dict) -> dict:
-        """List the built-in templates with descriptions — for the UI buttons."""
+        """List built-in + active plugin + saved templates for the UI sidebar."""
         ov = self._load_overrides()
+        all_tpls = self._all_templates()
         listing = {name: {"desc": t.get("desc", ""), "desc_en": t.get("desc_en", ""),
                           "cat": t.get("cat", ""), "input": t.get("input", {}),
-                          "saved": False}
-                   for name, t in _TEMPLATES.items()}
+                          "plugin": t.get("_plugin"), "saved": False}
+                   for name, t in all_tpls.items()}
         renamed_from = {o.get("name"): k for k, o in ov.items() if o.get("name")}
         for name, o in ov.items():
             if name in listing:
@@ -925,7 +945,7 @@ class StudioSession:
             if not question:
                 question = "该编排在此暂停，等待人工审批。"
             self.say("assistant", "⏸ **等待人工审批**\n" + str(question),
-                     {"decision": True, "checkpoint_id": ckpt_id})
+                     {"decision": True, "checkpoint_id": ckpt_id, "run": record})
             reply["messages"] = self.messages[-1:]
             reply["decision"] = True
             reply["checkpoint_id"] = ckpt_id
@@ -1165,11 +1185,13 @@ class StudioSession:
         spec = self._require_spec()
         name = payload.get("template")
         prefix = self._safe_name(payload.get("prefix") or name or "part")
-        if name not in _TEMPLATES:
+        all_tpls = self._all_templates()
+        if name not in all_tpls:
             raise ValueError(f"没有叫 {name!r} 的模板，无法合并，"
-                             f"可用：{', '.join(sorted(_TEMPLATES))}")
-        src = copy.deepcopy(_TEMPLATES[name])
-        src.pop("desc", None); src.pop("desc_en", None)
+                             f"可用：{', '.join(sorted(all_tpls))}")
+        src = copy.deepcopy(all_tpls[name])
+        src.pop("desc", None); src.pop("desc_en", None); src.pop("cat", None); src.pop("_plugin", None); src.pop("_layout", None)
+        spec.pop("_layout", None)
         src_input = src.pop("input", {}) or {}
         if not spec.get("nodes"):
             raise ValueError("当前还没有编排，先 init 一个模板再合并")
@@ -1378,9 +1400,9 @@ class StudioSession:
                 "spec": self.spec, "runs": self.runs,
                 "cur": getattr(self, "cur_template", None)}
 
-    # -- knowledge base management (UI: settings → plugins → 知识库) --------
+    # -- backwards-compat module loaders (commands now live in each plugin) --
     @staticmethod
-    def _kb_db() -> dict:
+    def _kb_db() -> tuple[dict, Any]:
         import importlib.util as _iu
         here = os.path.dirname(os.path.abspath(__file__))
         spec = _iu.spec_from_file_location(
@@ -1389,84 +1411,23 @@ class StudioSession:
         spec.loader.exec_module(mod)
         return mod._load(), mod
 
-    def _cmd_kb_docs(self, payload: dict) -> dict:
-        """List KB documents + derived graph edges for the manager panel."""
-        db, _ = self._kb_db()
-        import re as _re
-        docs = [{"title": t, "text": d["text"],
-                 "links": sorted({m.group(1).strip()
-                                  for m in _re.finditer(r"\[\[([^\]]+)\]\]", d["text"])}),
-                } for t, d in db["docs"].items()]
-        edges = []
-        for t, d in db["docs"].items():
-            for m in _re.finditer(r"\[\[([^\]]+)\]\]", d["text"]):
-                edges.append([t, m.group(1).strip()])
-        return {"ok": True, "docs": docs, "edges": edges,
-                "spec": self.spec, "runs": self.runs}
-
-    def _cmd_kb_write(self, payload: dict) -> dict:
-        title = str(payload.get("title") or "").strip()
-        text = str(payload.get("text") or "").strip()
-        if not title or not text:
-            raise ValueError("kb_write 需要 title 和 text 两个字段")
-        _, mod = self._kb_db()
-        mod.write(f"{title} | {text}")
-        self.say("user", f"kb_write {title}")
-        return self._ok(f"已存入知识库：**{title}**（{len(text)} 字）。")
-
-    def _cmd_kb_delete(self, payload: dict) -> dict:
-        title = str(payload.get("title") or "").strip()
-        if not title:
-            raise ValueError("kb_delete 需要 title 字段")
-        _, mod = self._kb_db()
-        mod.delete(title)
-        self.say("user", f"kb_delete {title}")
-        return self._ok(f"已删除知识库文档：**{title}**。")
-
-    # -- knowledge graph management (UI: settings → plugins → 知识图谱) --------
     @staticmethod
-    def _kg_db():  # returns the kg module (loaded by path, not import)
+    def _stock_mods():
         import importlib.util as _iu
+        import sys as _sys
         here = os.path.dirname(os.path.abspath(__file__))
-        spec = _iu.spec_from_file_location(
-            "lens_kg_mod", os.path.join(here, "plugins", "kg", "kg.py"))
-        mod = _iu.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
-
-    def _cmd_kg_triples(self, payload: dict) -> dict:
-        """All triples + entity list for the manager panel."""
-        mod = self._kg_db()
-        db = mod._load()
-        ents: dict[str, int] = {}
-        for t in db["triples"]:
-            ents[t["s"]] = ents.get(t["s"], 0) + 1
-            ents[t["o"]] = ents.get(t["o"], 0) + 1
-        return {"ok": True, "triples": db["triples"],
-                "entities": sorted(ents),
-                "spec": self.spec, "runs": self.runs}
-
-    def _cmd_kg_add(self, payload: dict) -> dict:
-        s = str(payload.get("subj") or "").strip()
-        r = str(payload.get("rel") or "").strip()
-        o = str(payload.get("obj") or "").strip()
-        if not (s and r and o):
-            raise ValueError("kg_add 需要 subj、rel、obj 三个字段（主体、关系、客体）")
-        mod = self._kg_db()
-        mod.tool_add(f"{s} | {r} | {o}")
-        self.say("user", f"kg_add {s} | {r} | {o}")
-        return self._ok(f"已写入图谱：**{s} --[{r}]--> {o}**。")
-
-    def _cmd_kg_delete(self, payload: dict) -> dict:
-        s = str(payload.get("subj") or "")
-        r = str(payload.get("rel") or "")
-        o = str(payload.get("obj") or "")
-        if not (s and r and o):
-            raise ValueError("kg_delete 需要 subj、rel、obj 三个字段")
-        mod = self._kg_db()
-        mod.tool_forget(f"{s} | {r} | {o}")
-        self.say("user", f"kg_delete {s} | {r} | {o}")
-        return self._ok(f"已从图谱删除：**{s} --[{r}]--> {o}**。")
+        base = os.path.join(here, "plugins", "stock_investor")
+        mods = []
+        for name in ("data", "portfolio"):
+            key = f"_lens_stock_investor_{name}"
+            mod = _sys.modules.get(key)
+            if mod is None:
+                spec = _iu.spec_from_file_location(key, os.path.join(base, f"{name}.py"))
+                mod = _iu.module_from_spec(spec)
+                _sys.modules[key] = mod
+                spec.loader.exec_module(mod)
+            mods.append(mod)
+        return mods[0], mods[1]
 
     # -- conversation variables (UI: settings → plugins → 会话变量) ------------
     def _cmd_vars(self, payload: dict) -> dict:
@@ -1499,41 +1460,144 @@ class StudioSession:
         self.say("user", f"var_delete {name}")
         return self._ok(f"会话变量 **{name}** 已删除。")
 
+    # -- DSH plugin lifecycle (list / inspect / toggle / install / uninstall / reload / doctor / config) --
     def _cmd_plugins(self, payload: dict) -> dict:
         """List installed plugins (DSH-style capability packs)."""
         from .plugins import registry
         reg = registry()
-        return {"ok": True, "plugins": reg.listing(),
-                "errors": reg.load_errors(),
-                "spec": self.spec, "runs": self.runs}
+        return {
+            "ok": True,
+            "plugins": reg.listing(),
+            "widgets": reg.widgets(),
+            "commands": sorted(reg.commands().keys()),
+            "errors": reg.load_errors(),
+            "spec": self.spec,
+            "runs": self.runs,
+        }
 
     def _cmd_plugin_info(self, payload: dict) -> dict:
-        """One plugin's full manifest (dsh plugin inspect)."""
+        """One plugin's full manifest + effect ledger (dsh plugin inspect)."""
         from .plugins import registry
         name = str(payload.get("name") or "")
         reg = registry()
-        plug = reg.plugins.get(name)
-        if plug is None:
-            raise ValueError(f"未知插件 {name!r}；可用："
-                             f"{[p['name'] for p in reg.listing()]}")
-        return self._ok(plug.manifest)
+        try:
+            info = reg.inspect_plugin(name)
+        except KeyError:
+            raise ValueError(
+                f"未知插件 {name!r}；可用：{[p['name'] for p in reg.listing()]}"
+            ) from None
+        out = self._ok(info["manifest"])
+        out["plugin"] = info
+        return out
 
     def _cmd_plugin_toggle(self, payload: dict) -> dict:
         name = str(payload.get("name") or "")
         enabled = bool(payload.get("enabled"))
+        cascade = bool(payload.get("cascade"))
         from .plugins import registry
+        reg = registry()
         try:
-            registry().set_enabled(name, enabled)
+            changed = reg.set_enabled(name, enabled, cascade=cascade)
         except KeyError:
-            raise ValueError(f"未知插件 {name!r}；可用："
-                             f"{[p['name'] for p in registry().listing()]}")
+            raise ValueError(
+                f"未知插件 {name!r}；可用：{[p['name'] for p in reg.listing()]}"
+            ) from None
         self.say("user", f"plugin_toggle {name}={enabled}")
-        from .plugins import registry as _reg
-        plug = _reg().plugins[name]
-        note = (f"插件已{'启用' if enabled else '停用'}：**{name}**"
-                f"\n{plug.desc}" if enabled else
-                f"插件已停用：**{name}**（其工具在下次「运行」时不再可用）")
-        return self._ok(note)
+        plug = reg.plugins[name]
+        extra_note = f"（级联变更：{', '.join(changed)}）" if len(changed) > 1 else ""
+        note = (
+            f"插件已启用：**{name}**{extra_note}\n{plug.desc}"
+            if enabled
+            else f"插件已停用：**{name}**{extra_note}（其工具、模板与命令已通过 Effect 回滚卸载）"
+        )
+        out = self._ok(note)
+        out["changed"] = changed
+        out["plugins"] = reg.listing()
+        return out
+
+    def _cmd_plugin_install(self, payload: dict) -> dict:
+        """Install a ``.lenspkg``/``.zip`` (base64 upload or local path) or directory."""
+        import base64
+        from .plugins import registry
+        reg = registry()
+        b64 = payload.get("archive_b64")
+        local_path = str(payload.get("path") or "").strip()
+        filename = str(payload.get("filename") or "bundle.lenspkg")
+        if b64:
+            raw = base64.b64decode(str(b64))
+            info = reg.install(raw, filename=filename)
+        elif local_path:
+            info = reg.install(local_path)
+        else:
+            raise ValueError("plugin_install 需要 archive_b64（.lenspkg/.zip）或本地 path")
+        self.say("user", f"plugin_install {info['name']}@{info['version']}")
+        prov = info.get("provides") or {}
+        summary = (
+            f"已安装并激活插件：**{info['name']}** v{info['version']}（{info['effects']} 个可逆 Effect："
+            f"工具 {len(prov.get('tools', []))} / 节点 {len(prov.get('node_types', []))} / "
+            f"模板 {len(prov.get('templates', []))} / 命令 {len(prov.get('commands', []))}）。"
+        )
+        out = self._ok(summary)
+        out["plugin"] = info
+        out["plugins"] = reg.listing()
+        return out
+
+    def _cmd_plugin_uninstall(self, payload: dict) -> dict:
+        """Uninstall a user-installed plugin after reversing its Effect ledger."""
+        from .plugins import registry
+        name = str(payload.get("name") or "").strip()
+        cascade = bool(payload.get("cascade"))
+        if not name:
+            raise ValueError("plugin_uninstall 需要 name 字段")
+        reg = registry()
+        try:
+            res = reg.uninstall(name, cascade=cascade)
+        except KeyError:
+            raise ValueError(f"未知插件 {name!r}") from None
+        self.say("user", f"plugin_uninstall {name}")
+        out = self._ok(f"已卸载用户插件：**{name}**（所有注册项已逆序回滚）。")
+        out["result"] = res
+        out["plugins"] = reg.listing()
+        return out
+
+    def _cmd_plugin_reload(self, payload: dict) -> dict:
+        """Rescan all plugin directories and reload active packs."""
+        from .plugins import registry
+        reg = registry()
+        loaded = reg.reload()
+        self.say("user", "plugin_reload")
+        out = self._ok(f"已重新扫描并激活 {len(loaded)} 个插件：{', '.join(loaded) or '无'}。")
+        out["plugins"] = reg.listing()
+        out["errors"] = reg.load_errors()
+        return out
+
+    def _cmd_plugin_doctor(self, payload: dict) -> dict:
+        """Audit installed plugins (manifest refs, injects, template compilation)."""
+        from .plugins import registry
+        report = registry().doctor()
+        msg = (
+            f"插件体检通过：共检查 {report['checked']} 个插件，0 项异常。"
+            if report["ok"]
+            else f"插件体检发现 {len(report['issues'])} 项问题："
+            + "；".join(f"{x['plugin']}: {x['message']}" for x in report["issues"][:5])
+        )
+        out = self._ok(msg)
+        out["doctor"] = report
+        return out
+
+    def _cmd_plugin_config(self, payload: dict) -> dict:
+        """Update persisted per-plugin configuration."""
+        from .plugins import registry
+        name = str(payload.get("name") or "").strip()
+        patch = payload.get("config")
+        if not name or not isinstance(patch, dict):
+            raise ValueError("plugin_config 需要 name 和 config 对象")
+        cfg = registry().set_config(name, patch)
+        self.say("user", f"plugin_config {name}")
+        out = self._ok(f"已更新插件 **{name}** 的配置并热重激活。")
+        out["config"] = cfg
+        out["plugins"] = registry().listing()
+        return out
 
 def create_session(trace_dir: str | None = None) -> StudioSession:
     return StudioSession(trace_dir or os.environ.get("LENS_TRACE_DIR") or TRACE_DIR)

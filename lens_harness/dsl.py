@@ -516,7 +516,11 @@ def make_interrupt_node(*, question: str, payload: dict[str, Any] | None = None,
 
     def interrupt_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
         body = dict(payload or {})
-        body.setdefault("question", question)
+        rendered_q = _TEMPLATE_RE.sub(
+            lambda m: str(state[m.group(1)]) if m.group(1) in state else m.group(0),
+            question,
+        )
+        body.setdefault("question", rendered_q)
         return {
             "__interrupt__": {
                 "node": ctx.node,
@@ -744,6 +748,35 @@ def _build_condition(source: str, cond: str,
 # --------------------------------------------------------------------------
 # Compile
 # --------------------------------------------------------------------------
+def _parse_layout(raw: Any, nodes: dict[str, Any]) -> dict[str, list[float]]:
+    """Parse optional visual node coordinates ``spec._layout = {node: [x, y]}``.
+
+    Purely visual metadata forwarded into ``graph.snapshot()`` so Lens renders
+    the exact layout arranged in Builder. Unknown node keys are ignored gently
+    so chat-level node deletions never break a saved spec.
+    """
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise _err("_layout", "must be an object mapping node name -> [x, y]")
+    import math as _math
+
+    out: dict[str, list[float]] = {}
+    for k, val in raw.items():
+        if k not in nodes and k != "__end__":
+            continue
+        if (
+            isinstance(val, (list, tuple))
+            and len(val) >= 2
+            and isinstance(val[0], (int, float))
+            and isinstance(val[1], (int, float))
+            and _math.isfinite(val[0])
+            and _math.isfinite(val[1])
+        ):
+            out[str(k)] = [round(float(val[0]), 1), round(float(val[1]), 1)]
+    return out
+
+
 def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 spec_dir: str | None = None,
                 trace_dir: str = "traces") -> StateGraph:
@@ -784,6 +817,7 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
     nodes: dict[str, dict[str, Any]] = spec.get("nodes") or {}
     if not isinstance(nodes, dict) or not nodes:
         raise _err("nodes", "declare at least one node")
+    graph.layout = _parse_layout(spec.get("_layout"), nodes)
 
     for node_name, cfg in nodes.items():
         path = f"nodes.{node_name}"
@@ -810,9 +844,11 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 system += (f"\n\n可用工具：{listing}。"
                            f"需要调用时，在回复里写一行 TOOL: 工具名 | 参数。")
             max_steps = int(cfg.get("max_steps", MAX_STEPS_DEFAULT))
+            answer_channel = str(cfg.get("answer_channel", "answer"))
             schemas = _openai_tool_schemas(tools) if (tools and tool_mode == "native") else None
             graph.add_node(node_name, make_llm_node(
                 llm, system=system, max_steps=max_steps,
+                answer_channel=answer_channel,
                 tool_mode=tool_mode, tool_schemas=schemas,
             ), **_kw)
         elif ntype == "tool_loop":

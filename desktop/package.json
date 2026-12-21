@@ -1,0 +1,19 @@
+{
+  "name": "lens-harness-desktop",
+  "productName": "lens-harness",
+  "version": "0.1.0",
+  "private": true,
+  "description": "lens-harness desktop — a visual agent orchestration workbench (Electron + local Python kernel)",
+  "main": "main.js",
+  "author": "lens-harness contributors",
+  "license": "MIT",
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "start": "electron .",
+    "dist": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "38.2.0"
+  }
+}

@@ -7,6 +7,7 @@ mkdir -p \
   "$(dirname "${LENS_KB_PATH:-/data/kb/kb.json}")" \
   "$(dirname "${LENS_KG_PATH:-/data/kg/kg.json}")" \
   "$(dirname "${LENS_VARS_PATH:-/data/vars/vars.json}")" \
+  "$(dirname "${LENS_STOCK_PORTFOLIO_PATH:-/data/stock/portfolio.json}")" \
   "${LENS_PLUGIN_PATH:-/data/plugins}"
 
 # Default mode or explicit `serve`: start the web workbench + trace server.
@@ -32,7 +33,7 @@ fi
 
 # Direct lens_harness CLI subcommands (`docker compose run --rm lens eval ...`).
 case "$1" in
-  run|show|dag|summary|checkpoints|state|watch|diff|eval)
+  run|show|dag|summary|checkpoints|state|watch|diff|eval|plugin)
     exec python3 -m lens_harness "$@"
     ;;
 esac

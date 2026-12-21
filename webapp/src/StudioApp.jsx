@@ -4,6 +4,7 @@ import { Ic, PrismMark } from './icons.jsx'
 import { toolLib, saveToolLib } from './tool-lib.js'
 import SettingsDialog from './SettingsDialog.jsx'
 import MonacoEditor from './MonacoEditor.jsx'
+import { StockDeskCard, StockScreenerCard } from './StockWidgets.jsx'
 
 /* Studio React port of web/studio.html. Same wire protocol (POST /api/studio),
    same feature surface: tonal sidebar (templates / runs / my orchestrations /
@@ -28,9 +29,11 @@ const TPL_ICON = {
   retry_loop: 'refresh-cw',
   fallback: 'shield',
   debate: 'scale',
+  stock_invest_desk: 'scale',
+  stock_screener: 'compass',
 }
 
-const FEATURED_TPLS = ['llm_tool_loop', 'approval', 'kb_rag', 'reflection']
+const FEATURED_TPLS = ['stock_invest_desk', 'stock_screener', 'llm_tool_loop', 'kb_rag']
 
 async function api(payload) {
   const r = await fetch('/api/studio', {
@@ -79,6 +82,7 @@ export default function StudioApp() {
   const [model, setModel] = useState('')
   const [lastTrace, setLastTrace] = useState(null)
   const [lensHidden, setLensHidden] = useState(false)
+  const [lensLoading, setLensLoading] = useState(false)
   const [runId, setRunId] = useState('')
   const [busy, setBusy] = useState(false)
   const lensFrame = useRef(null)
@@ -133,6 +137,7 @@ export default function StudioApp() {
     if (res.trace && res.trace !== lastTrace) {
       setLastTrace(res.trace)
       setLensHidden(false)
+      setLensLoading(true)
       setBuilderMode(false)
       setRunId(res.run_id || '')
       if (lensFrame.current) {
@@ -213,6 +218,10 @@ export default function StudioApp() {
   useEffect(() => {
     const handler = (ev) => {
       const d = ev.data || {}
+      if (d.type === 'lens:ready') {
+        setLensLoading(false)
+        return
+      }
       if (d.type === 'lens:needSpec') {
         api({ cmd: 'get_spec' }).then((res) => {
           const fr = lensFrame.current
@@ -222,6 +231,8 @@ export default function StudioApp() {
               spec: {
                 name: res.spec.name, nodes: res.spec.nodes, edges: res.spec.edges || {},
                 entry: res.spec.entry, input: res.input || {},
+                state: res.spec.state, real_llm: res.spec.real_llm,
+                _layout: res.spec._layout,
                 tools: res.spec.tools, llm: res.spec.llm,
               },
             }, '*')
@@ -328,7 +339,13 @@ export default function StudioApp() {
   }, [busy, input, add, sendRaw])
 
   const pickTemplate = useCallback((tp) => {
-    setInput(tp.input && Object.keys(tp.input).length ? JSON.stringify(tp.input) : '')
+    const inp = tp.input || {}
+    const keys = Object.keys(inp)
+    if (keys.length === 1 && keys[0] === 'question' && typeof inp.question === 'string') {
+      setInput(inp.question)
+    } else {
+      setInput(keys.length ? JSON.stringify(inp) : '')
+    }
     setCurTplName(tp.name)
     sendRaw([JSON.stringify({ cmd: 'init', template: tp.name })])
   }, [sendRaw])
@@ -464,9 +481,21 @@ export default function StudioApp() {
     </div>
   )
 
+  const analyzeStockInDesk = useCallback((ticker, name) => {
+    setCurTplName('stock_invest_desk')
+    const query = `${name || ticker} (${ticker}) 稳健`
+    sendRaw([
+      JSON.stringify({ cmd: 'init', template: 'stock_invest_desk' }),
+      JSON.stringify({ cmd: 'run', input: query }),
+    ], { quiet: true })
+  }, [sendRaw])
+
   const Msg = ({ m }) => {
     const cls = 'msg ' + m.role + (m.error ? ' error' : '') + (m.quiet ? ' quiet' : '') + (m.hero ? ' hero' : '')
-    const parts = renderMsgText(m.text)
+    const st = m.run && m.run.state
+    const isStockDesk = Boolean(st && st.operation_plan && st.analyst_signals)
+    const isStockScreener = Boolean(st && Array.isArray(st.ranked_stocks) && st.ranked_stocks.length > 0)
+    const parts = (isStockDesk || isStockScreener) && !m.decision ? [] : renderMsgText(m.text)
     if (m.quiet) {
       return (
         <div className={cls} data-i18n-msg="quiet">
@@ -483,6 +512,8 @@ export default function StudioApp() {
           </div>
         )}
         <div className="msg-content">
+          {isStockDesk && <StockDeskCard state={st} zh={zh} api={api} />}
+          {isStockScreener && <StockScreenerCard state={st} zh={zh} onAnalyze={analyzeStockInDesk} api={api} />}
           {parts.map((p, i) => p.pre
             ? <pre key={i}>{p.pre}</pre>
             : <span key={i} dangerouslySetInnerHTML={{ __html: p.html }} />)}
@@ -655,6 +686,7 @@ export default function StudioApp() {
     setSettingsOpen(true)
     setLlmStatus({ text: '', ok: false })
     initModelRow()
+    openPlugins()
     setSettingsPane('paneModel')
   }
 
@@ -689,7 +721,7 @@ export default function StudioApp() {
     } catch (e) {}
   }, [])
 
-  /* plugins + KB / KG / Vars pane */
+  /* plugins + KB / KG / Vars / Paper Portfolio pane */
   const [plugins, setPlugins] = useState({ plugins: [], errors: [], widgets: [] })
   const [kb, setKb] = useState(null)
   const [kbForm, setKbForm] = useState(null)
@@ -697,22 +729,39 @@ export default function StudioApp() {
   const [kgForm, setKgForm] = useState(null)
   const [cv, setCv] = useState(null)
   const [cvForm, setCvForm] = useState(null)
+  const [portfolio, setPortfolio] = useState(null)
+  const [portForm, setPortForm] = useState(null)
 
   const openPlugins = useCallback(async () => {
     try {
       const res = await api({ cmd: 'plugins' })
       setPlugins(res)
-      const kbRes = await api({ cmd: 'kb_docs' })
-      setKb(kbRes)
-      const kgRes = await api({ cmd: 'kg_triples' })
-      setKg(kgRes)
+      const cmds = new Set(res.commands || [])
+      if (cmds.has('kb_docs')) {
+        const kbRes = await api({ cmd: 'kb_docs' })
+        setKb(kbRes && kbRes.ok !== false ? kbRes : null)
+      } else {
+        setKb(null)
+      }
+      if (cmds.has('kg_triples')) {
+        const kgRes = await api({ cmd: 'kg_triples' })
+        setKg(kgRes && kgRes.ok !== false ? kgRes : null)
+      } else {
+        setKg(null)
+      }
       const cvRes = await api({ cmd: 'vars' })
       setCv(cvRes)
+      if (cmds.has('portfolio_status')) {
+        const portRes = await api({ cmd: 'portfolio_status' })
+        setPortfolio(portRes && portRes.portfolio ? portRes.portfolio : null)
+      } else {
+        setPortfolio(null)
+      }
     } catch (e) {}
   }, [])
 
   useEffect(() => {
-    if (settingsPane === 'panePlugins') openPlugins()
+    if (settingsPane === 'panePlugins' || settingsPane === 'paneGeneral' || String(settingsPane).startsWith('plugin:')) openPlugins()
     if (settingsPane === 'paneTools') refreshTools()
   }, [settingsPane, openPlugins, refreshTools])
 
@@ -752,9 +801,17 @@ export default function StudioApp() {
           <button className="hdr-btn" onClick={openEval} title={zh ? '对当前编排跑批量回归用例' : 'Run batch regression eval cases'}>
             <Ic name="check" size={14} /> <span>{zh ? '回归' : 'Eval'}</span>
           </button>
-          <a className="hdr-link" href="/lens" title="Lens trace viewer">
-            <Ic name="eye" size={14} /> <span>Lens</span>
-          </a>
+          {(() => {
+            const latestRun = runId || (curRuns && curRuns.length ? (curRuns[curRuns.length - 1].run_id || curRuns[curRuns.length - 1].id) : '')
+            const lensHref = latestRun
+              ? '/lens?studio=' + encodeURIComponent(latestRun)
+              : '/lens?studio=latest'
+            return (
+              <a className="hdr-link" href={lensHref} title={zh ? '在 Lens 中打开当前对话的流程图' : 'Open current conversation graph in Lens'}>
+                <Ic name="eye" size={14} /> <span>Lens</span>
+              </a>
+            )
+          })()}
           {(curRuns || []).length >= 2 && (() => {
             const a = curRuns[curRuns.length - 2].run_id || curRuns[curRuns.length - 2].id
             const b = curRuns[curRuns.length - 1].run_id || curRuns[curRuns.length - 1].id
@@ -1226,13 +1283,35 @@ export default function StudioApp() {
               </div>
               <div className="iframe-wrap">
                 {resizing && <div className="drag-shield" />}
+                {lensLoading && !builderMode && (
+                  <div className="lens-pane-loader" role="status">
+                    <div className="lp-prism-stage" aria-hidden="true">
+                      <div className="lp-beam" />
+                      <svg className="lp-prism" viewBox="0 0 64 58">
+                        <defs>
+                          <linearGradient id="lpPrismG" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0%" stopColor="rgba(233,237,243,0.25)" />
+                            <stop offset="100%" stopColor="rgba(90,185,252,0.38)" />
+                          </linearGradient>
+                        </defs>
+                        <polygon points="32,4 58,52 6,52" fill="url(#lpPrismG)" stroke="#5ab9fc" strokeWidth="2.2" />
+                        <polygon points="32,10 51,48 13,48" fill="none" stroke="rgba(255,255,255,0.78)" strokeWidth="1" />
+                      </svg>
+                      <div className="lp-spectrum" />
+                    </div>
+                    <span>{zh ? '正在折射当前对话流程图…' : 'Refracting conversation graph…'}</span>
+                  </div>
+                )}
                 <iframe
                   id="lens"
                   ref={lensFrame}
                   title="lens trace view"
                   onLoad={() => {
                     if (builderMode && lensFrame.current) {
+                      setLensLoading(false)
                       try { lensFrame.current.contentWindow.postMessage({ type: 'lens:openBuilder' }, '*') } catch (e) {}
+                    } else {
+                      setTimeout(() => setLensLoading(false), 1200)
                     }
                   }}
                 />
@@ -1360,13 +1439,13 @@ export default function StudioApp() {
       {settingsOpen && (
         <SettingsDialog
           {...{
-            t, zh, esc, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm, kg, kgForm, cv, cvForm,
+            t, zh, esc, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm, kg, kgForm, cv, cvForm, portfolio, portForm,
             provider, model, llmProviders, llmProvider, llmModel, llmKey, llmBaseUrl, llmStatus, realLlm,
             toolName, toolDesc, toolCode, toolStatus, toolLibState, specTools,
-            setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm, setCv, setCvForm,
+            setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm, setCv, setCvForm, setPortfolio, setPortForm,
             setProvider, setModel, setLlmProvider, setLlmModel, setLlmKey, setLlmBaseUrl, setLlmStatus, setRealLlm,
             setToolName, setToolDesc, setToolCode, setToolStatus, setToolLibState, setSpecTools,
-            api, sendRaw, add, openPlugins, refreshTools, setSettingsOpen,
+            api, sendRaw, add, openPlugins, refreshTools, refreshTemplates: buildTemplateButtons, setSettingsOpen,
           }}
         />
       )}

@@ -28,8 +28,18 @@ REF_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 
 
 def _kg_path() -> str:
-    return os.environ.get("LENS_KG_PATH") or os.path.join(
-        os.path.expanduser("~"), ".lens-kg", "kg.json")
+    env = os.environ.get("LENS_KG_PATH")
+    if env:
+        return env
+    try:
+        from lens_harness.plugins import _REG
+        if _REG is not None:
+            cfg_p = str(_REG.get_config("knowledge-graph").get("kg_path") or "").strip()
+            if cfg_p:
+                return os.path.expanduser(cfg_p)
+    except Exception:
+        pass
+    return os.path.join(os.path.expanduser("~"), ".lens-kg", "kg.json")
 
 
 def _load() -> dict:
@@ -168,3 +178,43 @@ def make_kg(op="query", subj=None, rel=None, obj=None,
 
     kg_node.__name__ = f"kg_{op}_node"
     return kg_node
+
+
+# ---------------------------------------------------------------------------
+# DSH Plugin Commands (Studio RPC extension point — decoupled from studio.py)
+# ---------------------------------------------------------------------------
+def cmd_kg_triples(payload: dict, session) -> dict:
+    db = _load()
+    ents: dict[str, int] = {}
+    for t in db["triples"]:
+        ents[t["s"]] = ents.get(t["s"], 0) + 1
+        ents[t["o"]] = ents.get(t["o"], 0) + 1
+    return {
+        "ok": True,
+        "triples": db["triples"],
+        "entities": sorted(ents),
+        "spec": session.spec,
+        "runs": session.runs,
+    }
+
+
+def cmd_kg_add(payload: dict, session) -> dict:
+    s = str(payload.get("subj") or "").strip()
+    r = str(payload.get("rel") or "").strip()
+    o = str(payload.get("obj") or "").strip()
+    if not (s and r and o):
+        raise ValueError("kg_add 需要 subj、rel、obj 三个字段（主体、关系、客体）")
+    tool_add(f"{s} | {r} | {o}")
+    session.say("user", f"kg_add {s} | {r} | {o}")
+    return session._ok(f"已写入图谱：**{s} --[{r}]--> {o}**。")
+
+
+def cmd_kg_delete(payload: dict, session) -> dict:
+    s = str(payload.get("subj") or "")
+    r = str(payload.get("rel") or "")
+    o = str(payload.get("obj") or "")
+    if not (s and r and o):
+        raise ValueError("kg_delete 需要 subj、rel、obj 三个字段")
+    tool_forget(f"{s} | {r} | {o}")
+    session.say("user", f"kg_delete {s} | {r} | {o}")
+    return session._ok(f"已从图谱删除：**{s} --[{r}]--> {o}**。")

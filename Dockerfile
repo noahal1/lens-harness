@@ -17,6 +17,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     LENS_KB_PATH=/data/kb/kb.json \
     LENS_KG_PATH=/data/kg/kg.json \
     LENS_VARS_PATH=/data/vars/vars.json \
+    LENS_STOCK_PORTFOLIO_PATH=/data/stock/portfolio.json \
     LENS_PLUGIN_PATH=/data/plugins
 
 WORKDIR /app
@@ -24,7 +25,7 @@ WORKDIR /app
 # Non-root runtime user owning /app and /data.
 RUN groupadd --gid 1000 lens \
     && useradd --uid 1000 --gid 1000 --create-home --shell /bin/sh lens \
-    && mkdir -p /data/traces/studio /data/kb /data/kg /data/vars /data/plugins \
+    && mkdir -p /data/traces/studio /data/kb /data/kg /data/vars /data/stock /data/plugins \
     && chown -R lens:lens /app /data
 
 # Application code, built frontend bundles, showcase site, examples, and pinned traces.

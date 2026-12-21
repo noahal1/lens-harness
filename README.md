@@ -9,7 +9,7 @@
 [![Python](https://img.shields.io/badge/python-3.12%2B-blue)](https://www.python.org)
 [![License](https://img.shields.io/badge/license-MIT-green)](#license)
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-brightgreen)](#它能做什么)
-[![Tests](https://img.shields.io/badge/tests-167%20passing-brightgreen)](#测试)
+[![Tests](https://img.shields.io/badge/tests-170%20passing-brightgreen)](#测试)
 [![Docker](https://img.shields.io/badge/docker-compose%20ready-2496ED)](#docker-编排部署)
 [![Design](https://img.shields.io/badge/design-DESIGN.md-blue)](DESIGN.md)
 
@@ -90,6 +90,24 @@ python3 -m lens_harness serve traces/r_c22281d6.jsonl --port 8000
 
 > Windows 上将 `python3` 换成 `py -3.13`。
 
+### Windows 桌面应用（Electron，免安装 Python/Node）
+
+`desktop/` 把内核、Studio / Docs 页面、概览页、演示 trace 和一个嵌入式
+Python 一起打成可双击运行的桌面应用（一个普通文件夹，非安装器）：
+
+```bash
+cd desktop
+npm install --ignore-scripts
+npm run setup      # 下载 Electron 38 与嵌入式 Python 到 desktop/.cache/
+npm run dist       # 生成 desktop/dist/lens-harness-win32-x64/
+```
+
+产物 `desktop/dist/lens-harness-win32-x64/lens-harness.exe` 启动后会自动拉起本地
+内核（随机回环端口）、打开 Studio 窗口，数据与日志放在
+`%APPDATA%/lens-harness-desktop/`（`data/` 与 `logs/`），不写安装目录。
+沙箱/无界面环境可用 `--self-test --self-test-out <file>` 做无窗口自检。
+细节见 [desktop/README.md](desktop/README.md)。
+
 ### Docker Compose 一键启动
 
 ```bash
@@ -169,14 +187,15 @@ spec 问题（未知类型、非法 `tool_mode`、边指向幽灵节点、无法
 | `save_orchestration {name, desc}` | 保存到 `<trace_dir>/saved/`；支持导出/导入整份 spec |
 | `load_spec {spec}` | 整替换当前编排（画布「应用到编排」走的就是它） |
 | `add_tool / remove_tool / list_tools / generate_tool_code` | 注册、管理或让模型生成自定义工具代码 |
-| `kb_docs / kb_write / kb_delete` | 管理本地知识库文档（设置 → 插件可可视化操作） |
+| `kb_docs / kb_write / kb_search / kb_import / kb_delete` | 管理本地知识库文档、BM25 检索与 Markdown 导入 |
 | `kg_triples / kg_add / kg_delete` | 管理本地知识图谱三元组 |
+| `portfolio_status / portfolio_trade / portfolio_reset` | 查看与管理 `stock-investor` 本地模拟投资组合 |
 | `vars / var_set / var_delete` | 管理跨次运行的 `memory` 会话变量 |
 | `set_llm {provider, model, key, base_url}` | 配置模型厂商（支持自定义 OpenAI 兼容端点） |
 
 **自然输入**：输入框直接打「帮我算 17*23」，纯文本自动落到第一个未被写入的字符串通道，不用手写 JSON。
 
-**拖拽画布编辑器（Builder）**：点击 Lens 面板的「编排」或侧栏「直接编辑」打开画布，支持 9 种节点卡片（含 `memory` 与 `kg`）、端口拖拽连线、**`自动排版`**（BFS 拓扑分层）、**`校验`**（联动 `validate_spec` 在画布上标红出错节点）、**`导入` / `导出`** `.json` 文件，以及 `llm` 节点的 `tool_mode`（`text` / `native`）切换。
+**拖拽画布编辑器（Builder）**：点击 Lens 面板的「编排」或侧栏「直接编辑」打开画布，与 Lens 流程图共用同一套对称 DAG 布局引擎（打开自动适配全图，支持滚轮缩放与空白处拖拽平移），手工拖拽的节点位置随 `spec._layout` 持久化并与 Lens 流程图 1:1 同步；支持 9 种内置与插件节点卡片、端口拖拽连线、**`自动排版`**（一键重置对称布局）、**`校验`**（联动 `validate_spec` 标红出错节点）、**`导入` / `导出`** `.json` 文件，以及 `llm` 节点的 `tool_mode`（`text` / `native`）切换。
 
 ### 模型配置与 key 持久化
 
@@ -204,6 +223,8 @@ spec 问题（未知类型、非法 `tool_mode`、边指向幽灵节点、无法
 | `debate` | 多 agent 辩论 | 正反方真 LLM 节点交替立论与反驳，条件边控制轮数 |
 | `retry_loop` | 重试循环 | 节点失败自动重试（最多 3 次），耗尽走放弃分支 |
 | `fallback` | 降级兜底 | 主链路失败自动切到备用链路，保证有输出 |
+| `stock_invest_desk` *(插件)* | AI 投资决策台 | 融合 AI Hedge Fund × TradingAgents：4 席位分析师并行研判 → 多空研究员并行辩论 → 风控官 ATR 仓位/止损测算 → 组合经理签发操作指南 → 人工审批模拟下单 |
+| `stock_screener` *(插件)* | 多因子智能选股 | 支持 A 股 / 美股高股息、低估值、成长、动量、质量与均衡筛选，Top 3 多空复核并输出配置指南 |
 
 ---
 
@@ -301,18 +322,25 @@ key 从 `<PROVIDER>_API_KEY` 读取，回落 `LENS_LLM_API_KEY` / `OPENAI_API_KE
 
 ---
 
-## 插件与自定义
+## 插件与自定义（DSH 能力包架构）
 
-`lens_harness/plugins.py` 支持三种插件（每个目录含 `plugin.json`；发现路径：内置 `lens_harness/plugins/`、`~/.lens-plugins/`、`$LENS_PLUGIN_PATH`，单个坏插件不拖垮启动）：
+`lens_harness/plugins.py` 参考 **DeepSeek Harness（DSH）** 插件模型实现零依赖能力包体系：
+
+- **4 路插件发现**：随库内置 `lens_harness/plugins/`、用户目录 `~/.lens-plugins/`、`$LENS_PLUGIN_PATH`，以及标准 Python 包的 `importlib.metadata.entry_points(group="lens_harness.plugins")`；支持目录、`pip` 包和 `.lenspkg`（含 SHA-256 清单与 Zip-Slip 校验的 zip 包）三种分发形态。
+- **统一可逆 Effect 账本 + `PluginContext`**：既支持 `plugin.json` 声明式注册（`tools` / `node_types` / `templates` / `commands` / `hooks` / `ui` / `config_schema`），也支持命令式入口 `entry: "python:mod.py:setup"` 接收 `PluginContext`；每条注册都记入可逆 `Effect`，停用/卸载按 LIFO 逆序回滚，半途激活失败自动事务回滚。
+- **依赖图保护**：`inject` 两阶段拓扑激活；停用或卸载被其他活跃插件依赖的能力时默认拒绝并提示依赖方（传 `cascade=True` / `--cascade` 才级联停用）。
+- **完全解耦的插件命令**：`local-kb`（`kb_*`）、`knowledge-graph`（`kg_*`）、`stock-investor`（`portfolio_*`）均通过 `commands` 自行注册 Studio RPC 命令，停用即卸载。
+- **DSH CLI 与 Studio 管理**：命令行 `python3 -m lens_harness plugin list | inspect | enable | disable | pack | install | uninstall | doctor`，或在 Studio「设置 → 插件」直接上传 `.lenspkg`/`.zip` 安装、重扫、体检、查看 Effect 账本与卸载用户插件。
 
 | kind | 提供什么 | 内置示例 |
 | --- | --- | --- |
-| `tool` | 能力工具并入工具表 | `kb`（本地知识库 + 派生双链图谱）、`kg`（三元组知识图谱）、`web_search`、`clock` |
-| `widget` | UI 侧栏小部件 | `clock` |
-| `node` | 自定义节点类型 | `shout`、`kg`（`op: "add" \| "query"`） |
+| `capability` | 能力工具、自定义节点与工作流模板（`templates`） | `stock-investor`（AI 选股与投研决策台）、`kb`（本地知识库 + 双链图谱）、`kg`（三元组知识图谱）、`web_search`、`clock` |
+| `ui` | UI 侧栏小部件 | `clock` |
+| `node` | 自定义节点类型 | `shout`、`kg`（`op: "add" \| "query"`）、`stock_agent` |
 
+- **AI 股票投研插件（`stock-investor`）**：零外部依赖，参考 AI Hedge Fund 与 TradingAgents 架构，提供 `stock_quote` / `stock_technicals` / `stock_fundamentals` / `stock_screen` / `stock_plan` / `portfolio_show` / `portfolio_trade` 7 个工具、`stock_agent` 节点以及 `stock_invest_desk` / `stock_screener` 两大模板。联网时自动抓取 A 股（腾讯/东方财富）与美股（Yahoo Finance）行情，离线或设置 `LENS_STOCK_OFFLINE=1` 时平滑降级至内置离线研究快照并显式标注数据源；模拟持仓存 `LENS_STOCK_PORTFOLIO_PATH`（默认 `~/.lens-stock/portfolio.json`，Docker 中挂载至 `/data/stock/portfolio.json`），可在 Studio 设置 → 插件面板实时查看持仓与浮盈亏（仅供量化研究与模拟演练，非投资建议）。
 - **自定义工具与内联代码**：Studio 设置里可填写描述让模型自动生成工具函数体，或直接在 Monaco 编辑器（自托管于 `lens_harness/web/vendor/monaco/`，无 CDN，缺失时自动降级 textarea）手写 Python / JSON。
-- **本地知识库 & 图谱**：`kb` 存 `LENS_KB_PATH`（默认 `~/.lens-kb/kb.json`，支持 `[[Target]]` 派生双链图谱）；`kg` 存 `LENS_KG_PATH`（默认 `~/.lens-kg/kg.json`）；均在 Studio 设置里提供可视化管理界面。
+- **本地知识库 & 图谱**：`kb` 存 `LENS_KB_PATH`（默认 `~/.lens-kb/kb.json`，原子写盘 + 线程锁），支持中英文 BM25 分块检索、`kb_read` 全文与反链读取、`#tag` 标签过滤、`.md/.txt` 批量导入（可选按 `##` 拆篇）以及 `[[Target]]` 派生双链图谱与悬空链接一键补写；`kg` 存 `LENS_KG_PATH`（默认 `~/.lens-kg/kg.json`）；均在 Studio 设置里提供可视化管理界面。
 
 ---
 
@@ -338,14 +366,15 @@ lens-harness/
 │   ├── serve.py               # SSE /events、/studio、/overview/、/lens、/compare、/api/diff
 │   ├── render.py              # 终端纯函数渲染器
 │   ├── llm.py                 # MockLLM / RecordingLLM / OpenAICompatibleLLM（含 native tool_calls）
-│   ├── plugins.py             # 插件注册表 + plugins/（kb、kg、web_search、clock、shout）
+│   ├── plugins.py             # 插件注册表（支持工具/节点/模板/Hook）+ plugins/（stock_investor、kb、kg、web_search、clock、shout）
 │   ├── cli.py                 # run / show / dag / summary / checkpoints / state / watch / diff / eval / serve
 │   └── web/                   # index.html（Lens + Builder）、compare.html、monaco.js、vendor/monaco/
 ├── webapp/                    # React + Radix Themes 前端源码（Studio / Docs）与预构建 dist/
+├── desktop/                   # Electron 桌面封装（main.js、launcher.py、setup/build 脚本）
 ├── site/                      # 独立产品概览页（挂载于 /overview/，可单独静态托管）
 ├── examples/                  # Python 与 JSON spec 示例
 ├── traces/                    # 3 份固定演示 trace（供开箱即用与测试复现）
-├── tests/                     # 10 套纯标准库契约测试（167 项）
+├── tests/                     # 10 套纯标准库契约测试（182 项）
 └── DESIGN.md                  # 架构与契约设计文档
 ```
 
@@ -355,6 +384,7 @@ lens-harness/
 | --- | --- |
 | `run <mod:attr> --input JSON` | 跑 Python 示例（或 `--graph spec.json` 跑 JSON 编排），写 trace 并渲染 |
 | `eval <spec.json> <cases.json>` | 批量跑回归用例集并校验断言（全过 0 / 失败 1） |
+| `plugin <list\|inspect\|enable\|disable\|pack\|install\|uninstall\|doctor>` | DSH 风格插件包打包、安装、启停、Effect 账本检查与体检 |
 | `show <trace>` | 渲染整份 trace（`--no-tokens/--no-state/--no-diff` 裁剪视图） |
 | `dag <trace>` | 打印 checkpoint DAG |
 | `summary / checkpoints / state` | 按事件类型计数 / 列 checkpoint / 查看某一步完整状态 |
@@ -427,7 +457,7 @@ docker compose --profile build run --rm webapp-build
 
 ## 测试
 
-全仓 10 套纯标准库测试（共 **167 项**，无需 pytest）：
+全仓 10 套纯标准库测试（共 **170 项**，无需 pytest）：
 
 ```bash
 python3 -m tests.test_kernel        # 30 项：内核 BSP / reducer / checkpoint / follow_trace
@@ -438,7 +468,7 @@ python3 -m tests.test_dsl           # 29 项：JSON DSL / 内联代码 / native 
 python3 -m tests.test_studio        # 39 项：Studio 命令 / fork / eval / validate_spec / 动态 /api/diff
 python3 -m tests.test_runs          #  5 项：runs.py 唯一执行入口契约
 python3 -m tests.test_single_runner #  3 项：单一 runner 回归
-python3 -m tests.test_plugins       #  7 项：插件注册与加载
+python3 -m tests.test_plugins       # 10 项：插件注册 / 知识图谱 / 知识库中英文 BM25 分块检索与导入
 python3 -m tests.test_plugins_mode  #  5 项：插件开关与隔离
 ```
 

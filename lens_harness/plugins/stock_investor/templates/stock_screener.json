@@ -1,0 +1,64 @@
+{
+  "cat": "股票投研",
+  "desc": "多因子智能选股（A股/美股）：按高股息/低估值/成长/动量/质量/均衡策略打分排序，对 Top 3 做多空交叉复核并输出配置与风控指南",
+  "desc_en": "Multi-factor stock screener (CN/US): scores candidates across value, quality, growth, technical & safety factors, debates Top 3, and outputs an allocation guide.",
+  "input": {"question": "高股息 A股 前5"},
+  "name": "stock-screener",
+  "state": {
+    "question": "str",
+    "screen_params": "dict[str, Any]",
+    "candidates": ["list[str]", "overwrite"],
+    "kb_context": ["list[dict]", "overwrite"],
+    "kb_archived": "dict[str, Any]",
+    "ranked_stocks": ["list[dict]", "overwrite"],
+    "debate_notes": "str",
+    "report": "str",
+    "answer": "str",
+    "steps": "int",
+    "messages": ["list[dict[str, str]]", "add"],
+    "log": ["list[str]", "add"]
+  },
+  "nodes": {
+    "universe_fetch": {
+      "type": "stock_agent",
+      "role": "universe_fetch",
+      "kind": "tool",
+      "desc": "解析选股风格（高股息/低估值/成长/动量/质量）与市场范围，构建候选池"
+    },
+    "factor_screen": {
+      "type": "stock_agent",
+      "role": "factor_screen",
+      "kind": "tool",
+      "desc": "计算估值/质量/成长/技术/安全五维因子并输出综合排名"
+    },
+    "shortlist_debate": {
+      "type": "stock_agent",
+      "role": "shortlist_debate",
+      "kind": "llm",
+      "desc": "对 Top 3 入选标的进行多空逻辑复核、择时评估与行业分散度检查"
+    },
+    "pick_report": {
+      "type": "stock_agent",
+      "role": "pick_report",
+      "kind": "llm",
+      "desc": "生成多因子选股榜单、仓位配置建议与止损纪律指南"
+    }
+  },
+  "real_llm": {
+    "shortlist_debate": {
+      "answer_channel": "debate_notes",
+      "system": "你是股票多空复核研究员。结合对话中的多因子选股结果，对前 3 只标的逐一给出多头亮点、空头风险与择时建议，并评估行业分散度。"
+    },
+    "pick_report": {
+      "answer_channel": "report",
+      "system": "你是量化投资顾问。整理选股榜单与多空复核要点，输出一份清晰的 Markdown 选股与分批配置指南（含风控纪律），末尾注明「非投资建议，仅供研究与模拟参考」。"
+    }
+  },
+  "entry": "universe_fetch",
+  "edges": {
+    "universe_fetch": "factor_screen",
+    "factor_screen": "shortlist_debate",
+    "shortlist_debate": "pick_report",
+    "pick_report": "__end__"
+  }
+}

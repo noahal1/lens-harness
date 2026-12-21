@@ -80,7 +80,13 @@ class ConditionalEdge:
 class StateGraph:
     """Builder for a Pregel-style graph over one state schema."""
 
-    def __init__(self, schema: type, *, name: str = "graph") -> None:
+    def __init__(
+        self,
+        schema: type,
+        *,
+        name: str = "graph",
+        layout: Mapping[str, Sequence[float]] | None = None,
+    ) -> None:
         self.schema = schema
         self.name = name
         self.nodes: dict[str, Node] = {}
@@ -88,6 +94,11 @@ class StateGraph:
         self.conditional: dict[str, ConditionalEdge] = {}
         self.entry: str | None = None
         self._channels: dict[str, Channel] | None = None
+        self.layout: dict[str, list[float]] = {
+            str(k): [round(float(v[0]), 1), round(float(v[1]), 1)]
+            for k, v in (layout or {}).items()
+            if isinstance(v, (list, tuple)) and len(v) >= 2
+        }
 
     # -- declaration -------------------------------------------------------
     def add_node(
@@ -205,6 +216,11 @@ class StateGraph:
                 {"name": c.name, "reducer": c.reducer_name}
                 for c in (self._channels or {}).values()
             ],
+            **(
+                {"layout": {k: list(v) for k, v in self.layout.items()}}
+                if self.layout
+                else {}
+            ),
         }
 
 

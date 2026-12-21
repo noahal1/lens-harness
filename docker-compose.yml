@@ -28,6 +28,8 @@ services:
       LENS_KB_PATH: /data/kb/kb.json
       LENS_KG_PATH: /data/kg/kg.json
       LENS_VARS_PATH: /data/vars/vars.json
+      LENS_STOCK_PORTFOLIO_PATH: /data/stock/portfolio.json
+      LENS_STOCK_OFFLINE: "${LENS_STOCK_OFFLINE:-0}"
       LENS_PLUGIN_PATH: /data/plugins
       # Optional LLM provider config (leave empty to run offline with MockLLM)
       LENS_LLM: "${LENS_LLM:-}"

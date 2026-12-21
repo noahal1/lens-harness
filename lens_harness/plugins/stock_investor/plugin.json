@@ -1,0 +1,48 @@
+{
+  "name": "stock-investor",
+  "kind": "capability",
+  "version": "1.2.0",
+  "desc": "AI 股票投研与选股插件（融合 AI Hedge Fund × TradingAgents 架构）：内置多因子选股（stock_screener）与四维并行分析师 + 多空辩论 + 风控测算 + 人工审批模拟下单（stock_invest_desk）两大模板，支持双向联动本地知识库（分析前调取历史研报/调研笔记，分析后自动带 [[双链]] 知识入库）与本地模拟组合交易台",
+  "desc_en": "AI stock screener & investment desk plugin (AI Hedge Fund x TradingAgents): ships stock_screener and stock_invest_desk with bidirectional local-kb retrieval & auto-archiving, 9 market/KB/portfolio tools, and local paper portfolio terminal",
+  "settings": {
+    "title": "股票投研",
+    "title_en": "Stock Investor",
+    "sub": "模拟持仓 · 知识库联动",
+    "sub_en": "Portfolio · KB sync",
+    "icon": "scale",
+    "order": 10
+  },
+  "node_types": [
+    {"name": "stock_agent", "ref": "python:investor.py:make_stock_agent"}
+  ],
+  "tools": {
+    "stock_quote": "python:investor.py:tool_quote",
+    "stock_technicals": "python:investor.py:tool_technicals",
+    "stock_fundamentals": "python:investor.py:tool_fundamentals",
+    "stock_screen": "python:investor.py:tool_screen",
+    "stock_plan": "python:investor.py:tool_plan",
+    "stock_kb_recall": "python:investor.py:tool_stock_kb_recall",
+    "stock_kb_archive": "python:investor.py:tool_stock_kb_archive",
+    "portfolio_show": "python:investor.py:tool_portfolio_show",
+    "portfolio_trade": "python:investor.py:tool_portfolio_trade"
+  },
+  "commands": {
+    "stock_search": "python:investor.py:cmd_stock_search",
+    "stock_kb_save": "python:investor.py:cmd_stock_kb_save",
+    "portfolio_status": "python:investor.py:cmd_portfolio_status",
+    "portfolio_trade": "python:investor.py:cmd_portfolio_trade",
+    "portfolio_set_capital": "python:investor.py:cmd_portfolio_set_capital",
+    "portfolio_reset": "python:investor.py:cmd_portfolio_reset"
+  },
+  "templates": {
+    "stock_invest_desk": "templates/stock_invest_desk.json",
+    "stock_screener": "templates/stock_screener.json"
+  },
+  "config_schema": {
+    "use_kb": {"type": "bool", "default": true, "desc": "智能体分析前自动调取本地知识库（local-kb）中的历史研报、行业笔记与调研纪要"},
+    "auto_save_kb": {"type": "bool", "default": true, "desc": "智能体完成投研或选股后，自动将核心结论与 [[双链]] 知识归档写入本地知识库"},
+    "offline_mode": {"type": "bool", "default": false, "desc": "强制离线快照模式（开启后不请求腾讯/Yahoo 实时行情接口）"},
+    "initial_cash": {"type": "float", "default": 0.0, "desc": "新建或重置组合时的默认初始现金（CNY；设为 0 时总资产严格等于全部持仓股票市值之和）"},
+    "portfolio_path": {"type": "str", "default": "", "desc": "自定义模拟持仓 JSON 路径（留空则遵循 LENS_STOCK_PORTFOLIO_PATH 或 ~/.lens-stock/portfolio.json）"}
+  }
+}

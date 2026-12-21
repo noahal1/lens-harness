@@ -282,6 +282,88 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0 if report.all_passed else 1
 
 
+def cmd_plugin(args: argparse.Namespace) -> int:
+    """DSH-style plugin lifecycle CLI: list / inspect / enable / disable / pack / install / uninstall / doctor."""
+    from .plugins import PluginError, pack_plugin, registry
+
+    action = args.plugin_action
+    reg = registry()
+    try:
+        if action == "list":
+            rows = reg.listing()
+            if getattr(args, "json", False):
+                print(json.dumps({"plugins": rows, "errors": reg.load_errors()}, ensure_ascii=False, indent=2))
+                return 0
+            if not rows:
+                print("No plugins discovered.")
+            else:
+                print(f"{'NAME':<18} {'KIND':<11} {'VER':<8} {'SRC':<10} {'ON':<4} {'EFF':<4} PROVIDES")
+                for p in rows:
+                    prov = p.get("provides") or {}
+                    parts = []
+                    for k, lbl in (("tools", "T"), ("node_types", "N"), ("templates", "Tpl"), ("commands", "Cmd"), ("hooks", "H")):
+                        cnt = len(prov.get(k) or [])
+                        if cnt:
+                            parts.append(f"{lbl}:{cnt}")
+                    if prov.get("ui"):
+                        parts.append(f"UI:{prov['ui']}")
+                    state = "on" if p["enabled"] else "off"
+                    print(
+                        f"{p['name']:<18} {p['kind']:<11} {p['version']:<8} "
+                        f"{p.get('source', 'builtin'):<10} {state:<4} {p.get('effects', 0):<4} {', '.join(parts) or '-'}"
+                    )
+            for err in reg.load_errors():
+                print(f"error: {err}", file=sys.stderr)
+            return 0
+
+        if action == "inspect":
+            info = reg.inspect_plugin(args.name)
+            print(json.dumps(info, ensure_ascii=False, indent=2))
+            return 0
+
+        if action == "enable":
+            changed = reg.set_enabled(args.name, True)
+            print(f"enabled: {', '.join(changed) or args.name}")
+            return 0
+
+        if action == "disable":
+            changed = reg.set_enabled(args.name, False, cascade=bool(args.cascade))
+            print(f"disabled (effects reversed): {', '.join(changed) or args.name}")
+            return 0
+
+        if action == "pack":
+            res = pack_plugin(args.dir, out_path=args.output)
+            print(f"packed {res['name']}@{res['version']} -> {res['path']} ({res['files']} files, {res['bytes']} bytes)")
+            return 0
+
+        if action == "install":
+            info = reg.install(args.source, target_dir=args.target_dir)
+            print(f"installed {info['name']}@{info['version']} ({info['effects']} active effects) -> {info['plugin_dir']}")
+            return 0
+
+        if action == "uninstall":
+            res = reg.uninstall(args.name, cascade=bool(args.cascade))
+            print(f"uninstalled {res['uninstalled']} (removed {res['removed_dir']})")
+            return 0
+
+        if action == "doctor":
+            rep = reg.doctor()
+            if getattr(args, "json", False):
+                print(json.dumps(rep, ensure_ascii=False, indent=2))
+            elif rep["ok"]:
+                print(f"doctor: OK ({rep['checked']} plugin(s) checked, 0 issues)")
+            else:
+                print(f"doctor: FAILED ({len(rep['issues'])} issue(s) across {rep['checked']} plugin(s))")
+                for item in rep["issues"]:
+                    print(f"  [{item['severity']}] {item['plugin']}: {item['message']}")
+            return 0 if rep["ok"] else 1
+
+    except (KeyError, PluginError, ValueError, FileNotFoundError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
 def _add_color_flag(parser: argparse.ArgumentParser) -> None:
     """``--no-color`` must work both before and after the subcommand."""
     parser.add_argument("--no-color", action="store_true", default=argparse.SUPPRESS,
@@ -376,6 +458,45 @@ def build_parser() -> argparse.ArgumentParser:
     p_eval.add_argument("--trace-dir", default="traces")
     p_eval.add_argument("--llm", default=None, help="mock | auto | <provider>:<model>")
     p_eval.set_defaults(func=cmd_eval)
+
+    p_plug = sub.add_parser("plugin", help="DSH-style plugin lifecycle (list/inspect/enable/disable/pack/install/uninstall/doctor)")
+    psub = p_plug.add_subparsers(dest="plugin_action", required=True)
+
+    pl_list = psub.add_parser("list", help="list installed plugins and capabilities")
+    pl_list.add_argument("--json", action="store_true", help="output JSON")
+    pl_list.set_defaults(func=cmd_plugin)
+
+    pl_insp = psub.add_parser("inspect", help="inspect one plugin manifest and active effect ledger")
+    pl_insp.add_argument("name")
+    pl_insp.set_defaults(func=cmd_plugin)
+
+    pl_en = psub.add_parser("enable", help="enable a plugin")
+    pl_en.add_argument("name")
+    pl_en.set_defaults(func=cmd_plugin)
+
+    pl_dis = psub.add_parser("disable", help="disable a plugin and reverse its effects")
+    pl_dis.add_argument("name")
+    pl_dis.add_argument("--cascade", action="store_true", help="also disable active dependents")
+    pl_dis.set_defaults(func=cmd_plugin)
+
+    pl_pack = psub.add_parser("pack", help="bundle a plugin directory into a distributable .lenspkg archive")
+    pl_pack.add_argument("dir", help="plugin directory containing plugin.json")
+    pl_pack.add_argument("-o", "--output", default=None, help="output .lenspkg file path")
+    pl_pack.set_defaults(func=cmd_plugin)
+
+    pl_inst = psub.add_parser("install", help="install a plugin from a .lenspkg/.zip archive or directory")
+    pl_inst.add_argument("source", help="path to .lenspkg/.zip or plugin directory")
+    pl_inst.add_argument("--target-dir", default=None, help="override ~/.lens-plugins destination")
+    pl_inst.set_defaults(func=cmd_plugin)
+
+    pl_un = psub.add_parser("uninstall", help="uninstall a user-installed plugin")
+    pl_un.add_argument("name")
+    pl_un.add_argument("--cascade", action="store_true", help="also disable active dependents")
+    pl_un.set_defaults(func=cmd_plugin)
+
+    pl_doc = psub.add_parser("doctor", help="audit all plugins, refs, injects, and templates")
+    pl_doc.add_argument("--json", action="store_true", help="output JSON")
+    pl_doc.set_defaults(func=cmd_plugin)
     return parser
 
 
