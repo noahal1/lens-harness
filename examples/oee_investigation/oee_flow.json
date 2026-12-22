@@ -1,0 +1,117 @@
+{
+  "name": "manufacturing-oee-investigation",
+  "state": {
+    "question": "str",
+    "line_id": "str",
+    "telemetry": "dict[str, Any]",
+    "oee_pct": "float",
+    "diagnostics": ["dict[str, Any]", "merge_dict"],
+    "primary_pillar": "str",
+    "root_cause": "str",
+    "action_type": "str",
+    "risk_level": "str",
+    "recommended_plan": "str",
+    "approval_prompt": "str",
+    "decision": "str",
+    "workorder_id": "str",
+    "outcome": "str",
+    "answer": "str",
+    "log": ["list[str]", "add"]
+  },
+  "nodes": {
+    "ingest_telemetry": {
+      "type": "python",
+      "kind": "tool",
+      "fn": "examples.oee_investigation.oee_nodes:ingest_telemetry",
+      "desc": "采集产线 OEE 三要素（稼动率/性能率/良率）与设备告警遥测"
+    },
+    "check_availability": {
+      "type": "python",
+      "kind": "tool",
+      "fn": "examples.oee_investigation.oee_nodes:check_availability",
+      "desc": "并行诊断稼动率损失：停机时长、主轴温升与振动 RMS"
+    },
+    "check_performance": {
+      "type": "python",
+      "kind": "tool",
+      "fn": "examples.oee_investigation.oee_nodes:check_performance",
+      "desc": "并行诊断性能率损失：实际节拍相对理论节拍的漂移幅度"
+    },
+    "check_quality": {
+      "type": "python",
+      "kind": "tool",
+      "fn": "examples.oee_investigation.oee_nodes:check_quality",
+      "desc": "并行诊断良率损失：不良率、缺陷模式与批次红线校验"
+    },
+    "synthesize_root_cause": {
+      "type": "python",
+      "kind": "llm",
+      "fn": "examples.oee_investigation.oee_nodes:synthesize_root_cause",
+      "desc": "汇聚三路诊断信号，锁定 OEE 主损失项、根因与风险分级"
+    },
+    "shift_approval": {
+      "type": "interrupt",
+      "kind": "human",
+      "desc": "高风险停线/隔离操作暂停，等待值班主管人工审批",
+      "question": "{approval_prompt}",
+      "resume_into": "approval_gate"
+    },
+    "approval_gate": {
+      "type": "python",
+      "kind": "router",
+      "fn": "examples.oee_investigation.oee_nodes:approval_gate",
+      "desc": "读取值班主管审批决定，路由至派发工单或拒绝留档"
+    },
+    "dispatch_workorder": {
+      "type": "python",
+      "kind": "side-effect",
+      "fn": "examples.oee_investigation.oee_nodes:dispatch_workorder",
+      "desc": "派发高优先级停线维修或 QA 批次隔离工单"
+    },
+    "apply_tuning": {
+      "type": "python",
+      "kind": "side-effect",
+      "fn": "examples.oee_investigation.oee_nodes:apply_tuning",
+      "desc": "低风险性能漂移：无需停线，直接下发 PLC 在线微调参数"
+    },
+    "log_rejected": {
+      "type": "python",
+      "kind": "side-effect",
+      "fn": "examples.oee_investigation.oee_nodes:log_rejected",
+      "desc": "主管拒绝干预：记录审计结论并升级为班次巡检项"
+    }
+  },
+  "entry": "ingest_telemetry",
+  "edges": {
+    "ingest_telemetry": ["check_availability", "check_performance", "check_quality"],
+    "check_availability": "synthesize_root_cause",
+    "check_performance": "synthesize_root_cause",
+    "check_quality": "synthesize_root_cause",
+    "synthesize_root_cause": {
+      "condition": "python:examples.oee_investigation.oee_nodes:route_by_risk",
+      "then": {
+        "high_risk": "shift_approval",
+        "low_risk": "apply_tuning"
+      },
+      "descriptions": {
+        "high_risk": "高风险停线/隔离需值班主管审批",
+        "low_risk": "低风险参数漂移自动微调"
+      }
+    },
+    "shift_approval": "approval_gate",
+    "approval_gate": {
+      "condition": "python:examples.oee_investigation.oee_nodes:route_approval",
+      "then": {
+        "approved": "dispatch_workorder",
+        "rejected": "log_rejected"
+      },
+      "descriptions": {
+        "approved": "批准派发维修/隔离工单",
+        "rejected": "拒绝干预仅留档观察"
+      }
+    },
+    "dispatch_workorder": "__end__",
+    "apply_tuning": "__end__",
+    "log_rejected": "__end__"
+  }
+}

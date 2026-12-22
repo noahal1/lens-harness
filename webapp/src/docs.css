@@ -1,6 +1,23 @@
 /* Docs page styles — unified with design-taste-frontend dealt system:
    blue-black-cornflower (#0a0d14 / #131824 / #e9edf3 / #5ab9fc) + sharp geometry. */
 
+:root,
+.radix-themes {
+  --dk-sans: "Manrope", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, -apple-system, sans-serif;
+  --dk-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei UI", monospace;
+  --default-font-family: var(--dk-sans);
+  --heading-font-family: var(--dk-sans);
+  --code-font-family: var(--dk-mono);
+  --strong-font-weight: 600;
+}
+
+html, body {
+  font-family: var(--dk-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
 .docs-page {
   --dk-bg: #0a0d14;
   --dk-surface: #131824;
@@ -21,9 +38,19 @@
   min-height: 100vh;
   background: var(--dk-bg);
   color: var(--dk-ink);
+  font-family: var(--dk-sans);
   font-size: 14px;
-  line-height: 1.7;
+  line-height: 1.72;
+  letter-spacing: 0.004em;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+.docs-page code,
+.docs-page pre {
+  font-family: var(--dk-mono);
+  font-variant-ligatures: none;
 }
 .docs-page ::selection { background: rgba(90, 185, 252, 0.25); color: var(--dk-ink); }
 .docs-page :focus-visible { outline: 2px solid var(--dk-accent); outline-offset: 2px; border-radius: 4px; }

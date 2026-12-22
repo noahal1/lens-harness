@@ -72,58 +72,77 @@ emit_token=lambda tok: emitter.emit(NODE_TOKEN, node=name, token=tok),
 
 ---
 
-## 2. 两层架构
+## 2. 三层架构与依赖边界
+
+随着 Studio 工作台、插件能力包与批量回归的演进，系统由早期的「kernel / lens 两层」收敛为严格分层的**三层架构**：
 
 ```
-┌─ kernel: lens_harness/ ────────────────┐      ┌─ lens: 只读渲染 ─────────┐
-│ events  state  graph  runtime          │      │ render.py（终端渲染器）   │
-│ checkpoint  llm                        │ ───▶ │ serve.py + web/（浏览器） │
-│         │                              │trace │                          │
-│         └── Emitter → EventSink ───────┘      │ 两者都只吃 list[Event]    │
-└────────────────────────────────────────┘      └──────────────────────────┘
+┌─ 3. Studio & Application Layer ─────────────────────────────────────────┐
+│  studio.py · webapp/ (Studio / Docs) · site/ (/overview)                │
+│  plugins/ (local-kb · knowledge-graph · stock-investor · ...)           │
+│  Application Packs (examples/oee_investigation/ 制造业 OEE 旗舰闭环)     │
+└───────────────────┬───────────────────────────────────────┬─────────────┘
+                    │ 调用 run / resume / fork / eval       │ 消费回放 / Diff / 断言
+                    ▼                                       ▼
+┌─ 1. Harness Runtime ──────────────────┐     ┌─ 2. Lens Core（纯事件消费）───────────┐
+│  state.py · graph.py · runtime.py     │     │  events.py      (Trace Schema & 校验) │
+│  checkpoint.py · dsl.py · llm.py      │ ──▶ │  render.py      (终端回放与状态视图)  │
+│  runs.py · plugins.py · eval.py(跑批) │JSONL│  compare.py     (归一化 Diff / 分叉)  │
+│  (BSP 执行 / DSL / 工具 / 模型 / Fork)│trace│  eval_assert.py (纯事件断言引擎)      │
+│                                       │     │  web/index.html (浏览器回放/检查器)   │
+└───────────────────────────────────────┘     └──────────────────────────────────────┘
+  注：serve.py 是 HTTP/SSE 传输外壳，同时承载 Lens Core 流式只读端点与 Studio 写接口。
 ```
 
-两个渲染器是**两个并列的消费者**，不是一条流水线：`serve.py` 不经过 `render.py`，`render.py` 也不知道 `serve.py` 存在。它们的共同点只有一处——都不 import 内核（见第 12 节）。
+### 第一层：Harness Runtime（可执行编排内核）
 
-### kernel 层（`lens_harness/`）
+负责产生可执行的 Agent 运行，**不包含任何领域业务逻辑**：
 
-十一个文件，各管一件事，没有一层是「框架必备但没人读」的：
+- 状态通道、reducer、确定性 diff 与图编译校验（`state.py`、`graph.py`）；
+- 同步 BSP superstep 执行循环、checkpoint DAG 与 `interrupt / resume / fork` 的实际执行（`runtime.py`、`checkpoint.py`）；
+- 声明式 JSON DSL、文本/原生双模工具调用与模型适配（`dsl.py`、`llm.py`）；
+- 单一运行入口 `run_spec / resume_spec / fork_spec`、DSH 能力包注册与可逆 `Effect` 生命周期、以及批量回归运行器（`runs.py`、`plugins.py`、`eval.py`）。
 
 | 文件 | 职责 | 关键出口 |
 | --- | --- | --- |
-| `events.py` | 事件契约、schema 校验、sink、Emitter、trace 读写 | `Event`, `EVENT_SCHEMA`, `Emitter`, `JsonlSink` |
 | `state.py` | channel 声明、4 个内置 reducer、`apply_patch` | `State`, `Channel`, `add`/`add_unique`/`merge_dict`/`overwrite` |
-| `graph.py` | `StateGraph` 声明 + `compile()` 校验 | `StateGraph`, `CompiledGraph`, `START`, `END` |
-| `runtime.py` | BSP 主循环 | `Runtime.invoke` / `Runtime.resume` / `_drive` |
+| `graph.py` | `StateGraph` 声明、`compile()` 校验、图快照（含可选视觉 `layout`） | `StateGraph`, `CompiledGraph`, `START`, `END` |
+| `runtime.py` | BSP 主循环：`invoke` / `resume` / `fork` | `Runtime`, `RunConfig`, `RunResult` |
 | `checkpoint.py` | 文件后端 checkpoint store + DAG 查询 | `CheckpointStore`, `Checkpoint` |
-| `llm.py` | LLM 边界：Mock / Recording / OpenAI 兼容（厂商层是窄注册表：`PROVIDERS` 端点表 + `register_provider()`，见 §10） | `load_llm`, `MockLLM`, `LLMResponse` |
-| `dsl.py` | JSON spec → StateGraph 编译，`SpecError` 带 JSON 路径；`run_spec` 是薄适配器，委派 `runs.run_spec` | `build_graph`, `run_spec`, `SpecError` |
-| `runs.py` | **跑一份 spec 的唯一深模块**：build → Runtime → sink → trace 落盘 + 插件钩子，CLI / Studio / 测试全走它 | `run_spec`, `resume_spec`, `RunResult` |
-| `render.py` | 终端渲染器（trace 消费者） | `render_events`, `render_checkpoint_dag`, `replay_state_at` |
-| `cli.py` | `python -m lens_harness` 子命令 | `main`, `build_parser` |
-| `__init__.py` | 收窄的公共面（`__all__`） | — |
-| `__main__.py` | 模块入口（6 行） | — |
+| `llm.py` | LLM 边界：Mock / Recording / OpenAI 兼容（含 native `tool_calls`） | `load_llm`, `MockLLM`, `LLMResponse` |
+| `dsl.py` | JSON spec → `StateGraph` 编译，`SpecError` 带 JSON 路径 | `build_graph`, `load_spec`, `SpecError` |
+| `runs.py` | **跑一份 spec 的唯一深模块**：build → Runtime → trace 落盘 + 插件钩子 | `run_spec`, `resume_spec`, `fork_spec` |
+| `plugins.py` | DSH 风格能力包注册表：`PluginContext`、可逆 `Effect` 账本、依赖图、`pack/install/doctor` | `PluginRegistry`, `PluginContext`, `pack_plugin` |
+| `eval.py` | 批量回归运行器：调 `runs.run_spec`（含可选 `resume`）跑用例，并将断言委托给 `eval_assert.evaluate_trace` | `run_eval`, `load_cases`, `EvalReport` |
 
-`__init__.py:51-67` 的 `__all__` 是刻意的窄口：40 个名字、分 5 组（graph / state / runtime / checkpoints / events / llm），读完就能知道这个项目是什么形状——没有 `_private`、没有内部状态容器、没有 sink 实现之外的扩展点。
+`__init__.py:51-67` 的 `__all__` 仍是刻意的窄口（40 个符号、分 5 组），保证阅读核心内核时没有多余概念噪音。
 
-### lens 层
+### 第二层：Lens Core（纯事件解释层）
 
-`lens` 层有两个并列的只读消费者，都只吃 `list[Event]`：
+负责解释 Agent 的执行走向。**输入永远是 `Event` trace（JSONL），而不是 Runtime 内部对象**：
 
-**终端渲染器 `lens_harness/render.py`**，提供四种视图：
+- **`events.py`**：定义 12 种事件常量、`EVENT_SCHEMA` 必填键校验、Emitter、JSONL Sink 与轮转读取；
+- **`render.py` 与 `web/index.html`**：只消费事件流，负责终端与浏览器回放、状态/路由/检查点/耗时透视；
+- **`compare.py`**：只消费两份事件流，负责噪音归一化、行为 Diff 与 `first_divergence()` 首次分叉定位；
+- **`eval_assert.py`**：从批量运行器拆分出的**纯事件断言引擎**（`evaluate_trace` / `summarize_trace_outcome`），仅凭 `Sequence[Event]` 判断 `status / max_supersteps / route_includes / route_excludes / final_contains / baseline_trace` 是否符合预期，无需运行图或持有 Runtime。
 
-- `render_events(events, options=..., palette=...)` —— 主视图，按 superstep 分组（`render.py:94-259`）
-- `render_checkpoint_dag(events)` —— checkpoint 结构的 ASCII 树（`render.py:265-292`）
-- `render_summary(events)` —— 每种事件的计数（`render.py:295-305`）
-- `replay_state_at(events, checkpoint_id)` —— 只从 trace 重建状态（`render.py:308-332`，注意第 11 节第 4 条的落差）
+**Lens Core 铁律（依赖规则）**：
+- `events.py`、`render.py`、`compare.py`、`eval_assert.py` **不得 import** `state`、`graph`、`runtime`、`checkpoint`、`dsl`、`llm`、`runs`、`plugins`、`studio`、`eval`、`serve` 或 `cli`；
+- 该规则由 AST 静态纯度测试 `tests/test_lens_core_purity.py` 与前端纯度测试 `tests/test_serve.py` 强制守卫；
+- **演进准则**：若 Lens 无法仅凭 trace 解释一次运行（例如 LLM Prompt/Token、路由原因或视觉布局），**必须补齐 trace 事件契约**，绝不允许让 UI 或 Lens Core 偷看 Runtime/Studio 内部状态。
 
-**浏览器渲染器 `lens_harness/serve.py` + `lens_harness/web/index.html`**，见第 12 节：
+### 第三层：Studio & Application Layer（工作台与领域应用层）
 
-- `serve.py` 把同一份 trace 用 SSE（`text/event-stream`）推给浏览器，纯标准库（`http.server.ThreadingHTTPServer`）
-- `web/index.html` 是一个自包含单文件页面：图画布、superstep 时间轴、五个检查器面板、拖动条
-- 页面的全部状态由一个纯函数 `derive(events, upto)` 算出，`paint()` 只负责把它写进 DOM
+负责编排体验与具体行业/领域落地：
 
-`lens` 层不做的事同样重要：它不执行图、不加载 checkpoint 文件、不读环境变量里的 key。`serve.py` 也不发起任何 LLM 调用——它连 `llm` 模块都没 import。
+- **Studio 工作台**：`studio.py`（会话命令、模板、保存/合并编排）+ `webapp/`（React Studio / Docs）+ `site/`（`/overview/` 产品概览）；
+- **能力包插件**：`local-kb`（本地知识库）、`knowledge-graph`（三元组图谱）、`stock-investor`（AI 选股与模拟投研）等；
+- **旗舰应用包（Application Packs）**：如制造业 OEE 异常调查（`examples/oee_investigation/`），使用纯标准 JSON DSL 与普通业务节点构建「三路并行诊断 → 根因风险分级 → 高风险主管审批 / 低风险 PLC 自动微调」决策链，在不新增插件的前提下完整验证 **Replay → Fork（反事实）→ Diff → Eval** 闭环（验收测试：`tests/test_oee_closed_loop.py`）。
+
+**应用层边界规则**：
+- 本层可自由调用 Harness Runtime 与 Lens Core，但**不得把任何领域逻辑塞回内核**；
+- 每个实际应用都应产出可回放、可分叉、可对比、可回归的完整决策链，以持续验证 Lens 的核心价值；
+- **演进节奏（外部 trace 导入）**：外部 trace 通用 JSONL 导入契约与首个外部框架 adapter **不预设为已完成范围**，必须在上述旗舰应用闭环验收通过并经项目负责人确认后再启动设计。
 
 ### 为什么不追求生产稳定性 / 性能 / 分布式
 

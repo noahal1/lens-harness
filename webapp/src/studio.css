@@ -1,6 +1,23 @@
 /* Studio workbench styles — unified with design-taste-frontend dealt system:
    blue-black-cornflower (#0a0d14 / #131824 / #e9edf3 / #5ab9fc) + sharp geometry. */
 
+:root,
+.radix-themes {
+  --st-sans: "Manrope", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, -apple-system, sans-serif;
+  --st-mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei UI", monospace;
+  --default-font-family: var(--st-sans);
+  --heading-font-family: var(--st-sans);
+  --code-font-family: var(--st-mono);
+  --strong-font-weight: 600;
+}
+
+html, body {
+  font-family: var(--st-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
 .studio-page {
   --st-bg: #0a0d14;
   --st-surface: #111622;
@@ -22,7 +39,6 @@
   --st-bad: #f87171;
   --st-bad-soft: rgba(248, 113, 113, 0.11);
   --st-bad-line: rgba(248, 113, 113, 0.32);
-  --st-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 
   height: 100vh;
   display: flex;
@@ -30,9 +46,26 @@
   overflow: hidden;
   background: var(--st-bg);
   color: var(--st-ink);
+  font-family: var(--st-sans);
   font-size: 13.5px;
-  line-height: 1.5;
+  line-height: 1.56;
+  letter-spacing: -0.005em;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+.studio-page button,
+.studio-page input,
+.studio-page select,
+.studio-page textarea {
+  font-family: inherit;
+}
+.studio-page code,
+.studio-page pre,
+.studio-page kbd {
+  font-family: var(--st-mono);
+  font-variant-ligatures: none;
 }
 .studio-page * { box-sizing: border-box; }
 .studio-page ::selection { background: rgba(90, 185, 252, 0.26); color: var(--st-ink); }
@@ -740,7 +773,8 @@ body.zoomed .studio-left {
   white-space: pre-wrap;
   word-break: break-word;
   font-size: 13.5px;
-  line-height: 1.62;
+  line-height: 1.66;
+  letter-spacing: 0.004em;
   animation: msgin 0.18s ease-out;
 }
 @keyframes msgin {

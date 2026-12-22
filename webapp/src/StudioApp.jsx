@@ -29,11 +29,12 @@ const TPL_ICON = {
   retry_loop: 'refresh-cw',
   fallback: 'shield',
   debate: 'scale',
+  oee_investigation: 'activity',
   stock_invest_desk: 'scale',
   stock_screener: 'compass',
 }
 
-const FEATURED_TPLS = ['stock_invest_desk', 'stock_screener', 'llm_tool_loop', 'kb_rag']
+const FEATURED_TPLS = ['oee_investigation', 'stock_invest_desk', 'llm_tool_loop', 'kb_rag']
 
 async function api(payload) {
   const r = await fetch('/api/studio', {

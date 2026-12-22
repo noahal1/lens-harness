@@ -1,12 +1,14 @@
-"""Lightweight batch regression evaluation (Eval / Batch Replay).
+"""Batch regression runner (Harness Runtime orchestration over Lens Core eval_assert).
 
-Runs a list of test cases against a JSON spec via the single deep runner
-(:func:`lens_harness.runs.run_spec`), evaluates trace-backed assertions, and
-produces both a structured JSON report (for Studio) and a terminal table (for
-``python3 -m lens_harness eval``).
+Architectural split (see DESIGN.md §2):
+* ``lens_harness.eval_assert`` (Lens Core) — pure event-only assertions:
+  evaluates any ``Sequence[Event]`` without touching Runtime or Graph.
+* ``lens_harness.eval`` (this module) — batch runner: executes each case
+  against a JSON spec via :func:`lens_harness.runs.run_spec` (and optional
+  ``resume`` payload for human-in-the-loop cases), reads the resulting JSONL
+  trace, and delegates every assertion to :func:`eval_assert.evaluate_trace`.
 
-Zero third-party dependencies — reuses ``runs.run_spec``, ``events.read_trace``,
-and ``compare.diff_traces``.
+Zero third-party dependencies.
 """
 
 from __future__ import annotations
@@ -18,18 +20,19 @@ from dataclasses import dataclass, field
 from typing import Any, Sequence
 
 from . import runs
-from .compare import diff_traces
-from .events import NODE_END, ROUTE_DECISION, read_trace
+from .eval_assert import EvalCheck, TraceEvalResult, evaluate_trace, extract_expect
+from .events import read_trace
 
-
-@dataclass(slots=True)
-class EvalCheck:
-    name: str
-    ok: bool
-    detail: str = ""
-
-    def to_dict(self) -> dict[str, Any]:
-        return {"name": self.name, "ok": self.ok, "detail": self.detail}
+__all__ = [
+    "EvalCheck",
+    "EvalCaseResult",
+    "EvalReport",
+    "TraceEvalResult",
+    "evaluate_trace",
+    "load_cases",
+    "run_eval",
+    "render_eval",
+]
 
 
 @dataclass(slots=True)
@@ -102,20 +105,10 @@ def load_cases(path: str) -> list[dict[str, Any]]:
     elif isinstance(raw, list):
         cases = raw
     else:
-        raise ValueError("eval cases file must be a JSON array or {\"cases\": [...]}")
+        raise ValueError('eval cases file must be a JSON array or {"cases": [...]}')
     if not cases:
         raise ValueError("eval cases list must not be empty")
     return cases
-
-
-def _extract_expect(case: dict[str, Any]) -> dict[str, Any]:
-    exp = dict(case.get("expect") or {})
-    for key in ("status", "route_includes", "final_contains", "max_supersteps", "baseline_trace"):
-        if key in case and key not in exp:
-            exp[key] = case[key]
-    if not exp:
-        exp["status"] = "complete"
-    return exp
 
 
 def run_eval(
@@ -131,7 +124,7 @@ def run_eval(
     spec_dir_override: str | None = None,
     base_dir: str | None = None,
 ) -> EvalReport:
-    """Execute every case in *cases* against *spec* and check all assertions."""
+    """Execute every case in *cases* against *spec* and delegate assertions to Lens Core."""
     os.makedirs(trace_dir, exist_ok=True)
     report = EvalReport()
 
@@ -146,7 +139,8 @@ def run_eval(
             inputs = dict(raw_input)
         else:
             raise ValueError(f"case {name!r}: 'input' must be a JSON object")
-        expect = _extract_expect(raw_case)
+        expect = extract_expect(raw_case)
+        resume_payload = raw_case.get("resume")
 
         t0 = time.perf_counter()
         result, trace_path, record = runs.run_spec(
@@ -160,118 +154,43 @@ def run_eval(
             real_llm=real_llm,
             spec_dir_override=spec_dir_override,
         )
-        duration_ms = (time.perf_counter() - t0) * 1000.0
         events = read_trace(trace_path)
 
-        checks: list[EvalCheck] = []
-        first_div: dict[str, Any] | None = None
-        baseline_ref: str | None = None
+        # Optional human-in-the-loop resume step for cases that test approval branches
+        if result.status == "interrupted" and isinstance(resume_payload, dict) and result.checkpoints:
+            ckpt_id = result.checkpoints[-1].checkpoint_id
+            result, trace_path, record = runs.resume_spec(
+                spec,
+                ckpt_id,
+                dict(resume_payload),
+                trace_dir=trace_dir,
+                thread_id=str(raw_case.get("thread_id") or thread_id),
+                provider=provider,
+                model=model,
+                spec_dir_override=spec_dir_override,
+            )
+            events = read_trace(trace_path)
 
-        # 1. status assertion
-        if "status" in expect and expect["status"] is not None:
-            want_st = str(expect["status"])
-            ok = result.status == want_st
-            checks.append(EvalCheck(
-                name="status",
-                ok=ok,
-                detail=f"{result.status}" if ok else f"expected {want_st!r}, got {result.status!r}",
-            ))
+        duration_ms = (time.perf_counter() - t0) * 1000.0
+        ev_res = evaluate_trace(
+            events,
+            expect,
+            search_dirs=(base_dir, trace_dir),
+            final_state_override=result.state,
+        )
 
-        # 2. max_supersteps assertion
-        if "max_supersteps" in expect and expect["max_supersteps"] is not None:
-            limit = int(expect["max_supersteps"])
-            ok = result.supersteps <= limit
-            checks.append(EvalCheck(
-                name="max_supersteps",
-                ok=ok,
-                detail=f"{result.supersteps} <= {limit}" if ok else f"{result.supersteps} > {limit}",
-            ))
-
-        # 3. route_includes assertion (visited nodes or selected conditional targets)
-        if "route_includes" in expect and expect["route_includes"]:
-            want_routes = expect["route_includes"]
-            if isinstance(want_routes, str):
-                want_routes = [want_routes]
-            observed: set[str] = set()
-            for ev in events:
-                if ev.kind == NODE_END and ev.data.get("node"):
-                    observed.add(str(ev.data["node"]))
-                elif ev.kind == ROUTE_DECISION:
-                    for tgt in ev.data.get("selected") or []:
-                        observed.add(str(tgt))
-            missing = [r for r in want_routes if str(r) not in observed]
-            ok = not missing
-            checks.append(EvalCheck(
-                name="route_includes",
-                ok=ok,
-                detail="matched " + ", ".join(map(str, want_routes))
-                if ok else f"missing {missing} (visited: {sorted(observed)})",
-            ))
-
-        # 4. final_contains assertion
-        if "final_contains" in expect and expect["final_contains"] is not None:
-            needles = expect["final_contains"]
-            if isinstance(needles, str):
-                needles = [needles]
-            clean_state = {k: v for k, v in (result.state or {}).items() if not k.startswith("__")}
-            haystack = json.dumps(clean_state, ensure_ascii=False)
-            missing_sub = [s for s in needles if str(s) not in haystack]
-            ok = not missing_sub
-            checks.append(EvalCheck(
-                name="final_contains",
-                ok=ok,
-                detail="found " + ", ".join(map(str, needles))
-                if ok else f"missing {missing_sub}",
-            ))
-
-        # 5. baseline_trace normalized diff assertion
-        if "baseline_trace" in expect and expect["baseline_trace"]:
-            raw_base = str(expect["baseline_trace"])
-            cand = raw_base
-            if not os.path.isabs(cand):
-                for root in (base_dir, trace_dir, os.getcwd()):
-                    if not root:
-                        continue
-                    probe = os.path.join(root, cand)
-                    if os.path.isfile(probe):
-                        cand = probe
-                        break
-                    if not cand.endswith(".jsonl") and os.path.isfile(probe + ".jsonl"):
-                        cand = probe + ".jsonl"
-                        break
-            baseline_ref = os.path.basename(cand)
-            if not os.path.isfile(cand):
-                checks.append(EvalCheck(
-                    name="baseline_trace",
-                    ok=False,
-                    detail=f"baseline trace not found: {raw_base}",
-                ))
-            else:
-                base_events = read_trace(cand)
-                diff = diff_traces(base_events, events)
-                ok = diff.identical
-                first_div = diff.first_divergence()
-                c = diff.counts()
-                checks.append(EvalCheck(
-                    name="baseline_trace",
-                    ok=ok,
-                    detail="identical"
-                    if ok else f"changed={c['changed']} only_a={c['only_a']} only_b={c['only_b']}",
-                ))
-
-        case_passed = all(c.ok for c in checks)
         report.results.append(EvalCaseResult(
             name=name,
-            passed=case_passed,
+            passed=ev_res.passed,
             run_id=result.run_id,
             trace=trace_path,
-            status=result.status,
-            supersteps=result.supersteps,
+            status=ev_res.status,
+            supersteps=ev_res.supersteps,
             duration_ms=duration_ms,
-            checks=checks,
-            error=result.error,
-            baseline_trace=baseline_ref,
-            first_divergence=first_div,
+            checks=ev_res.checks,
+            error=result.error or ev_res.error,
+            baseline_trace=ev_res.baseline_trace,
+            first_divergence=ev_res.first_divergence,
             record=record,
         ))
 

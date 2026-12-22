@@ -48,7 +48,7 @@ export default function MonacoEditor({ id, value, language = 'python', onChange,
         ta.id = id
         ta.spellCheck = false
         ta.value = valRef.current || ''
-        ta.style.cssText = 'width:100%;min-height:' + (height - 20) + 'px;font-family:var(--code-font-family,monospace);font-size:11px;background:#20242b;color:#d7dde3;border:0;border-radius:8px;padding:8px;box-sizing:border-box'
+        ta.style.cssText = 'width:100%;min-height:' + (height - 20) + 'px;font-family:var(--code-font-family,monospace);font-size:12px;line-height:1.58;background:#0a0d14;color:#e9edf3;border:0;border-radius:5px;padding:8px;box-sizing:border-box'
         ta.addEventListener('input', () => cbRef.current && cbRef.current(ta.value))
         hostRef.current.appendChild(ta)
         edRef.current = { getValue: () => ta.value, setValue: (v) => { ta.value = v } }
@@ -68,5 +68,5 @@ export default function MonacoEditor({ id, value, language = 'python', onChange,
     if (edRef.current && value !== undefined && edRef.current.getValue() !== value) edRef.current.setValue(value)
   }, [value])
 
-  return <div ref={hostRef} id={id + '_host'} style={{ height, border: '1px solid var(--gray-a5, #ccc)', borderRadius: 8, overflow: 'hidden', background: '#20242b' }} />
+  return <div ref={hostRef} id={id + '_host'} style={{ height, border: '1px solid var(--st-line-strong, rgba(233,237,243,0.17))', borderRadius: 5, overflow: 'hidden', background: '#0a0d14' }} />
 }

@@ -21,6 +21,7 @@
 
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>lens</title>
+<link rel="stylesheet" href="/vendor/fonts/fonts.css">
 <style>
   :root {
     /* Unified design-taste-frontend dealt system: blue-black-cornflower + sharp geometry (zero violet) */
@@ -44,8 +45,8 @@
     --cyan: #2dd4bf;
     --pink: #fb7185;
     --shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-    --sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei UI", monospace;
+    --sans: "Manrope", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, -apple-system, sans-serif;
   }
   * { box-sizing: border-box; }
   ::selection { background: rgba(90, 185, 252, 0.26); color: var(--ink); }
@@ -55,14 +56,19 @@
     margin: 0;
     background: var(--bg);
     color: var(--ink);
-    font: 13px/1.5 var(--sans);
+    font: 13px/1.55 var(--sans);
+    letter-spacing: -0.004em;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     height: 100vh;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
-  code, kbd, pre, .mono { font-family: var(--mono); font-variant-ligatures: none; }
+  button, input, select, textarea { font-family: inherit; }
+  code, kbd, pre, .mono { font-family: var(--mono); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
 
   /* Shared focus discipline: keyboard users get a visible ring everywhere. */
   :focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 1px; border-radius: 5px; }
@@ -229,10 +235,10 @@
     transition: fill .18s ease, stroke .18s ease, filter .18s ease;
   }
   .node:hover rect.box { stroke: var(--accent-solid); filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.45)); }
-  .node text.nm { fill: var(--ink); font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
+  .node text.nm { fill: var(--ink); font-family: var(--mono); font-size: 12.5px; font-weight: 600; letter-spacing: -0.01em; }
   .node text.tg { font-family: var(--sans); font-size: 9.5px; font-weight: 600; letter-spacing: 0.01em; fill: var(--ink-3); }
-  .node text.ndesc { fill: var(--ink-2); font-size: 10px; font-weight: 400; }
-  .node text.ndur { fill: var(--ink-3); font-family: var(--mono); font-size: 9.5px; text-anchor: end; }
+  .node text.ndesc { fill: var(--ink-2); font-family: var(--sans); font-size: 10.2px; font-weight: 400; letter-spacing: 0.005em; }
+  .node text.ndur { fill: var(--ink-3); font-family: var(--mono); font-size: 9.5px; font-variant-numeric: tabular-nums; text-anchor: end; }
   .node .badge rect { fill: var(--panel-2); stroke: var(--line-2); }
   .node .badge text { fill: var(--ink-2); font-family: var(--mono); font-size: 9.5px; font-weight: 600; text-anchor: middle; }
   .node.visited rect.box { fill: #141c2c; stroke: rgba(90, 185, 252, 0.36); }

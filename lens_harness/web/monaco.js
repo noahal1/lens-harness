@@ -7,21 +7,21 @@
     base: "vs-dark",
     inherit: true,
     rules: [
-      { token: "comment", foreground: "8a919c", fontStyle: "italic" },
-      { token: "string", foreground: "4fbf8f" },
-      { token: "keyword", foreground: "b39bff" },
-      { token: "number", foreground: "e0a45e" },
-      { token: "identifier", foreground: "d7dde3" },
+      { token: "comment", foreground: "7f899b", fontStyle: "italic" },
+      { token: "string", foreground: "34d399" },
+      { token: "keyword", foreground: "5ab9fc", fontStyle: "bold" },
+      { token: "number", foreground: "fbbf24" },
+      { token: "identifier", foreground: "e9edf3" },
     ],
     colors: {
-      "editor.background": "#20242b",
-      "editor.foreground": "#d7dde3",
-      "editorLineNumber.foreground": "#5a626d",
-      "editorLineNumber.activeForeground": "#9aa4b0",
-      "editor.selectionBackground": "#33556d55",
-      "editor.lineHighlightBackground": "#ffffff08",
-      "editorGutter.background": "#20242b",
-      "scrollbarSlider.background": "#ffffff14",
+      "editor.background": "#0a0d14",
+      "editor.foreground": "#e9edf3",
+      "editorLineNumber.foreground": "#525d70",
+      "editorLineNumber.activeForeground": "#93d1ff",
+      "editor.selectionBackground": "#5ab9fc33",
+      "editor.lineHighlightBackground": "#ffffff07",
+      "editorGutter.background": "#0a0d14",
+      "scrollbarSlider.background": "#ffffff18",
     },
   };
 
@@ -101,8 +101,8 @@
     ta.className = "rt-input";
     ta.spellcheck = false;
     ta.value = job.value || "";
-    ta.style.cssText = "width:100%;min-height:120px;font-family:var(--mono);font-size:12px;" +
-      "background:#20242b;color:#d7dde3;border:1px solid var(--line-2);border-radius:8px;padding:8px;";
+    ta.style.cssText = "width:100%;min-height:120px;font-family:var(--mono);font-size:12.5px;line-height:1.58;" +
+      "background:#0a0d14;color:#e9edf3;border:1px solid var(--line-2);border-radius:5px;padding:8px;";
     ta.addEventListener("input", function () { job.onChange && job.onChange(ta.value); });
     job.container.appendChild(ta);
     job._fallback = ta;
@@ -124,8 +124,10 @@
         theme: "lens-dark",
         automaticLayout: true,
         minimap: { enabled: false },
-        fontSize: 12,
-        lineHeight: 17,
+        fontFamily: '"JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Microsoft YaHei UI", monospace',
+        fontSize: 12.5,
+        lineHeight: 19,
+        fontLigatures: false,
         scrollBeyondLastLine: false,
         renderLineHighlight: "line",
         padding: { top: 8, bottom: 8 },

@@ -1,0 +1,75 @@
+{
+  "cases": [
+    {
+      "name": "LINE-3 spindle overheat pauses for supervisor approval",
+      "input": {"question": "调查 LINE-3 产线 OEE 突然下跌原因"},
+      "expect": {
+        "status": "interrupted",
+        "max_supersteps": 4,
+        "route_includes": [
+          "ingest_telemetry",
+          "check_availability",
+          "check_performance",
+          "check_quality",
+          "synthesize_root_cause",
+          "shift_approval"
+        ],
+        "route_excludes": ["apply_tuning", "dispatch_workorder"],
+        "final_contains": ["LINE-3", "availability", "stop_and_repair"]
+      }
+    },
+    {
+      "name": "LINE-3 approved dispatches maintenance workorder",
+      "input": {"question": "调查 LINE-3 产线 OEE 突然下跌原因"},
+      "resume": {"decision": "approved"},
+      "expect": {
+        "status": "complete",
+        "max_supersteps": 6,
+        "route_includes": ["approval_gate", "dispatch_workorder"],
+        "route_excludes": ["log_rejected", "apply_tuning"],
+        "final_contains": ["WO-LINE3-ALM407", "workorder_dispatched"]
+      }
+    },
+    {
+      "name": "LINE-3 rejected logs audit without stopping line",
+      "input": {"question": "调查 LINE-3 产线 OEE 突然下跌原因"},
+      "resume": {"decision": "rejected"},
+      "expect": {
+        "status": "complete",
+        "max_supersteps": 6,
+        "route_includes": ["approval_gate", "log_rejected"],
+        "route_excludes": ["dispatch_workorder"],
+        "final_contains": ["supervisor_rejected"]
+      }
+    },
+    {
+      "name": "LINE-1 feed rate drift auto-tunes PLC without stopping line",
+      "input": {"question": "LINE-1 贴片线性能率偏低排查"},
+      "expect": {
+        "status": "complete",
+        "max_supersteps": 4,
+        "route_includes": [
+          "ingest_telemetry",
+          "check_availability",
+          "check_performance",
+          "check_quality",
+          "synthesize_root_cause",
+          "apply_tuning"
+        ],
+        "route_excludes": ["shift_approval", "dispatch_workorder"],
+        "final_contains": ["LINE-1", "performance", "auto_tuned"]
+      }
+    },
+    {
+      "name": "LINE-2 batch scrap spike triggers QA batch hold approval",
+      "input": {"question": "LINE-2 注塑机良率骤降排查"},
+      "resume": {"decision": "approved"},
+      "expect": {
+        "status": "complete",
+        "max_supersteps": 6,
+        "route_includes": ["approval_gate", "dispatch_workorder"],
+        "final_contains": ["LINE-2", "quality", "WO-LINE2-QAL209"]
+      }
+    }
+  ]
+}

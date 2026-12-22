@@ -392,7 +392,29 @@ def _wire_master_router() -> None:
         mr["nodes"][node]["spec"] = dict(_TEMPLATES[key])
 
 
+def _load_flagship_packs() -> None:
+    """Register shipped Application Packs from examples/ into Studio templates (Layer 3)."""
+    oee_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "examples", "oee_investigation", "oee_flow.json",
+    )
+    if os.path.isfile(oee_path):
+        try:
+            with open(oee_path, encoding="utf-8") as fh:
+                spec = json.load(fh)
+            _TEMPLATES["oee_investigation"] = {
+                "cat": "制造业应用",
+                "desc": "制造业 OEE 异常调查（旗舰闭环应用）：三路并行诊断稼动率/性能率/良率 → 根因与风险分级 → 低风险自动微调或高风险停线审批（支持 Replay / Fork 反事实 / Diff / Eval 完整闭环）",
+                "desc_en": "Manufacturing OEE Anomaly Investigation (flagship pack): 3-way parallel A/P/Q diagnostics -> root cause & risk triage -> auto-tune or supervisor approval (full Replay/Fork/Diff/Eval loop).",
+                "input": {"question": "调查 LINE-3 产线 OEE 突然下跌原因"},
+                **spec,
+            }
+        except Exception:  # noqa: BLE001
+            pass
+
+
 _wire_master_router()
+_load_flagship_packs()
 
 
 
