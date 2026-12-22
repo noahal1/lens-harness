@@ -36,3 +36,6 @@ desktop/dist/
 # Local tool caches from building the frontend / desktop app.
 .cache/
 .npm-cache/
+
+# Internal design notes (kept locally, not committed to git).
+DESIGN.md

@@ -831,7 +831,7 @@ def test_page_handles_every_event_kind_the_kernel_can_emit():
 # --------------------------------------------------------------------------
 @test
 def test_cli_serve_subcommand_is_wired():
-    from lens_harness.cli import build_parser
+    from lens_harness.cli import _resolve_default_trace, build_parser
 
     args = build_parser().parse_args(["serve", "traces/x.jsonl"])
     assert_eq(args.command, "serve", "command name")
@@ -839,6 +839,13 @@ def test_cli_serve_subcommand_is_wired():
     assert_eq(args.port, 8000, "default port")
     assert_eq(args.follow, False, "replay by default")
     assert_true(callable(args.func), "has a func")
+
+    # Zero-arg `serve` works without passing any trace filename
+    bare = build_parser().parse_args(["serve"])
+    assert_eq(bare.trace, None, "trace is optional")
+    assert_eq(bare.port, 8000, "default port on bare serve")
+    default_path, _ = _resolve_default_trace()
+    assert_true(os.path.isfile(default_path), f"default trace resolves to existing file: {default_path}")
 
 
 @test

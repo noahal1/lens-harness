@@ -18,11 +18,14 @@ if [ "$#" -eq 0 ] || [ "$1" = "serve" ]; then
   if [ "$#" -gt 0 ]; then
     exec python3 -m lens_harness serve "$@"
   fi
-  TRACE="${LENS_TRACE:-traces/r_70b323a6.jsonl}"
+  TRACE="${LENS_TRACE:-}"
   PORT="${LENS_PORT:-8000}"
-  set -- python3 -m lens_harness serve "$TRACE"
-  if [ -n "${LENS_COMPARE:-}" ]; then
-    set -- "$@" "$LENS_COMPARE"
+  set -- python3 -m lens_harness serve
+  if [ -n "$TRACE" ]; then
+    set -- "$@" "$TRACE"
+    if [ -n "${LENS_COMPARE:-}" ]; then
+      set -- "$@" "$LENS_COMPARE"
+    fi
   fi
   set -- "$@" --host 0.0.0.0 --port "$PORT"
   if [ "${LENS_FOLLOW:-0}" = "1" ] || [ "${LENS_FOLLOW:-}" = "true" ]; then

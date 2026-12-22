@@ -237,20 +237,78 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_default_trace() -> tuple[str, bool]:
+    """Pick a default trace when ``lens serve`` is invoked without a positional file.
+
+    Returns ``(trace_path, force_follow)``:
+      1. ``$LENS_TRACE`` if set and exists;
+      2. Newest ``.jsonl`` in the Studio trace directory;
+      3. Bundled demo trace under ``<repo>/traces/``;
+      4. Fresh empty placeholder trace in ``follow=True`` mode so the workbench
+         always starts cleanly even in an empty working directory.
+    """
+    env_trace = (os.environ.get("LENS_TRACE") or "").strip()
+    if env_trace and os.path.isfile(env_trace):
+        return env_trace, False
+
+    from .studio import TRACE_DIR as _STUDIO_DIR
+
+    studio_dir = os.environ.get("LENS_TRACE_DIR") or _STUDIO_DIR
+    if os.path.isdir(studio_dir):
+        jfiles = [
+            os.path.join(studio_dir, fn)
+            for fn in os.listdir(studio_dir)
+            if fn.endswith(".jsonl") and os.path.isfile(os.path.join(studio_dir, fn))
+        ]
+        if jfiles:
+            return max(jfiles, key=os.path.getmtime), False
+
+    repo_traces = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "traces"
+    )
+    for cand in (
+        os.path.join(repo_traces, "r_70b323a6.jsonl"),
+        os.path.join(os.getcwd(), "traces", "r_70b323a6.jsonl"),
+    ):
+        if os.path.isfile(cand):
+            return cand, False
+    if os.path.isdir(repo_traces):
+        jfiles = [
+            os.path.join(repo_traces, fn)
+            for fn in sorted(os.listdir(repo_traces))
+            if fn.endswith(".jsonl") and os.path.isfile(os.path.join(repo_traces, fn))
+        ]
+        if jfiles:
+            return jfiles[0], False
+
+    os.makedirs(studio_dir, exist_ok=True)
+    placeholder = os.path.join(studio_dir, "waiting.jsonl")
+    if not os.path.exists(placeholder):
+        with open(placeholder, "w", encoding="utf-8"):
+            pass
+    return placeholder, True
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
-    """Serve one trace over HTTP so the browser can render it."""
+    """Launch the Studio workbench and Lens trace viewer over HTTP."""
     from .serve import serve
+
+    trace_path = args.trace
+    follow = bool(args.follow)
+    if not trace_path:
+        trace_path, auto_follow = _resolve_default_trace()
+        follow = follow or auto_follow
 
     try:
         return serve(
-            args.trace,
+            trace_path,
             host=args.host,
             port=args.port,
-            follow=args.follow,
+            follow=follow,
             compare_path=args.trace_b,
         )
     except FileNotFoundError:
-        raise SystemExit(f"no such trace: {args.trace}")
+        raise SystemExit(f"no such trace: {trace_path}")
     except OSError as exc:
         # Almost always "port already in use"; say what to do about it.
         raise SystemExit(f"cannot serve on {args.host}:{args.port}: {exc}")
@@ -426,9 +484,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="cap on listed only-a/only-b records")
     p_diff.set_defaults(func=cmd_diff)
 
-    p_serve = sub.add_parser("serve", help="render a trace in the browser")
+    p_serve = sub.add_parser("serve", help="launch the Studio workbench and Lens trace viewer")
     _add_color_flag(p_serve)
-    p_serve.add_argument("trace")
+    p_serve.add_argument("trace", nargs="?", default=None,
+                         help="optional trace .jsonl (defaults to latest studio/demo trace)")
     p_serve.add_argument("trace_b", nargs="?", default=None,
                          help="second trace: serve the comparison page")
     p_serve.add_argument("--host", default="127.0.0.1")
