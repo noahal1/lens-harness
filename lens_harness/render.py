@@ -250,9 +250,11 @@ def render_events(
                 status, pal.dim
             )
             add("")
+            stop_reason = data.get("stop_reason")
             add(pal.bold(color(f"■ run end: {status}")) +
                 pal.dim(f"  supersteps={data.get('supersteps')} "
-                        f"ckpt={data.get('checkpoint_id')}"))
+                        f"ckpt={data.get('checkpoint_id')}") +
+                (pal.dim(f"  stop_reason={stop_reason}") if stop_reason else ""))
             if data.get("error"):
                 add(f"{opts.indent}{pal.red(str(data['error']))}")
             if opts.show_state and data.get("final_state"):

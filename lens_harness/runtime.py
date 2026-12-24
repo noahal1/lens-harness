@@ -74,6 +74,8 @@ class RunResult:
     #: The ceiling that was configured, for comparison against the above.
     allowed_concurrency: int = 1
     error: str | None = None
+    #: Why an agent loop ended (``stop_reason`` channel), when the graph set it.
+    stop_reason: str | None = None
 
 
 @dataclass(slots=True)
@@ -397,6 +399,8 @@ class Runtime:
             )
 
         self.emitter.superstep = superstep
+        raw_stop = state.values.get("stop_reason")
+        stop_reason = str(raw_stop) if raw_stop is not None else None
         self.emitter.emit(
             RUN_END,
             status=status,
@@ -404,6 +408,7 @@ class Runtime:
             final_state=summarize_state(state.values),
             checkpoint_id=parent.checkpoint_id if parent else None,
             error=error,
+            stop_reason=stop_reason,
         )
         return RunResult(
             run_id=run_id,
@@ -415,6 +420,7 @@ class Runtime:
             max_concurrency=observed_conc,
             allowed_concurrency=max_conc,
             error=error,
+            stop_reason=stop_reason,
         )
 
     def _run_superstep(

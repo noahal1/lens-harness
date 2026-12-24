@@ -194,7 +194,8 @@ def fork_spec(
 def format_result_line(result: RunResult, trace_path: str, *, prefix: str = "运行完成") -> str:
     """The chat line studio shows after a run: status, trace, final state."""
     line = (f"{prefix}：status={result.status} supersteps={result.supersteps}"
-            f"\ntrace: {trace_path}")
+            + (f" stop_reason={result.stop_reason}" if result.stop_reason else "")
+            + f"\ntrace: {trace_path}")
     if result.error:
         line += f"\nerror: {result.error}"
     final = {k: v for k, v in (result.state or {}).items()

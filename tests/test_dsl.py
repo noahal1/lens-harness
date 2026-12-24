@@ -86,7 +86,9 @@ class TestCompile(unittest.TestCase):
         res = rt.invoke({"messages": [], "answer": "", "steps": 0,
                          "tools_used": []}, RunConfig(thread_id="t"))
         self.assertEqual(res.status, "complete")
-        self.assertEqual(res.state["answer"], "5")
+        # The FINAL-only turn is the model's answer; the tool result ("5") is
+        # intermediate state and no longer shadows it.
+        self.assertEqual(res.state["answer"], "five")
         self.assertEqual(res.state["tools_used"], ["calculator"])
         # A FINAL: turn must not be mistaken for a tool call.
         self.assertEqual(res.supersteps, 3)  # agent, tools, agent(final)
@@ -529,6 +531,360 @@ class TestCliEntry(unittest.TestCase):
         }
         graph = build_graph(spec)  # must not raise
         self.assertTrue(graph.nodes)
+
+
+class TestToolProtocol(unittest.TestCase):
+    """Text protocol: one TOOL per line, multiple per reply, FINAL deferred."""
+
+    def _run(self, replies, tools, *, tool_mode="text", max_steps=4, question="q",
+             failure_budget=None):
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+        from lens_harness.runtime import RunConfig, Runtime
+
+        agent_cfg = {"type": "llm", "tool_mode": tool_mode, "max_steps": max_steps}
+        if failure_budget is not None:
+            agent_cfg["failure_budget"] = failure_budget
+        spec = {
+            "name": "proto",
+            "state": {
+                "question": "str",
+                "messages": ["list[dict]", "add"],
+                "tools_used": ["list[str]", "add_unique"],
+                "answer": "str",
+                "steps": ["int", "overwrite"],
+            },
+            "llm": {"replies": list(replies)},
+            "tools": tools,
+            "nodes": {
+                "agent": agent_cfg,
+                "tools": {"type": "tool_loop"},
+            },
+            "entry": "agent",
+            "edges": {
+                "agent": {"condition": "tool_call",
+                          "then": {"tools": "tools", "end": "__end__"}},
+                "tools": "agent",
+            },
+        }
+        sink = ListSink()
+        with TemporaryDirectory() as tmp:
+            rt = Runtime(build_graph(spec).compile(), CheckpointStore(tmp), sink)
+            res = rt.invoke({"question": question, "messages": [], "answer": "",
+                             "steps": 0, "tools_used": []}, RunConfig(thread_id="t"))
+        return res, sink
+
+    def test_parse_tool_calls_is_line_oriented(self):
+        from lens_harness.tool_protocol import parse_final, parse_tool_calls
+
+        text = (
+            "Let me compute both.\n"
+            "TOOL: calculator | 17*23\n"
+            "TOOL: word_count | the quick brown fox jumps\n"
+            "FINAL: 17*23 is 391, and the sentence has 5 words."
+        )
+        self.assertEqual(
+            parse_tool_calls(text),
+            [("calculator", "17*23"), ("word_count", "the quick brown fox jumps")],
+        )
+        self.assertEqual(parse_final(text), "17*23 is 391, and the sentence has 5 words.")
+        # A tool name with -/. and an optional argument
+        self.assertEqual(parse_tool_calls("TOOL: web-search | a b c\nTOOL: ping"),
+                         [("web-search", "a b c"), ("ping", "")])
+        self.assertIsNone(parse_final("no final here"))
+        self.assertEqual(parse_final("FINAL: one\nFINAL: two"), "two")
+
+    def test_single_tool_still_works(self):
+        res, _ = self._run(["TOOL: calculator | 2+3", "FINAL: five"],
+                           {"calculator": "builtin:calculator"})
+        self.assertEqual(res.state["answer"], "five")
+        self.assertEqual(res.state["tools_used"], ["calculator"])
+
+    def test_multiple_tools_in_one_reply_run_in_order(self):
+        res, sink = self._run(
+            ["TOOL: calculator | 17*23\nTOOL: word_count | the quick brown fox jumps\n"
+             "FINAL: 17*23 is 391, and the sentence has 5 words."],
+            {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
+        )
+        self.assertEqual(res.state["answer"], "17*23 is 391, and the sentence has 5 words.")
+        self.assertEqual(res.state["tools_used"], ["calculator", "word_count"])
+        tool_msgs = [m for m in res.state["messages"] if m.get("role") == "tool"]
+        self.assertEqual([m["result"] for m in tool_msgs], ["391", "5"])
+        # the argument of the first call is only its own line
+        self.assertEqual(tool_msgs[0]["arg"], "17*23")
+        self.assertEqual(tool_msgs[1]["arg"], "the quick brown fox jumps")
+
+    def test_final_only_reply_sets_answer(self):
+        res, _ = self._run(["FINAL: hello"], {"calculator": "builtin:calculator"})
+        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.state["answer"], "hello")
+        self.assertEqual(res.supersteps, 1)
+
+    def test_tool_and_final_defers_final_until_tools_succeed(self):
+        res, sink = self._run(
+            ["TOOL: calculator | 17*23\nFINAL: 391",
+             "FINAL: 17*23 is 391."],
+            {"calculator": "builtin:calculator"},
+        )
+        # first reply had TOOL + FINAL; the FINAL must not be adopted before
+        # the tool ran. The second reply is a FINAL-only turn.
+        self.assertEqual(res.state["answer"], "17*23 is 391.")
+        self.assertEqual(res.state["tools_used"], ["calculator"])
+        self.assertEqual(res.supersteps, 3)  # agent, tools, agent(final)
+
+    def test_tool_and_final_with_failing_tool_does_not_adopt_final(self):
+        # A reply that calls an unknown tool: the tool errors, FINAL is ignored,
+        # and the error is reported in the trace (not fatal).
+        res2, sink2 = self._run(
+            ["TOOL: nope | x\nFINAL: should not be adopted"],
+            {"calculator": "builtin:calculator"},
+        )
+        self.assertNotEqual(res2.state["answer"], "should not be adopted")
+        self.assertTrue(any(e.kind == "error_reported" for e in sink2.events))
+
+    def test_failing_tool_does_not_loop_to_max_steps(self):
+        res, sink = self._run(
+            ["TOOL: nope | x"] * 5,
+            {"calculator": "builtin:calculator"},
+            max_steps=10,
+        )
+        # first round executes, second identical round ends the loop
+        self.assertEqual(res.status, "complete")
+        self.assertLess(res.state["steps"], 10)
+        self.assertEqual(res.supersteps, 3)  # agent, tools, agent(end)
+        self.assertEqual(res.state["stop_reason"], "repeated_tool_call")
+        self.assertTrue(any(e.kind == "error_reported" for e in sink.events))
+
+    def _stop_reason_in_trace(self, sink):
+        ends = [e for e in sink.events if e.kind == "run_end"]
+        self.assertEqual(len(ends), 1)
+        self.assertIn("stop_reason", ends[0].data)
+        self.assertIn("stop_reason", ends[0].data["final_state"])
+        return ends[0].data["stop_reason"]
+
+    def test_same_arg_repeated_failure_stops_early(self):
+        res, sink = self._run(
+            ["TOOL: calculator | not-a-number"] * 5,
+            {"calculator": "builtin:calculator"},
+            max_steps=10,
+        )
+        self.assertEqual(res.status, "complete")
+        self.assertLess(res.supersteps, 10)
+        self.assertEqual(res.state["stop_reason"], "repeated_tool_call")
+        self.assertEqual(self._stop_reason_in_trace(sink), "repeated_tool_call")
+
+    def test_consecutive_different_arg_failures_hit_failure_budget(self):
+        # Same tool, different arguments: never an identical repeat and not a
+        # call cycle, so only the consecutive-failure budget can stop it.
+        res, sink = self._run(
+            ["TOOL: calculator | bad1", "TOOL: calculator | bad2",
+             "TOOL: calculator | bad3", "TOOL: calculator | bad4",
+             "TOOL: calculator | bad5", "TOOL: calculator | bad6",
+             "FINAL: never"],
+            {"calculator": "builtin:calculator"},
+            max_steps=10,
+        )
+        self.assertEqual(res.status, "complete")
+        self.assertLess(res.state["steps"], 10)
+        # default budget for max_steps=10 is max(2, 10 // 2) = 5: the first 5
+        # failing rounds run, the next visit stops before calling the model.
+        self.assertEqual(res.state["stop_reason"], "tool_failure_budget")
+        self.assertEqual(res.state["steps"], 6)  # 5 tool rounds + 1 stop turn
+        self.assertEqual(self._stop_reason_in_trace(sink), "tool_failure_budget")
+        # the answer channel already held the last tool error; a forced stop
+        # keeps it (same rule as max_steps) and appends the FINAL message.
+        self.assertEqual(res.state["answer"], "error: only arithmetic is supported")
+        self.assertEqual(res.state["messages"][-1]["content"],
+                         "FINAL: error: only arithmetic is supported")
+
+    def test_failure_budget_is_configurable(self):
+        res, sink = self._run(
+            ["TOOL: calculator | bad1", "TOOL: calculator | bad2",
+             "TOOL: calculator | bad3", "FINAL: never"],
+            {"calculator": "builtin:calculator"},
+            max_steps=10, failure_budget=1,
+        )
+        self.assertEqual(res.state["stop_reason"], "tool_failure_budget")
+        self.assertEqual(res.state["steps"], 2)  # 1 failed round + 1 stop turn
+        self.assertLess(res.supersteps, 6)
+
+    def test_success_resets_consecutive_failure_count(self):
+        # fail, success, fail, fail with budget 2: the success resets the
+        # counter, so two later failures (not three) trigger the stop.
+        res, sink = self._run(
+            ["TOOL: calculator | bad1", "TOOL: calculator | 1+1",
+             "TOOL: calculator | bad2", "TOOL: calculator | bad3",
+             "FINAL: never"],
+            {"calculator": "builtin:calculator"},
+            max_steps=10, failure_budget=2,
+        )
+        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.state["stop_reason"], "tool_failure_budget")
+        self.assertEqual(res.state["steps"], 5)  # 4 tool rounds + stop turn
+        results = [m["result"] for m in res.state["messages"] if m.get("role") == "tool"]
+        self.assertEqual(len(results), 4)
+        self.assertEqual(results[1], "2")
+
+    def test_failure_then_success_then_final_completes_normally(self):
+        # One failed call, one successful call, then a normal answer: the
+        # budget must not kill the task for the earlier failure.
+        res, sink = self._run(
+            ["TOOL: calculator | bad1", "TOOL: calculator | 2+3",
+             "FINAL: five"],
+            {"calculator": "builtin:calculator"},
+            max_steps=10, failure_budget=2,
+        )
+        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.state["answer"], "five")
+        self.assertEqual(res.state["stop_reason"], "final_answer")
+        self.assertEqual(res.supersteps, 5)  # agent, tools, agent, tools, agent
+        self.assertEqual(self._stop_reason_in_trace(sink), "final_answer")
+
+    def test_alternating_failing_tools_with_new_args_stop_early(self):
+        # A -> B -> A -> B where both calls fail and every argument differs:
+        # neither identical-repeat nor the failure budget (4 < 5) would fire
+        # before the cycle detector does.
+        res, sink = self._run(
+            ["TOOL: calculator | bad1", "TOOL: word_count | x",
+             "TOOL: calculator | bad2", "TOOL: word_count | y",
+             "FINAL: never"],
+            {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
+            max_steps=10,
+        )
+        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.state["stop_reason"], "tool_call_cycle")
+        self.assertLess(res.supersteps, 10)
+        self.assertEqual(self._stop_reason_in_trace(sink), "tool_call_cycle")
+
+    def test_alternating_tool_cycle_stops_early(self):
+        # A -> B -> A -> B with fresh arguments each time: no identical repeat
+        # and every call succeeds, yet the loop is a cycle and must stop.
+        res, sink = self._run(
+            ["TOOL: calculator | 1+1", "TOOL: word_count | a b",
+             "TOOL: calculator | 2+2", "TOOL: word_count | c d e",
+             "FINAL: never"],
+            {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
+            max_steps=10,
+        )
+        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.state["stop_reason"], "tool_call_cycle")
+        self.assertLess(res.supersteps, 10)
+        self.assertEqual(self._stop_reason_in_trace(sink), "tool_call_cycle")
+        # the last tool result is already in the answer channel, so the forced
+        # stop keeps it (like max_steps does) instead of overwriting it.
+        self.assertEqual(res.state["answer"], "3")
+        self.assertEqual(res.state["messages"][-1]["content"], "FINAL: 3")
+
+    def test_three_step_cycle_is_detected(self):
+        # A -> B -> C -> A -> B -> C is also a cycle.
+        tools = {"calculator": "builtin:calculator",
+                 "word_count": "builtin:word_count"}
+        res, _ = self._run(
+            ["TOOL: calculator | 1+1", "TOOL: word_count | a",
+             "TOOL: calculator | 2+2", "TOOL: calculator | 3+3",
+             "TOOL: word_count | b", "TOOL: calculator | 4+4",
+             "FINAL: never"],
+            tools, max_steps=12,
+        )
+        self.assertEqual(res.state["stop_reason"], "tool_call_cycle")
+
+    def test_single_tool_with_new_args_is_not_a_cycle(self):
+        # One tool used repeatedly with fresh arguments is normal work; only
+        # max_steps may end it, never the cycle detector.
+        res, _ = self._run(
+            ["TOOL: calculator | 1+1", "TOOL: calculator | 2+2",
+             "TOOL: calculator | 3+3", "FINAL: never"],
+            {"calculator": "builtin:calculator"},
+            max_steps=3,
+        )
+        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.state["stop_reason"], "max_steps")
+        self.assertEqual(res.state["steps"], 4)
+
+    def test_max_steps_is_distinguishable_from_no_progress(self):
+        res, sink = self._run(
+            ["TOOL: calculator | 1+1", "TOOL: calculator | 2+2",
+             "TOOL: calculator | 3+3", "FINAL: never"],
+            {"calculator": "builtin:calculator"},
+            max_steps=3,
+        )
+        self.assertEqual(res.state["stop_reason"], "max_steps")
+        self.assertEqual(self._stop_reason_in_trace(sink), "max_steps")
+        self.assertLessEqual(res.state["steps"], 4)
+
+    def test_final_only_sets_final_answer_reason(self):
+        res, sink = self._run(["FINAL: done"], {"calculator": "builtin:calculator"})
+        self.assertEqual(res.state["stop_reason"], "final_answer")
+        self.assertEqual(self._stop_reason_in_trace(sink), "final_answer")
+
+    def test_failure_budget_must_be_positive_integer(self):
+        with self.assertRaises(SpecError):
+            self._run(["FINAL: x"], {"calculator": "builtin:calculator"},
+                      failure_budget=0)
+
+    def test_calc_agent_spec_end_to_end(self):
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+        from lens_harness.runtime import RunConfig, Runtime
+
+        with TemporaryDirectory() as tmp:
+            spec_path = os.path.join(tmp, "calc.json")
+            with open(os.path.join(os.path.dirname(__file__), "..",
+                                   "examples", "calc-agent.json"), encoding="utf-8") as src:
+                calc = json.load(src)
+            with open(spec_path, "w", encoding="utf-8") as fh:
+                json.dump(calc, fh)
+            spec = load_spec(spec_path)
+            sink = ListSink()
+            rt = Runtime(build_graph(spec).compile(), CheckpointStore(tmp), sink)
+            res = rt.invoke({"question": "17*23 and word count", "messages": [],
+                             "answer": "", "steps": 0, "tools_used": []},
+                            RunConfig(thread_id="t"))
+        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.state["answer"], "17*23 is 391, and the sentence has 5 words.")
+        self.assertEqual(res.state["tools_used"], ["calculator", "word_count"])
+        results = {m["name"]: m["result"] for m in res.state["messages"]
+                   if m.get("role") == "tool"}
+        self.assertEqual(results, {"calculator": "391", "word_count": "5"})
+
+    def test_native_multiple_tool_calls_in_one_reply(self):
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+        from lens_harness.runtime import RunConfig, Runtime
+
+        spec = {
+            "name": "native-multi",
+            "state": {
+                "question": "str",
+                "messages": ["list[dict]", "add"],
+                "tools_used": ["list[str]", "add_unique"],
+                "answer": "str",
+                "steps": ["int", "overwrite"],
+            },
+            "llm": {"replies": ["TOOL: calculator | 17*23\nTOOL: word_count | a b c",
+                                "FINAL: 391 and 3"]},
+            "tools": {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
+            "nodes": {
+                "agent": {"type": "llm", "tool_mode": "native", "max_steps": 4},
+                "tools": {"type": "tool_loop"},
+            },
+            "entry": "agent",
+            "edges": {
+                "agent": {"condition": "tool_call",
+                          "then": {"tools": "tools", "end": "__end__"}},
+                "tools": "agent",
+            },
+        }
+        with TemporaryDirectory() as tmp:
+            rt = Runtime(build_graph(spec).compile(), CheckpointStore(tmp), ListSink())
+            res = rt.invoke({"question": "q", "messages": [], "answer": "",
+                             "steps": 0, "tools_used": []}, RunConfig(thread_id="t"))
+        self.assertEqual(res.state["answer"], "391 and 3")
+        self.assertEqual(res.state["tools_used"], ["calculator", "word_count"])
+        asst = [m for m in res.state["messages"] if m.get("role") == "assistant"]
+        self.assertEqual(len(asst[0].get("tool_calls") or []), 2)
+        tool_msgs = [m for m in res.state["messages"] if m.get("role") == "tool"]
+        self.assertEqual([m["result"] for m in tool_msgs], ["391", "3"])
 
 
 if __name__ == "__main__":

@@ -9,9 +9,7 @@
   },
   "llm": {
     "replies": [
-      "Let me compute that. TOOL: calculator | 17*23",
-      "Now the word count. TOOL: word_count | the quick brown fox jumps",
-      "FINAL: 17*23 is 391, and the sentence has 5 words."
+      "Let me compute both.\nTOOL: calculator | 17*23\nTOOL: word_count | the quick brown fox jumps\nFINAL: 17*23 is 391, and the sentence has 5 words."
     ]
   },
   "tools": {

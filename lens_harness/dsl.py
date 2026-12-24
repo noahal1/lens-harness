@@ -59,7 +59,12 @@ Node types:
 
 * ``llm`` — one OpenAI-compatible/mock call: renders ``system`` + the
   conversation from the ``messages`` channel, appends the reply. Tracks a
-  ``steps`` counter and forces a final answer after ``max_steps``.
+  ``steps`` counter and stops when the loop makes no progress; the reason is
+  written to the reserved ``stop_reason`` channel (``final_answer``,
+  ``max_steps``, ``repeated_tool_call``, ``tool_failure_budget``,
+  ``tool_call_cycle``). ``failure_budget`` caps consecutive failed tool calls
+  (default ``max(2, max_steps // 2)``); a successful tool call resets the
+  count.
 * ``tool_loop`` — executes the last assistant message's ``TOOL: name | arg``
   call against the spec's ``tools`` registry; appends a ``tool`` message.
 * ``interrupt`` — writes the ``__interrupt__`` channel (human-in-the-loop);
@@ -105,6 +110,7 @@ from .graph import END, StateGraph
 from .llm import Message, load_llm
 from .plugins import registry
 from .state import add, add_unique, merge_dict, overwrite
+from .tool_protocol import is_error_result, parse_final, parse_tool_calls
 
 #: Reducers a spec may name. Nothing else is exposed — a typo must fail here,
 #: not silently degrade to overwrite (see resolve_annotations' docstring).
@@ -128,6 +134,43 @@ _TYPES: dict[str, Any] = {
 }
 
 MAX_STEPS_DEFAULT = 3
+
+#: Stop reasons written to the reserved ``stop_reason`` channel by the DSL
+#: ``llm`` node. ``final_answer`` is informational: the model answered, so a
+#: plain LLM node (no tools) simply did its turn and may be re-entered by a
+#: loop such as the debate template. The forced reasons are terminal: they end
+#: the tool loop immediately and make ``cond_tool_call`` route to ``end`` even
+#: when the last assistant message still contains tool calls (the repeated
+#: round).
+STOP_FINAL_ANSWER = "final_answer"
+STOP_MAX_STEPS = "max_steps"
+STOP_REPEATED_TOOL_CALL = "repeated_tool_call"
+STOP_TOOL_FAILURE_BUDGET = "tool_failure_budget"
+STOP_TOOL_CALL_CYCLE = "tool_call_cycle"
+
+TERMINAL_STOP_REASONS = (
+    STOP_MAX_STEPS,
+    STOP_REPEATED_TOOL_CALL,
+    STOP_TOOL_FAILURE_BUDGET,
+    STOP_TOOL_CALL_CYCLE,
+)
+
+_STOP_DEFAULTS = {
+    STOP_MAX_STEPS: "max steps reached",
+    STOP_TOOL_FAILURE_BUDGET: "tool failure budget reached",
+    STOP_TOOL_CALL_CYCLE: "tool call cycle detected",
+}
+
+
+def default_failure_budget(max_steps: int) -> int:
+    """Default consecutive-failure budget derived from ``max_steps``.
+
+    At least 2 (after a first failed call the model always gets one retry) and
+    at most half of ``max_steps`` (persistent failures stop well before the
+    step cap). With the default ``max_steps=3`` this is 2; with
+    ``max_steps=10`` it is 5.
+    """
+    return max(2, int(max_steps) // 2)
 
 
 # --------------------------------------------------------------------------
@@ -334,6 +377,136 @@ def _build_schema(spec: dict[str, Any]) -> type:
 # Node builders
 # --------------------------------------------------------------------------
 TOOL_CALL_RE = re.compile(r"TOOL:\s*(\w+)\s*\|\s*(.+)", re.DOTALL)
+# Kept as a compatibility alias for callers importing the old constant; new
+# code uses the line-oriented parsers in tool_protocol.
+
+
+def _calls_in_message(message: dict[str, Any] | None) -> list[tuple[str, str]]:
+    """All tool calls in one assistant message — native first, then text."""
+    if not message:
+        return []
+    native = message.get("tool_calls") or []
+    if native:
+        return [
+            (str(tc.get("name", "")).strip(), _extract_tool_arg(tc.get("arguments")).strip())
+            for tc in native
+        ]
+    return parse_tool_calls(str(message.get("content") or ""))
+
+
+def _repeats_previous_tool_round(messages: list[dict[str, Any]]) -> bool:
+    """True when the last assistant message repeats the previous call exactly.
+
+    Without this guard a model that keeps asking for the same failing (or
+    unknown) tool burns every remaining ``max_steps`` iteration. One retry is
+    still allowed; the second identical round ends the loop instead.
+    """
+    asst = [m for m in messages if m.get("role") == "assistant"]
+    if len(asst) < 2:
+        return False
+    last, prev = asst[-1], asst[-2]
+    calls_last = _calls_in_message(last)
+    if not calls_last or calls_last != _calls_in_message(prev):
+        return False
+    # A tool message must sit between the two assistant turns, i.e. the first
+    # round actually executed before the model repeated itself.
+    prev_idx = max(i for i, m in enumerate(messages) if m is prev)
+    last_idx = max(i for i, m in enumerate(messages) if m is last)
+    return any(m.get("role") == "tool" for m in messages[prev_idx + 1:last_idx])
+
+
+def _repeated_round(messages: list[dict[str, Any]],
+                    calls: list[tuple[str, str]]) -> bool:
+    """True when *calls* exactly repeat the previous executed assistant round.
+
+    ``messages`` is the state *before* the new reply is merged, so the last
+    assistant message is the previous round; a tool message after it proves
+    that round actually ran.
+    """
+    prev = _last_assistant(messages)
+    if not prev or not calls or calls != _calls_in_message(prev):
+        return False
+    prev_idx = max(i for i, m in enumerate(messages) if m is prev)
+    return any(m.get("role") == "tool" for m in messages[prev_idx + 1:])
+
+
+def _tool_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [m for m in (messages or []) if m.get("role") == "tool"]
+
+
+def _tool_failed(message: dict[str, Any]) -> bool:
+    """A tool message reports failure when its result starts with ``error``."""
+    if "result" in message:
+        return is_error_result(message.get("result"))
+    return is_error_result(message.get("content"))
+
+
+def _consecutive_tool_failures(messages: list[dict[str, Any]]) -> int:
+    """Failed tool calls at the tail, counting back until the last success.
+
+    A successful call resets the count: a multi-step task that fails once,
+    succeeds, then fails once more must not be killed for the earlier failure.
+    """
+    count = 0
+    for message in reversed(_tool_messages(messages)):
+        if _tool_failed(message):
+            count += 1
+        else:
+            break
+    return count
+
+
+def _tool_call_names(messages: list[dict[str, Any]]) -> list[str]:
+    return [str(m.get("name") or "") for m in _tool_messages(messages)
+            if m.get("name")]
+
+
+def _tool_call_cycle(messages: list[dict[str, Any]], *,
+                     max_period: int = 8) -> int | None:
+    """Period of a repeated tool-name block at the tail, else ``None``.
+
+    ``A -> B -> A -> B`` (period 2) and ``A -> B -> C -> A -> B -> C`` (period
+    3) are cycles even when every call carries a different argument. A single
+    tool used repeatedly (period 1) is deliberately not a cycle: calling the
+    same successful tool with new arguments is normal multi-step work, while
+    the identical-argument repeat is already caught as
+    ``repeated_tool_call`` and failing calls are caught by the failure budget.
+    """
+    names = _tool_call_names(messages)
+    for period in range(2, min(max_period, len(names) // 2) + 1):
+        tail = names[-period:]
+        if len(set(tail)) > 1 and tail == names[-2 * period:-period]:
+            return period
+    return None
+
+
+def _no_progress_stop(messages: list[dict[str, Any]], *,
+                      failure_budget: int) -> str | None:
+    """Why the tool loop should stop before another model call, or ``None``.
+
+    Priority: a detected call cycle (a specific pattern) wins over the
+    consecutive-failure budget; ``max_steps`` is checked by the caller after
+    this, so the generic step cap only fires when nothing more specific does.
+    """
+    if _tool_call_cycle(messages) is not None:
+        return STOP_TOOL_CALL_CYCLE
+    if _consecutive_tool_failures(messages) >= failure_budget:
+        return STOP_TOOL_FAILURE_BUDGET
+    return None
+
+
+def _stop_patch(reason: str, state: dict[str, Any], steps: int,
+                answer_channel: str) -> dict[str, Any]:
+    """Patch for a forced stop: a FINAL message, the reason, and the step count."""
+    final = state.get(answer_channel) or _STOP_DEFAULTS.get(reason, reason)
+    patch: dict[str, Any] = {
+        "messages": [{"role": "assistant", "content": f"FINAL: {final}"}],
+        "steps": steps + 1,
+        "stop_reason": reason,
+    }
+    if not state.get(answer_channel):
+        patch[answer_channel] = final
+    return patch
 
 
 def _last_assistant(messages: list[dict[str, str]]) -> dict[str, str] | None:
@@ -366,11 +539,15 @@ def _openai_tool_schemas(tools: dict[str, Callable[[str], str]]) -> list[dict[st
 def make_llm_node(llm: Any, *, system: str, max_steps: int,
                   answer_channel: str = "answer",
                   tool_mode: str = "text",
-                  tool_schemas: list[dict[str, Any]] | None = None) -> Callable:
+                  tool_schemas: list[dict[str, Any]] | None = None,
+                  failure_budget: int | None = None) -> Callable:
     """One LLM turn: render system + history, complete, append the reply.
 
     Supports ``tool_mode='text'`` (default ``TOOL: name | arg`` protocol) and
     ``tool_mode='native'`` (OpenAI ``tools`` / ``tool_calls`` wire format).
+    Before calling the model it checks the tool history for no progress
+    (repeated call cycle, consecutive failures over ``failure_budget``) and
+    the ``max_steps`` cap, writing the reason to ``stop_reason``.
     """
     import inspect as _inspect
 
@@ -382,12 +559,20 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
     def llm_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
         steps = state.get("steps", 0)
         messages_state = state.get("messages", [])
+        if state.get("stop_reason") in TERMINAL_STOP_REASONS:
+            # The loop already recorded why it ended. Do not call the model
+            # again, but keep emitting the FINAL message: a graph with a
+            # custom edge (e.g. the debate template, which counts assistant
+            # turns instead of using cond_tool_call) must still make progress
+            # on every visit or it would spin until max_supersteps.
+            return _stop_patch(state["stop_reason"], state, steps, answer_channel)
+        budget = (failure_budget if failure_budget is not None
+                  else default_failure_budget(max_steps))
+        stop = _no_progress_stop(messages_state, failure_budget=budget)
+        if stop is not None:
+            return _stop_patch(stop, state, steps, answer_channel)
         if steps >= max_steps:
-            final = state.get(answer_channel) or "max steps reached"
-            return {
-                "messages": [{"role": "assistant", "content": f"FINAL: {final}"}],
-                "steps": steps + 1,
-            }
+            return _stop_patch(STOP_MAX_STEPS, state, steps, answer_channel)
         history = [
             Message(
                 m.get("role", "user"),
@@ -436,11 +621,27 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             "messages": [asst_msg],
             "steps": steps + 1,
         }
-        has_tool_call = bool(tcalls) or bool(TOOL_CALL_RE.search(response.text))
-        if not has_tool_call and answer_channel not in state:
-            # the model answered directly (no tool call) and no answer exists
-            # yet — record it; routers mapping child outputs rely on it
-            patch[answer_channel] = response.text
+        has_tool_call = bool(tcalls) or bool(parse_tool_calls(response.text))
+        if not has_tool_call:
+            # The model answered directly. A FINAL: line is the explicit answer
+            # and always wins (it may follow a tool result in the same loop);
+            # plain text only fills an answer that does not exist yet, so a
+            # chatty "ok" never clobbers a tool result.
+            final_text = parse_final(response.text)
+            if final_text is not None:
+                patch[answer_channel] = final_text
+            elif answer_channel not in state or not state.get(answer_channel):
+                patch[answer_channel] = response.text
+            patch["stop_reason"] = STOP_FINAL_ANSWER
+        elif _repeated_round(messages_state, _calls_in_message(asst_msg)):
+            # The model asked for the exact same round again after it ran:
+            # one retry is allowed, the second identical round ends the loop.
+            patch["stop_reason"] = STOP_REPEATED_TOOL_CALL
+        elif state.get("stop_reason") is not None:
+            # A tool round means the loop continues: clear a stale reason (e.g.
+            # an earlier ``final_answer``) so the run does not report it if a
+            # custom edge later ends the graph without a fresh answer.
+            patch["stop_reason"] = None
         return patch
 
     llm_node.__name__ = "llm_node"
@@ -459,7 +660,15 @@ def _extract_tool_arg(arguments: Any) -> str:
 
 def make_tool_node(tools: dict[str, Callable[[str], str]],
                    *, answer_channel: str = "answer") -> Callable:
-    """Execute tool calls from the last assistant message (native ``tool_calls`` or ``TOOL: name | arg``)."""
+    """Execute ALL tool calls from the last assistant message.
+
+    Native ``tool_calls`` and text ``TOOL: name | arg`` lines take the same
+    path: every call runs in order, a failing tool becomes an ``error: ...``
+    result instead of crashing the node, and each result is appended as a
+    ``role: tool`` message. The answer channel receives the last tool result;
+    when the same reply also carried a ``FINAL:`` line and every tool succeeded,
+    that FINAL text is adopted instead — never before the tools have run.
+    """
 
     def tool_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
         last = _last_assistant(state.get("messages", []))
@@ -467,44 +676,55 @@ def make_tool_node(tools: dict[str, Callable[[str], str]],
             return {}
         native_calls = last.get("tool_calls") or []
         if native_calls:
-            out_msgs: list[dict[str, Any]] = []
-            used: list[str] = []
-            last_result = ""
-            for idx, tc in enumerate(native_calls):
-                name = str(tc.get("name", "")).strip()
-                arg = _extract_tool_arg(tc.get("arguments")).strip()
-                fn = tools.get(name)
-                result = f"error: unknown tool {name!r}" if fn is None else fn(arg)
-                used.append(name)
-                last_result = result
-                out_msgs.append({
-                    "role": "tool",
-                    "tool_call_id": str(tc.get("id") or f"call_{idx}"),
-                    "name": name,
-                    "arg": arg,
-                    "result": result,
-                    "content": f"{name}({arg}) = {result}",
-                })
-            return {
-                "messages": out_msgs,
-                "tools_used": used,
-                answer_channel: last_result,
-            }
-        match = TOOL_CALL_RE.search(last.get("content", ""))
-        if match is None:
-            return {}
-        name, arg = match.group(1).strip(), match.group(2).strip()
-        fn = tools.get(name)
-        if fn is None:
-            result = f"error: unknown tool {name!r}"
+            calls = [
+                (str(tc.get("name", "")).strip(), tc.get("arguments"))
+                for tc in native_calls
+            ]
         else:
-            result = fn(arg)
-        return {
-            "messages": [{"role": "tool", "name": name, "arg": arg, "result": result,
-                          "content": f"{name}({arg}) = {result}"}],
-            "tools_used": [name],
-            answer_channel: result,
+            calls = parse_tool_calls(str(last.get("content") or ""))
+        if not calls:
+            return {}
+        out_msgs: list[dict[str, Any]] = []
+        used: list[str] = []
+        last_result = ""
+        errors: list[dict[str, str]] = []
+        for idx, (name, raw_arg) in enumerate(calls):
+            arg = (_extract_tool_arg(raw_arg) if native_calls else str(raw_arg)).strip()
+            fn = tools.get(name)
+            if fn is None:
+                result = f"error: unknown tool {name!r}"
+            else:
+                try:
+                    result = fn(arg)
+                except Exception as exc:  # noqa: BLE001 - reported, not fatal
+                    result = f"error: {type(exc).__name__}: {exc}"
+            result = str(result)
+            if is_error_result(result):
+                errors.append({"tool": name, "arg": arg, "error": result})
+            used.append(name)
+            last_result = result
+            msg: dict[str, Any] = {
+                "role": "tool",
+                "name": name,
+                "arg": arg,
+                "result": result,
+                "content": f"{name}({arg}) = {result}",
+            }
+            if native_calls:
+                msg["tool_call_id"] = str(native_calls[idx].get("id") or f"call_{idx}")
+            out_msgs.append(msg)
+        patch: dict[str, Any] = {
+            "messages": out_msgs,
+            "tools_used": used,
+            answer_channel: last_result,
         }
+        if not errors:
+            final_text = parse_final(str(last.get("content") or ""))
+            if final_text is not None:
+                patch[answer_channel] = final_text
+        else:
+            patch["__error__"] = {"code": "tool_error", "errors": errors}
+        return patch
 
     tool_node.__name__ = "tool_node"
     return tool_node
@@ -706,9 +926,20 @@ def make_subgraph_node(path: str, sub_graph: Any, *, inputs: dict[str, str],
 # Router conditions
 # --------------------------------------------------------------------------
 def cond_tool_call(state: dict[str, Any]) -> str:
-    """Route key: ``tools`` when the last assistant message calls a tool (native or text)."""
-    last = _last_assistant(state.get("messages", []))
-    if last and (last.get("tool_calls") or TOOL_CALL_RE.search(last.get("content", ""))):
+    """Route key: ``tools`` when the last assistant message calls a tool (native or text).
+
+    A terminal ``stop_reason`` (repeated call, failure budget, cycle, max_steps)
+    ends the loop at once; otherwise a second identical tool round ends the
+    loop instead of repeating the same failing call until ``max_steps`` — the
+    first repeat is still allowed so a transient failure can be retried once.
+    """
+    if state.get("stop_reason") in TERMINAL_STOP_REASONS:
+        return "end"
+    messages = state.get("messages", [])
+    last = _last_assistant(messages)
+    if last and _calls_in_message(last):
+        if _repeats_previous_tool_round(messages):
+            return "end"
         return "tools"
     return "end"
 
@@ -838,21 +1069,34 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                            f"unknown tool_mode {tool_mode!r}; have 'text' or 'native'")
             system = str(cfg.get("system", ""))
             if tools and tool_mode == "text":
-                # tell the model which tools exist and how to call one, or it
+                # tell the model which tools exist and how to call them, or it
                 # guesses "tools are not available in this environment"
                 listing = "; ".join(sorted(tools))
                 system += (f"\n\n可用工具：{listing}。"
-                           f"需要调用时，在回复里写一行 TOOL: 工具名 | 参数。")
+                           f"需要调用时，每个工具单独写一行 `TOOL: 工具名 | 参数`；"
+                           f"一次可以写多行，执行完再根据结果回答。")
             max_steps = int(cfg.get("max_steps", MAX_STEPS_DEFAULT))
+            failure_budget = cfg.get("failure_budget")
+            if failure_budget is not None:
+                if (isinstance(failure_budget, bool)
+                        or not isinstance(failure_budget, int)
+                        or failure_budget < 1):
+                    raise _err(f"{path}.failure_budget",
+                               "failure_budget must be a positive integer")
             answer_channel = str(cfg.get("answer_channel", "answer"))
             schemas = _openai_tool_schemas(tools) if (tools and tool_mode == "native") else None
             graph.add_node(node_name, make_llm_node(
                 llm, system=system, max_steps=max_steps,
                 answer_channel=answer_channel,
                 tool_mode=tool_mode, tool_schemas=schemas,
+                failure_budget=failure_budget,
             ), **_kw)
         elif ntype == "tool_loop":
-            graph.add_node(node_name, make_tool_node(tools), **_kw)
+            graph.add_node(
+                node_name,
+                make_tool_node(tools, answer_channel=str(cfg.get("answer_channel", "answer"))),
+                **_kw,
+            )
         elif ntype == "interrupt":
             resume_into = cfg.get("resume_into")
             if not resume_into:

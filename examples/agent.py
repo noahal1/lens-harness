@@ -19,6 +19,7 @@ from lens_harness.graph import END, START, StateGraph
 from lens_harness.llm import LLM, Message, MockLLM, load_llm
 from lens_harness.runtime import RunConfig, Runtime
 from lens_harness.state import add, add_unique
+from lens_harness.tool_protocol import parse_final, parse_tool_calls
 
 
 # --------------------------------------------------------------------------
@@ -59,12 +60,15 @@ TOOLS = {
 
 
 def parse_tool_call(text: str) -> tuple[str, str] | None:
-    """Recognise ``TOOL: name | arg`` — a format simple enough to eyeball."""
-    match = re.search(r"TOOL:\s*(\w+)\s*\|\s*(.+)", text, re.DOTALL)
-    if not match:
-        return None
-    name, arg = match.group(1).strip(), match.group(2).strip()
-    return (name, arg) if name in TOOLS else None
+    """Recognise the first known ``TOOL: name | arg`` line (kept for callers)."""
+    for name, arg in parse_tool_calls(text):
+        if name in TOOLS:
+            return (name, arg)
+    return None
+
+
+def _known_tool_calls(text: str) -> list[tuple[str, str]]:
+    return [(name, arg) for name, arg in parse_tool_calls(text) if name in TOOLS]
 
 
 # --------------------------------------------------------------------------
@@ -90,21 +94,36 @@ def make_agent_node(llm: LLM):
 
 
 def tools_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
-    """Execute the last assistant message's tool call, if any."""
+    """Execute every tool call in the last assistant message, in order."""
     last = next(
         (m for m in reversed(state.get("messages", [])) if m["role"] == "assistant"),
         None,
     )
-    call = parse_tool_call(last["content"]) if last else None
-    if call is None:
+    calls = _known_tool_calls(last["content"]) if last else []
+    if not calls:
         return {}
-    name, arg = call
-    _desc, fn = TOOLS[name]
-    result = fn(arg)
+    out_msgs: list[dict[str, str]] = []
+    used: list[str] = []
+    last_result = ""
+    failed = False
+    for name, arg in calls:
+        _desc, fn = TOOLS[name]
+        result = fn(arg)
+        if str(result).lstrip().lower().startswith("error"):
+            failed = True
+        used.append(name)
+        last_result = result
+        out_msgs.append({"role": "tool", "name": name, "content": f"{name}({arg}) = {result}"})
+    answer = last_result
+    # A FINAL: line in the same reply is adopted only after every tool ran and
+    # succeeded — never before the tools had a chance to produce a real result.
+    final_text = parse_final(last["content"]) if last else None
+    if not failed and final_text is not None:
+        answer = final_text
     return {
-        "messages": [{"role": "tool", "content": f"{name}({arg}) = {result}"}],
-        "tools_used": [name],
-        "answer": result,
+        "messages": out_msgs,
+        "tools_used": used,
+        "answer": answer,
     }
 
 
@@ -114,7 +133,7 @@ def route_after_agent(state: dict[str, Any]) -> str:
         (m for m in reversed(state.get("messages", [])) if m["role"] == "assistant"),
         None,
     )
-    if last and parse_tool_call(last["content"]):
+    if last and _known_tool_calls(last["content"]):
         return "tools"
     return END
 
@@ -172,9 +191,13 @@ def build(
         if llm_spec
         else MockLLM(
             replies=[
-                "Let me compute that. TOOL: calculator | 17*23",
-                "Now the word count. TOOL: word_count | this sentence has nine words in it",
-                "FINAL: 17*23 is 391, and the sentence has 9 words.",
+                # One reply can carry several TOOL lines and a FINAL line. The
+                # tools run first; the FINAL text is adopted only after every
+                # tool succeeded.
+                "Let me compute both.\n"
+                "TOOL: calculator | 17*23\n"
+                "TOOL: word_count | the quick brown fox jumps\n"
+                "FINAL: 17*23 is 391, and the sentence has 5 words.",
             ],
         )
     )

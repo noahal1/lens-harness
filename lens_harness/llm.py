@@ -15,12 +15,11 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
-_MOCK_TOOL_RE = re.compile(r"TOOL:\s*(\w+)\s*\|\s*(.+)", re.DOTALL)
+from .tool_protocol import parse_tool_calls
 
 
 @dataclass(slots=True)
@@ -139,12 +138,11 @@ class MockLLM:
         text = self._pick(prompt)
         parsed_calls: list[dict[str, Any]] = []
         if tools:
-            m = _MOCK_TOOL_RE.search(text)
-            if m:
+            for idx, (name, arg) in enumerate(parse_tool_calls(text)):
                 parsed_calls.append({
-                    "id": f"call_mock_{len(self.calls)}",
-                    "name": m.group(1).strip(),
-                    "arguments": {"arg": m.group(2).strip()},
+                    "id": f"call_mock_{len(self.calls)}_{idx}",
+                    "name": name,
+                    "arguments": {"arg": arg},
                 })
         if on_token is not None:
             for i in range(0, len(text), self.chunk_size):

@@ -42,7 +42,11 @@ MISSING = _Missing()
 #:
 #: ``__interrupt__`` — suspend the run and hand a payload to the human.
 #: ``__error__``     — record a structured, non-fatal problem for the lens.
-RESERVED_CHANNELS = ("__interrupt__", "__error__")
+#: ``stop_reason``   — why an agent loop ended (written by the DSL llm node).
+#:                     Reserved so a spec never has to declare it; unlike the
+#:                     other two it carries no ``__`` prefix on purpose, so it
+#:                     shows up in ``final_state`` and the trace.
+RESERVED_CHANNELS = ("__interrupt__", "__error__", "stop_reason")
 
 
 # --------------------------------------------------------------------------
