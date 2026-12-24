@@ -20,11 +20,13 @@ visible where the user is typing, not swallowed.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import re
 import threading
 import time
-import uuid
+import urllib.request
 from typing import Any
 
 from . import dsl
@@ -38,387 +40,11 @@ TRACE_DIR = "traces/studio"
 NODE_TYPES = ("llm", "tool_loop", "interrupt", "python",
               "transform", "map", "subgraph")
 
-#: Subgraph spec files referenced by templates live here (shipped with the repo).
-
-_TEMPLATES: dict[str, dict[str, Any]] = {
-    "sequential": {
-        "cat": "基础流程",
-        "desc": "流水线：数据从入口节点一路改写到最后，最简单的入门模板",
-        "desc_en": "Pipeline: data flows from the entry node through template rewrites to the end. The simplest starter.",
-        "input": {"x": "hello"},
-        "name": "studio-flow",
-        "state": {"x": "str", "out": "str"},
-        "nodes": {"a": {"type": "transform", "desc": "把 x 改写成 out，一条直通的流水线",
-                        "kind": "transform", "set": {"out": "got: {x}"}}},
-        "entry": "a",
-        "edges": {"a": "__end__"},
-    },
-    "memory_vars": {
-        "cat": "基础流程",
-        "desc": "跨次运行的记忆：这次运行把结果写进会话变量，下次运行开头读回来。运行两次，第二次能看到上一次留下的值",
-        "desc_en": "Memory across runs: this run writes a conversation variable, the next run reads it back at the start. Run twice and the second run shows what the first one left behind.",
-        "input": {"x": "苹果"},
-        "name": "studio-memory",
-        "state": {"x": "str", "memo": "str", "out": "str"},
-        "nodes": {
-            "recall": {"type": "memory", "desc": "把上次记住的值读进 memo 通道（第一次运行是空的）",
-                        "kind": "memory", "read": {"memo": "last_item"}},
-            "save": {"type": "memory", "desc": "把这次的 x 存进 last_item 变量，服务重启前一直在",
-                      "kind": "memory", "write": {"last_item": "x"}},
-            "show": {"type": "transform", "desc": "拼出结果：上次的值 + 这次的值",
-                      "kind": "transform", "set": {"out": "上次记的：{memo}；这次输入：{x}"}},
-        },
-        "entry": "recall",
-        "edges": {"recall": "save", "save": "show", "show": "__end__"},
-    },
-    "llm_tool_loop": {
-        "cat": "模型与工具",
-        "desc": "会算数的 agent：模型想用计算器就调工具，拿到结果继续想，直到给出最终答案",
-        "desc_en": "A computing agent: the model calls the calculator tool when it wants, keeps reasoning, then gives a final answer.",
-        "input": {"question": "17*23"},
-        "llm": {"replies": ["我来算一下。TOOL: calculator | 17*23",
-                            "FINAL: 计算完成。"]},
-        "tools": {"calculator": "builtin:calculator"},
-        "name": "studio-agent",
-        "state": {"question": "str",
-                  "messages": ["list[dict[str, str]]", "add"],
-                  "answer": "str", "steps": "int",
-                  "tools_used": ["list[str]", "add_unique"]},
-        "nodes": {"agent": {"type": "llm", "desc": "思考：决定调用工具还是直接回答", "kind": "llm", "system": "你是一个计算助手。"},
-                  "tools": {"type": "tool_loop", "desc": "执行请求的工具并返回输出", "kind": "side-effect"}},
-        "entry": "agent",
-        "edges": {"agent": {"condition": "tool_call",
-                            "then": {"tools": "tools", "end": "__end__"}},
-                  "tools": "agent"},
-    },
-    "approval": {
-        "cat": "人工介入",
-        "desc": "人工审批：跑到关键步骤会暂停等你在界面上确认，批准后才继续执行",
-        "desc_en": "Human approval: the run pauses at the gate until you approve in the UI, then continues.",
-        "input": {"action": "delete prod db"},
-        "name": "studio-approval",
-        "state": {"action": "str", "decision": "str", "log": ["list[str]", "add"]},
-        "nodes": {"gate": {"type": "interrupt", "desc": "在此暂停，等待人工审批", "kind": "human",
-                           "question": "是否批准？", "resume_into": "apply"},
-                  "apply": {"type": "transform", "desc": "执行已批准的操作", "kind": "side-effect",
-                            "set": {"log": "did {action} ({decision})"}}},
-        "entry": "gate",
-        "edges": {"gate": "apply", "apply": "__end__"},
-    },
-    "supervisor": {
-        "cat": "多智能体",
-        "desc": "主管模式（LangGraph 经典）：主管把任务队列逐个分派给工人节点执行，全部做完才收工",
-        "desc_en": "Supervisor (LangGraph classic): a supervisor hands tasks from a queue to a worker node one by one, and ends when the queue is empty.",
-        "input": {"tasks": ["collect data", "clean data", "write report"]},
-        "name": "studio-supervisor",
-        "state": {"tasks": ["list[str]", "overwrite"], "current": "str",
-                  "result": "str", "rounds": "int",
-                  "log": ["list[str]", "add"]},
-        "nodes": {
-            "dispatch": {"type": "python", "desc": "从队列取出下一个任务", "kind": "router",
-                         "code": "tasks = list(state.get('tasks') or [])\n"
-                      "cur = tasks.pop(0) if tasks else ''\n"
-                      "return {'tasks': tasks, 'current': cur, 'rounds': state.get('rounds', 0) + 1}"},
-            "work": {"type": "python", "desc": "处理当前任务并记录", "kind": "side-effect",
-                     "code": "return {'result': f\"done: {state.get('current', '')}\",\n"
-                     "        'log': [f\"已处理 {state.get('current', '')}\"]}"},
-        },
-        "real_llm": {"work": {"system": "你是工人节点。current 是当前任务，模拟完成它并汇报：输出 JSON {\"result\": \"done: <任务>\", \"log\": [\"已处理 <任务>\"]}"}},
-        "entry": "dispatch",
-        "edges": {
-            "dispatch": {"condition": {"code": "return 'end' if not state.get('tasks') or state.get('rounds', 0) >= 6 else 'work'"},
-                         "then": {"work": "work", "end": "__end__"}},
-            "work": "dispatch",
-        },
-    },
-    "retry_loop": {
-        "cat": "容错与兜底",
-        "desc": "重试循环：同一个节点失败就重试，最多 3 次；3 次都失败走放弃分支",
-        "desc_en": "Retry loop: retry the same node on failure up to 3 times, then take the give-up branch.",
-        "input": {},
-        "name": "studio-retry-loop",
-        "state": {"attempts": "int", "status": "str", "result": "str"},
-        "nodes": {
-            "call": {"type": "python", "desc": "易失败的外部调用（模拟：前 2 次失败，第 3 次成功）", "kind": "tool",
-                     "code": "n = state.get('attempts', 0) + 1\n"
-                  "if n < 3:\n"
-                  "    return {'attempts': n, 'status': 'fail'}\n"
-                  "return {'attempts': n, 'status': 'ok', 'result': f'第 {n} 次调用成功'}"},
-            "give_up": {"type": "transform", "desc": "3 次都失败：记录放弃", "kind": "side-effect",
-                        "set": {"result": "3 次重试均失败，放弃"}},
-        },
-        "entry": "call",
-        "edges": {
-            "call": {"condition": {"code": "return 'end' if state.get('status') == 'ok' else ('give_up' if state.get('attempts', 0) >= 3 else 'retry')"},
-                     "then": {"end": "__end__", "give_up": "give_up", "retry": "call"}},
-            "give_up": "__end__",
-        },
-    },
-    "fallback": {
-        "cat": "容错与兜底",
-        "desc": "降级兜底：主链路失败时自动切换到备用链路，保证总有输出",
-        "desc_en": "Fallback: when the primary path fails, switch to a backup path so there is always an answer.",
-        "input": {},
-        "name": "studio-fallback",
-        "state": {"primary_ok": "bool", "answer": "str", "via": "str"},
-        "nodes": {
-            "primary": {"type": "python", "desc": "主链路（模拟：本次不可用）", "kind": "llm",
-                        "code": "return {'primary_ok': False}"},
-            "backup": {"type": "python", "desc": "备用链路：更简单但可用的做法", "kind": "llm",
-                       "code": "return {'answer': '备用链路的回答', 'via': 'backup'}"},
-            "done": {"type": "transform", "desc": "汇总最终回答", "kind": "side-effect",
-                     "set": {"via": "{answer}"}},
-        },
-        "entry": "primary",
-        "edges": {
-            "primary": {"condition": {"code": "return 'backup' if not state.get('primary_ok') else 'done'"},
-                        "then": {"backup": "backup", "done": "done"}},
-            "backup": "done",
-            "done": "__end__",
-        },
-    },
-    "reflection": {
-        "cat": "自我改进",
-        "desc": "反思循环（LangGraph 经典）：先写初稿，评审员打回就修改重写，通过（或到上限）才结束",
-        "desc_en": "Reflection (LangGraph classic): draft first; if the critic rejects, revise and try again until it passes or hits the cap.",
-        "input": {},
-        "name": "studio-reflection",
-        "state": {"draft": "str", "verdict": "str", "notes": "str",
-                  "rounds": "int"},
-        "nodes": {
-            "write": {"type": "python", "desc": "写初稿", "kind": "llm",
-                      "code": "return {'draft': 'v0: 初稿', 'rounds': 0, 'verdict': 'reject'}"},
-            "critic": {"type": "python", "desc": "评审初稿：通过还是打回？", "kind": "policy",
-                       "code": "r = state.get('rounds', 0)\n"
-                      "ok = r >= 2\n"
-                      "return {'verdict': 'pass' if ok else 'reject',\n"
-                      "        'notes': f\"第 {r} 轮评审: \" + ('通过' if ok else '需要再改')}"},
-            "rewrite": {"type": "python", "desc": "按评审意见修改重写", "kind": "llm",
-                        "code": "return {'draft': f\"v{state.get('rounds', 0) + 1}: 修改后的稿子\",\n"
-                      "        'rounds': state.get('rounds', 0) + 1}"},
-        },
-        "real_llm": {"write": {"system": "你是写作助手。根据评审意见写一份简短初稿（第一次没有意见就写第一版）。只输出初稿正文，50字以内。"}, "rewrite": {"system": "你是写作助手。按照评审意见（notes 通道）修改重写初稿，只输出修改后的正文，50字以内。"}},
-        "entry": "write",
-        "edges": {
-            "write": "critic",
-            "critic": {"condition": {"code": "return 'done' if state.get('verdict') == 'pass' else 'retry'"},
-                       "then": {"retry": "rewrite", "done": "__end__"}},
-            "rewrite": "critic",
-        },
-    },
-    "plan_execute": {
-        "cat": "自我改进",
-        "desc": "先规划再执行（LangGraph 经典）：把目标拆成步骤清单，然后逐步执行到清单清空",
-        "desc_en": "Plan-and-execute (LangGraph classic): split the goal into a step list, then execute steps until the plan is empty.",
-        "input": {"goal": "查找资料 然后 提取要点 然后 写总结"},
-        "name": "studio-plan",
-        "state": {"goal": "str", "plan": ["list[str]", "overwrite"],
-                  "results": ["list[str]", "add"], "rounds": "int"},
-        "nodes": {
-            "planner": {"type": "python", "desc": "把目标拆成步骤清单", "kind": "llm",
-                        "code": "plan = [x.strip() for x in str(state.get('goal', '')).split('然后') if x.strip()]\n"
-                      "return {'plan': plan, 'rounds': 0}"},
-            "step": {"type": "python", "desc": "执行一步；重复直到清单清空", "kind": "side-effect",
-                     "code": "plan = list(state.get('plan') or [])\n"
-                     "step = plan.pop(0) if plan else ''\n"
-                     "return {'plan': plan, 'results': [f\"已执行 {step}\"],\n"
-                     "        'rounds': state.get('rounds', 0) + 1}"},
-        },
-        "real_llm": {"planner": {"system": "你是规划助手。把 goal 里的目标拆成 3-5 个清晰步骤，输出 JSON：{\"plan\": [\"步骤1\", \"步骤2\", ...]}。"}},
-
-        "entry": "planner",
-        "edges": {
-            "planner": "step",
-            "step": {"condition": {"code": "return 'finish' if not state.get('plan') or state.get('rounds', 0) >= 8 else 'execute'"},
-                     "then": {"execute": "step", "finish": "__end__"}},
-        },
-    },
-    "kb_rag": {
-        "cat": "模型与工具",
-        "desc": "本地知识库问答：agent 先查知识库（kb_search），拿到资料再回答，RAG 的最小可跑版",
-        "desc_en": "Local KB Q&A: the agent searches the knowledge base first, then answers from what it found. A minimal runnable RAG.",
-        "input": {"question": "什么是知识图谱？"},
-        "llm": {"replies": ["我先查一下知识库。TOOL: kb_search | 知识图谱",
-                            "FINAL: 根据知识库的检索结果作答（见上方 kb_search 的输出）。"]},
-        "tools": {"kb_search": "builtin:kb_search",
-                  "kb_read": "builtin:kb_read",
-                  "kb_write": "builtin:kb_write",
-                  "kb_list": "builtin:kb_list",
-                  "kb_graph": "builtin:kb_graph"},
-        "name": "studio-kb-rag",
-        "state": {"question": "str",
-                  "messages": ["list[dict[str, str]]", "add"],
-                  "answer": "str", "steps": "int",
-                  "tools_used": ["list[str]", "add_unique"]},
-        "nodes": {"agent": {"type": "llm", "desc": "思考：先查知识库还是直接回答", "kind": "llm",
-                            "system": "你是知识库问答助手：不确定的先调 kb_search 查资料，需要原文再调 kb_read，最后根据资料回答。"},
-                  "kb": {"type": "tool_loop", "desc": "执行 kb_search / kb_read / kb_write / kb_list / kb_graph", "kind": "side-effect"}},
-        "entry": "agent",
-        "edges": {"agent": {"condition": "tool_call",
-                            "then": {"tools": "kb", "end": "__end__"}},
-                  "kb": "agent"},
-    },
-    "map_reduce": {
-        "cat": "基础流程",
-        "desc": "map-reduce：把目标拆成清单逐项并行处理（map 节点 fan-out），结果经 add reducer 收集后汇总（fan-in）——LangGraph 用 send/reducer 实现，无需 Hadoop 式 shuffle",
-        "desc_en": "Map-reduce: split the goal into a list, process each item through a map node (fan-out), collect via the add reducer, then summarize (fan-in) — LangGraph does this with send/reducer, no Hadoop-style shuffle.",
-        "input": {"goal": "查找资料 然后 提取要点 然后 写总结"},
-        "name": "studio-map-reduce",
-        "state": {"goal": "str", "items": ["list[str]", "overwrite"],
-                  "results": ["list[str]", "add"], "final": "str"},
-        "nodes": {
-            "split": {"type": "python", "desc": "把目标拆成待办清单", "kind": "router",
-                      "code": "goal = state.get('goal', '')\n"
-                     "parts = [p.strip() for p in goal.replace('，', ' ').replace('然后', ' ').split() if p.strip()]\n"
-                     "return {'items': parts or [goal]}"},
-            "work": {"type": "map", "desc": "逐项处理清单（fan-out）", "kind": "side-effect",
-                     "code": "return item.upper()",
-                     "over": "items", "into": "results"},
-            "sum": {"type": "python", "desc": "汇总全部结果（fan-in）", "kind": "llm",
-                    "code": "results = state.get('results') or []\n"
-                  "return {'final': f\"共处理 {len(results)} 项：\" + '；'.join(results)}"},
-        },
-        "real_llm": {"work": {"system": "你是逐项处理器。items 是清单，对每一项做简要处理（如概括/扩展一句），输出 JSON {\"results\": [处理后的每项]}。实际执行由 map 节点逐项调用你。"}},
-        "entry": "split",
-        "edges": {"split": "work", "work": "sum", "sum": "__end__"},
-    },
-    "orchestrator_workers": {
-        "cat": "多智能体",
-        "desc": "编排套编排（orchestrator-worker）：协调节点把任务交给嵌套子编排执行并回收结果，编排本身也可以是一个节点",
-        "desc_en": "Orchestrator-workers: the coordinator hands each task to a nested sub-orchestration and collects its result. An orchestration can itself be a node.",
-        "input": {"tasks": ["整理资料", "写初稿"]},
-        "name": "studio-orchestrator",
-        "state": {"tasks": ["list[str]", "overwrite"], "q": "str",
-                  "marker": "str", "sub_run": "str",
-                  "rounds": "int", "log": ["list[str]", "add"]},
-        "nodes": {
-            "orch": {"type": "python", "desc": "从队列取下一个任务交给子编排", "kind": "router",
-                     "code": "tasks = list(state.get('tasks') or [])\n"
-                      "cur = tasks.pop(0) if tasks else ''\n"
-                      "return {'tasks': tasks, 'q': cur, 'rounds': state.get('rounds', 0) + 1}"},
-            "sub": {"type": "subgraph", "desc": "嵌套子编排：独立运行、独立 trace", "kind": "side-effect",
-                    "spec": "worker_child.json",
-                    "inputs": {"q": "q"}, "outputs": {"marker": "marker"},
-                    "run_into": "sub_run"},
-            "collect": {"type": "python", "desc": "回收子编排结果", "kind": "side-effect",
-                        "code": "sub = state.get('sub_run') or ''\n"
-                       "return {'log': [f\"子编排 {sub} 完成：{state.get('marker', '')}\"]}"},
-        },
-        "entry": "orch",
-        "edges": {
-            "orch": "sub",
-            "sub": "collect",
-            "collect": {"condition": {"code": "return 'dispatch' if state.get('tasks') else 'end'"},
-                        "then": {"dispatch": "orch", "end": "__end__"}},
-        },
-    },
-    "master_router": {
-        "cat": "多智能体",
-        "desc": "总管路由（完整 agent 形态）：根据你的输入自动选出最合适的子编排（工具循环 agent / 知识库问答 / 计划执行），再以子编排的管道处理；对话框里只需要说话",
-        "desc_en": "Master router (full-agent shape): classifies your input and dispatches to the best sub-orchestration: tool agent, KB Q&A, or plan-execute.",
-        "input": {"question": "帮我计算 17*23"},
-        "name": "studio-master-router",
-        "state": {"question": "str", "route": "str", "log": ["list[str]", "add"]},
-        "nodes": {
-            "classify": {"type": "python", "desc": "根据输入内容选择子编排", "kind": "router",
-                         "code": "q = str(state.get('question', '')).lower()\n"
-                     "if any(k in q for k in ('计算', '算', 'math', 'calc')) or any(c.isdigit() for c in q):\n"
-                     "    route = 'llm_tool_loop'\n"
-                     "elif any(k in q for k in ('知识', '是什么', '搜索', '资料', '查')):\n"
-                     "    route = 'kb_rag'\n"
-                     "elif any(k in q for k in ('计划', '步骤', '规划', '然后')):\n"
-                     "    route = 'plan_execute'\n"
-                     "else:\n"
-                     "    route = 'llm_tool_loop'\n"
-                     "return {'route': route, 'log': [f\"router → {route}\"]}"},
-            # each branch really runs its sub-orchestration (inline subgraph);
-            # the child's answer comes back into our "answer" channel
-            "llm_tool_loop": {"type": "subgraph", "desc": "工具循环 agent：模型边想边调工具",
-                              "spec": None,  # filled by _wire_master_router()
-                              "inputs": {"question": "question"},
-                              "outputs": {"answer": "answer"}},
-            "kb_rag": {"type": "subgraph", "desc": "知识库问答：检索资料再回答",
-                       "spec": None,  # filled by _wire_master_router()
-                       "inputs": {"question": "question"},
-                       "outputs": {"answer": "answer"}},
-            "plan_execute": {"type": "subgraph", "desc": "计划执行：先列计划再逐步做",
-                             "spec": None,  # filled by _wire_master_router()
-                             "inputs": {"question": "goal"},
-                             "outputs": {"sub_results": "results"}},
-        },
-        "state": {"question": "str", "route": "str", "log": ["list[str]", "add"],
-                  "answer": "str", "sub_results": ["list[str]", "overwrite"]},
-        "entry": "classify",
-        "edges": {
-            "classify": {"condition": {"code": "return state.get('route') or 'end'"},
-                         "then": {"llm_tool_loop": "llm_tool_loop", "kb_rag": "kb_rag",
-                                  "plan_execute": "plan_execute", "end": "__end__"}},
-            "llm_tool_loop": "__end__",
-            "kb_rag": "__end__",
-            "plan_execute": "__end__",
-        },
-    },
-    "debate": {
-        "cat": "多智能体",
-        "desc": "两个 agent 辩论（多 agent 交互）：A 发言、B 反驳，交替几轮后结束",
-        "desc_en": "Two-agent debate: A argues, B rebuts, alternating for a few rounds before ending.",
-        "input": {},
-        "name": "studio-debate",
-        "input": {"question": "要不要推广远程办公？"},
-        "state": {"question": "str", "rounds": "int", "steps": "int", "answer": "str",
-                  "messages": ["list[dict[str, str]]", "add"],
-                  "log": ["list[str]", "add"]},
-        "nodes": {
-            "a": {"type": "llm", "desc": "正方：先复述问题再亮出立场", "kind": "llm",
-                  "system": "你是一场辩论的正方。先看对话历史里的辩题和对方观点，然后给出你的论证（三点以内，简短有力）。"},
-            "b": {"type": "llm", "desc": "反方：针对正方反驳", "kind": "llm",
-                  "system": "你是一场辩论的反方。先看对话历史里对方刚说完的观点，然后逐点反驳（简短有力）。"},
-        },
-        "entry": "a",
-        "edges": {
-            "a": "b",
-            "b": {"condition": {"code": "turns = sum(1 for m in (state.get('messages') or []) if m.get('role') == 'assistant')\n"
-                       "return 'end' if turns >= 8 else 'reply'"},
-                  "then": {"reply": "a", "end": "__end__"}},
-        },
-    },
-}
-
-def _wire_master_router() -> None:
-    """Fill master_router's inline subgraph specs now that _TEMPLATES is complete."""
-    mr = _TEMPLATES["master_router"]
-    for key, node in (("llm_tool_loop", "llm_tool_loop"), ("kb_rag", "kb_rag"),
-                      ("plan_execute", "plan_execute")):
-        mr["nodes"][node]["spec"] = dict(_TEMPLATES[key])
+from .studio_plugins import PluginCommandsMixin
+from .studio_templates import TEMPLATES as _TEMPLATES
 
 
-def _load_flagship_packs() -> None:
-    """Register shipped Application Packs from examples/ into Studio templates (Layer 3)."""
-    oee_path = os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-        "examples", "oee_investigation", "oee_flow.json",
-    )
-    if os.path.isfile(oee_path):
-        try:
-            with open(oee_path, encoding="utf-8") as fh:
-                spec = json.load(fh)
-            _TEMPLATES["oee_investigation"] = {
-                "cat": "制造业应用",
-                "desc": "制造业 OEE 异常调查（旗舰闭环应用）：三路并行诊断稼动率/性能率/良率 → 根因与风险分级 → 低风险自动微调或高风险停线审批（支持 Replay / Fork 反事实 / Diff / Eval 完整闭环）",
-                "desc_en": "Manufacturing OEE Anomaly Investigation (flagship pack): 3-way parallel A/P/Q diagnostics -> root cause & risk triage -> auto-tune or supervisor approval (full Replay/Fork/Diff/Eval loop).",
-                "input": {"question": "调查 LINE-3 产线 OEE 突然下跌原因"},
-                **spec,
-            }
-        except Exception:  # noqa: BLE001
-            pass
-
-
-_wire_master_router()
-_load_flagship_packs()
-
-
-
-class StudioSession:
+class StudioSession(PluginCommandsMixin):
     """One user's orchestration state. Not thread-safe beyond a coarse lock."""
 
     def __init__(self, trace_dir: str = TRACE_DIR):
@@ -458,11 +84,10 @@ class StudioSession:
             # config file outlives the process, so re-register at boot or the
             # persisted provider name resolves to nothing after a restart.
             base = rec.get("base_url")
+            from .llm import PROVIDERS
             self._llm_orphan = bool(
                 self.llm_provider and not base
-                and self.llm_provider not in (
-                    "openai", "anthropic", "deepseek", "moonshot", "qwen",
-                    "zhipu", "mistral", "xai", "openrouter", "ollama"))
+                and self.llm_provider not in PROVIDERS)
             if self.llm_provider and base:
                 from .llm import all_providers, register_provider
                 if self.llm_provider not in all_providers():
@@ -476,11 +101,9 @@ class StudioSession:
                "key": self.llm_key, "real_llm": self.real_llm,
                "ts": time.time()}
         if self.llm_provider:
-            from .llm import all_providers
+            from .llm import PROVIDERS, all_providers
             p = all_providers().get(self.llm_provider)
-            if p and self.llm_provider not in (
-                    "openai", "anthropic", "deepseek", "moonshot", "qwen",
-                    "zhipu", "mistral", "xai", "openrouter", "ollama"):
+            if p and self.llm_provider not in PROVIDERS:
                 rec["base_url"] = p.get("base_url")
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
@@ -555,7 +178,6 @@ class StudioSession:
         saved_path = os.path.join(self._saved_dir(), f"{self._safe_name(name)}.json") \
             if name else ""
         if name and os.path.isfile(saved_path):
-            import copy
             with open(saved_path, encoding="utf-8") as fh:
                 rec = json.load(fh)
             spec = copy.deepcopy(rec["spec"])
@@ -571,7 +193,6 @@ class StudioSession:
         if name not in all_tpls:
             raise ValueError(f"没有叫 {name!r} 的模板。看看左侧模板列表，"
                              f"可用：{', '.join(sorted(all_tpls))}")
-        import copy
         self.cur_template = name
         spec = copy.deepcopy(all_tpls[name])
         # desc / input / cat / _plugin are studio metadata, not spec fields — keep
@@ -716,8 +337,6 @@ class StudioSession:
         payload overrides: {"provider": "...", "key": "..."} — a key passed
         here is used for this request only and never stored or echoed.
         """
-        import json as _json
-        import urllib.request
 
         from .llm import all_providers, register_provider
 
@@ -739,7 +358,7 @@ class StudioSession:
             headers={"Authorization": "Bearer " + (key or "ollama")})
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
-                body = _json.load(resp)
+                body = json.load(resp)
         except Exception as exc:  # noqa: BLE001
             raise ValueError(
                 f"拉取 {provider} 模型列表失败：{exc}（检查 key/网络；"
@@ -788,7 +407,7 @@ class StudioSession:
         if name in spec["nodes"]:
             raise ValueError(f"节点 {name!r} 已存在，用 set_node 覆盖")
         self.say("user", f"add_node {name} type={cfg['type']}")
-        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        before = self._snapshot_spec(spec)
         spec["nodes"][str(name)] = cfg
         d = self._spec_diff(before, spec)
         return self._compile_ok(f"已添加节点 {name!r}（{cfg['type']}）" + ("\n" + d if d else ""))
@@ -801,7 +420,7 @@ class StudioSession:
         if name not in spec["nodes"]:
             raise ValueError(f"节点 {name!r} 不存在，用 add_node 添加")
         self.say("user", f"set_node {name}")
-        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        before = self._snapshot_spec(spec)
         spec["nodes"][str(name)] = cfg
         d = self._spec_diff(before, spec)
         return self._compile_ok(f"已更新节点 {name!r}" + ("\n" + d if d else ""))
@@ -812,7 +431,7 @@ class StudioSession:
         if name not in spec.get("nodes", {}):
             raise ValueError(f"节点 {name!r} 不存在")
         self.say("user", f"remove_node {name}")
-        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        before = self._snapshot_spec(spec)
         del spec["nodes"][name]
         spec["edges"].pop(name, None)
         for src, tgt in list(spec["edges"].items()):
@@ -832,7 +451,7 @@ class StudioSession:
         if entry not in spec.get("nodes", {}):
             raise ValueError(f"{entry!r} 不是已声明的节点")
         self.say("user", f"set_entry {entry}")
-        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        before = self._snapshot_spec(spec)
         spec["entry"] = entry
         d = self._spec_diff(before, spec)
         return self._compile_ok(f"入口改为 {entry!r}" + ("\n" + d if d else ""))
@@ -844,7 +463,7 @@ class StudioSession:
             raise ValueError('需要 {"from": "节点", "to": "节点" | "__end__"'
                              ' | {"condition": ..., "then": {...}}}')
         self.say("user", f"set_edge {src} → {json.dumps(tgt, ensure_ascii=False)}")
-        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        before = self._snapshot_spec(spec)
         if tgt is None:
             spec["edges"].pop(src, None)
         else:
@@ -859,7 +478,7 @@ class StudioSession:
         if src not in spec.get("edges", {}):
             raise ValueError(f"{src!r} 没有出边")
         self.say("user", f"remove_edge {src}")
-        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        before = self._snapshot_spec(spec)
         del spec["edges"][src]
         d = self._spec_diff(before, spec)
         return self._compile_ok(f"已删除 {src!r} 的出边" + ("\n" + d if d else ""))
@@ -901,6 +520,11 @@ class StudioSession:
         """Compile to fail loudly on a broken graph, then confirm."""
         dsl.build_graph(self.spec or {})  # raises SpecError → _fail shows it
         return self._ok(note)
+
+    @staticmethod
+    def _snapshot_spec(spec: dict) -> dict:
+        """Deep copy a spec for diffing / rollback-free command reporting."""
+        return copy.deepcopy(spec)
 
     @staticmethod
     def _natural_input(spec: dict, inputs: dict) -> dict:
@@ -1073,8 +697,6 @@ class StudioSession:
         Used by the visual canvas builder to surface SpecError paths and
         highlight the offending node/edge before applying.
         """
-        import copy
-        import re as _re
 
         raw = payload.get("spec")
         spec = copy.deepcopy(raw) if isinstance(raw, dict) else copy.deepcopy(self.spec or {})
@@ -1090,7 +712,7 @@ class StudioSession:
             g.compile()
         except Exception as exc:  # noqa: BLE001
             err = str(exc)
-            m = _re.search(r"\b(?:nodes|edges)\.([A-Za-z0-9_-]+)", err)
+            m = re.search(r"\b(?:nodes|edges)\.([A-Za-z0-9_-]+)", err)
             return {
                 "ok": False,
                 "valid": False,
@@ -1163,15 +785,13 @@ class StudioSession:
             json.dump(ov, fh, ensure_ascii=False, indent=2)
 
     def _safe_name(self, name: str) -> str:
-        import re as _re
-        n = _re.sub(r"[^\w\u4e00-\u9fff-]+", "-", str(name).strip()).strip("-")
+        n = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", str(name).strip()).strip("-")
         if not n:
             raise ValueError("编排名只能用中文/字母/数字/连字符")
         return n[:40]
 
     def _cmd_load_spec(self, payload: dict) -> dict:
         """Replace the whole current spec (used by the lens drag-drop builder)."""
-        import copy
         spec = copy.deepcopy(payload.get("spec") or {})
         for k in ("desc", "desc_en", "input"):
             spec.pop(k, None)  # studio metadata, not spec fields
@@ -1203,7 +823,6 @@ class StudioSession:
         reusable sub-block: every node/channel gets a `<prefix>_` namespace so
         names cannot collide, then an optional `wire` connects the two halves.
         The merged graph stays one ordinary spec — no new kernel concept."""
-        import copy
         spec = self._require_spec()
         name = payload.get("template")
         prefix = self._safe_name(payload.get("prefix") or name or "part")
@@ -1231,7 +850,7 @@ class StudioSession:
         for nm, cfg in (src.get("nodes") or {}).items():
             node_map[nm] = f"{prefix}_{nm}"
         for old_nm, cfg in (src.get("nodes") or {}).items():
-            cfg = json.loads(json.dumps(cfg, ensure_ascii=False))  # deep copy
+            cfg = copy.deepcopy(cfg)
             # rename channel references inside the node config
             blob = json.dumps(cfg, ensure_ascii=False)
             for old, new in sorted(chan_map.items(), key=lambda kv: -len(kv[0])):
@@ -1275,7 +894,7 @@ class StudioSession:
             if isinstance(self.default_input, dict):
                 self.default_input.setdefault(chan_map.get(ch, ch), val)
         self.say("user", f"merge_template {name} prefix={prefix}")
-        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        before = self._snapshot_spec(spec)
         n_added = len(node_map)
         note = (f"已合并模板 **{name}**（前缀 `{prefix}_`）：+{n_added} 节点、"
                 f"+{len(chan_map)} 通道。子编排入口 `{src_entry}`。")
@@ -1349,7 +968,7 @@ class StudioSession:
         if not code.startswith("return ") and not code.startswith("raise "):
             code = "return " + code if "\n" not in code else code
         self.say("user", f"add_tool {name}")
-        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        before = self._snapshot_spec(spec)
         spec.setdefault("tools", {})[name] = {"code": code}
         # every tool_loop node can now call it; make sure one exists so the
         # tool is reachable, wiring it after the entry llm node when possible
@@ -1369,8 +988,7 @@ class StudioSession:
             raise ValueError(
                 "自动生成代码需要真实模型，请先在设置里保存厂商和 API key；"
                 "或者直接把代码贴给我（{\"code\": \"...python...\"}）")
-        import os as _os
-        _os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
+        os.environ[f"{self.llm_provider.upper()}_API_KEY"] = self.llm_key or ""
         from .llm import Message, load_llm
         llm = load_llm(f"{self.llm_provider}:{self.llm_model}")
         prompt = (f"写一个 Python 函数体（只有一个参数 arg，字符串，返回字符串）。"
@@ -1390,7 +1008,7 @@ class StudioSession:
         if name not in (spec.get("tools") or {}):
             raise ValueError(f"工具 {name!r} 不存在；现有：{sorted(spec.get('tools') or {})}")
         self.say("user", f"remove_tool {name}")
-        before = json.loads(json.dumps(spec, ensure_ascii=False))
+        before = self._snapshot_spec(spec)
         del spec["tools"][name]
         d = self._spec_diff(before, spec)
         return self._compile_ok(f"已删除工具 {name!r}" + ("\n" + d if d else ""))
@@ -1450,176 +1068,6 @@ class StudioSession:
                 spec.loader.exec_module(mod)
             mods.append(mod)
         return mods[0], mods[1]
-
-    # -- conversation variables (UI: settings → plugins → 会话变量) ------------
-    def _cmd_vars(self, payload: dict) -> dict:
-        """List persisted conversation variables for the manager panel."""
-        from .dsl import load_vars, vars_path
-        vars_now = load_vars()
-        return {"ok": True, "vars": vars_now, "path": vars_path(),
-                "spec": self.spec, "runs": self.runs}
-
-    def _cmd_var_set(self, payload: dict) -> dict:
-        name = str(payload.get("name") or "").strip()
-        if not name:
-            raise ValueError("var_set 需要 name 字段")
-        from .dsl import load_vars, save_vars
-        vars_now = load_vars()
-        vars_now[name] = payload.get("value", "")
-        save_vars(vars_now)
-        self.say("user", f"var_set {name}")
-        return self._ok(f"会话变量 **{name}** 已更新。")
-
-    def _cmd_var_delete(self, payload: dict) -> dict:
-        name = str(payload.get("name") or "").strip()
-        if not name:
-            raise ValueError("var_delete 需要 name 字段")
-        from .dsl import load_vars, save_vars
-        vars_now = load_vars()
-        if name in vars_now:
-            del vars_now[name]
-            save_vars(vars_now)
-        self.say("user", f"var_delete {name}")
-        return self._ok(f"会话变量 **{name}** 已删除。")
-
-    # -- DSH plugin lifecycle (list / inspect / toggle / install / uninstall / reload / doctor / config) --
-    def _cmd_plugins(self, payload: dict) -> dict:
-        """List installed plugins (DSH-style capability packs)."""
-        from .plugins import registry
-        reg = registry()
-        return {
-            "ok": True,
-            "plugins": reg.listing(),
-            "widgets": reg.widgets(),
-            "commands": sorted(reg.commands().keys()),
-            "errors": reg.load_errors(),
-            "spec": self.spec,
-            "runs": self.runs,
-        }
-
-    def _cmd_plugin_info(self, payload: dict) -> dict:
-        """One plugin's full manifest + effect ledger (dsh plugin inspect)."""
-        from .plugins import registry
-        name = str(payload.get("name") or "")
-        reg = registry()
-        try:
-            info = reg.inspect_plugin(name)
-        except KeyError:
-            raise ValueError(
-                f"未知插件 {name!r}；可用：{[p['name'] for p in reg.listing()]}"
-            ) from None
-        out = self._ok(info["manifest"])
-        out["plugin"] = info
-        return out
-
-    def _cmd_plugin_toggle(self, payload: dict) -> dict:
-        name = str(payload.get("name") or "")
-        enabled = bool(payload.get("enabled"))
-        cascade = bool(payload.get("cascade"))
-        from .plugins import registry
-        reg = registry()
-        try:
-            changed = reg.set_enabled(name, enabled, cascade=cascade)
-        except KeyError:
-            raise ValueError(
-                f"未知插件 {name!r}；可用：{[p['name'] for p in reg.listing()]}"
-            ) from None
-        self.say("user", f"plugin_toggle {name}={enabled}")
-        plug = reg.plugins[name]
-        extra_note = f"（级联变更：{', '.join(changed)}）" if len(changed) > 1 else ""
-        note = (
-            f"插件已启用：**{name}**{extra_note}\n{plug.desc}"
-            if enabled
-            else f"插件已停用：**{name}**{extra_note}（其工具、模板与命令已通过 Effect 回滚卸载）"
-        )
-        out = self._ok(note)
-        out["changed"] = changed
-        out["plugins"] = reg.listing()
-        return out
-
-    def _cmd_plugin_install(self, payload: dict) -> dict:
-        """Install a ``.lenspkg``/``.zip`` (base64 upload or local path) or directory."""
-        import base64
-        from .plugins import registry
-        reg = registry()
-        b64 = payload.get("archive_b64")
-        local_path = str(payload.get("path") or "").strip()
-        filename = str(payload.get("filename") or "bundle.lenspkg")
-        if b64:
-            raw = base64.b64decode(str(b64))
-            info = reg.install(raw, filename=filename)
-        elif local_path:
-            info = reg.install(local_path)
-        else:
-            raise ValueError("plugin_install 需要 archive_b64（.lenspkg/.zip）或本地 path")
-        self.say("user", f"plugin_install {info['name']}@{info['version']}")
-        prov = info.get("provides") or {}
-        summary = (
-            f"已安装并激活插件：**{info['name']}** v{info['version']}（{info['effects']} 个可逆 Effect："
-            f"工具 {len(prov.get('tools', []))} / 节点 {len(prov.get('node_types', []))} / "
-            f"模板 {len(prov.get('templates', []))} / 命令 {len(prov.get('commands', []))}）。"
-        )
-        out = self._ok(summary)
-        out["plugin"] = info
-        out["plugins"] = reg.listing()
-        return out
-
-    def _cmd_plugin_uninstall(self, payload: dict) -> dict:
-        """Uninstall a user-installed plugin after reversing its Effect ledger."""
-        from .plugins import registry
-        name = str(payload.get("name") or "").strip()
-        cascade = bool(payload.get("cascade"))
-        if not name:
-            raise ValueError("plugin_uninstall 需要 name 字段")
-        reg = registry()
-        try:
-            res = reg.uninstall(name, cascade=cascade)
-        except KeyError:
-            raise ValueError(f"未知插件 {name!r}") from None
-        self.say("user", f"plugin_uninstall {name}")
-        out = self._ok(f"已卸载用户插件：**{name}**（所有注册项已逆序回滚）。")
-        out["result"] = res
-        out["plugins"] = reg.listing()
-        return out
-
-    def _cmd_plugin_reload(self, payload: dict) -> dict:
-        """Rescan all plugin directories and reload active packs."""
-        from .plugins import registry
-        reg = registry()
-        loaded = reg.reload()
-        self.say("user", "plugin_reload")
-        out = self._ok(f"已重新扫描并激活 {len(loaded)} 个插件：{', '.join(loaded) or '无'}。")
-        out["plugins"] = reg.listing()
-        out["errors"] = reg.load_errors()
-        return out
-
-    def _cmd_plugin_doctor(self, payload: dict) -> dict:
-        """Audit installed plugins (manifest refs, injects, template compilation)."""
-        from .plugins import registry
-        report = registry().doctor()
-        msg = (
-            f"插件体检通过：共检查 {report['checked']} 个插件，0 项异常。"
-            if report["ok"]
-            else f"插件体检发现 {len(report['issues'])} 项问题："
-            + "；".join(f"{x['plugin']}: {x['message']}" for x in report["issues"][:5])
-        )
-        out = self._ok(msg)
-        out["doctor"] = report
-        return out
-
-    def _cmd_plugin_config(self, payload: dict) -> dict:
-        """Update persisted per-plugin configuration."""
-        from .plugins import registry
-        name = str(payload.get("name") or "").strip()
-        patch = payload.get("config")
-        if not name or not isinstance(patch, dict):
-            raise ValueError("plugin_config 需要 name 和 config 对象")
-        cfg = registry().set_config(name, patch)
-        self.say("user", f"plugin_config {name}")
-        out = self._ok(f"已更新插件 **{name}** 的配置并热重激活。")
-        out["config"] = cfg
-        out["plugins"] = registry().listing()
-        return out
 
 def create_session(trace_dir: str | None = None) -> StudioSession:
     return StudioSession(trace_dir or os.environ.get("LENS_TRACE_DIR") or TRACE_DIR)

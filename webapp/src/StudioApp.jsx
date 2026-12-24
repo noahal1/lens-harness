@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { I18N, curLang, esc, renderMsgText } from './studio-i18n.js'
+import { I18N, curLang } from './studio-i18n.js'
 import { Ic, PrismMark } from './icons.jsx'
-import { toolLib, saveToolLib } from './tool-lib.js'
+import { toolLib } from './tool-lib.js'
 import SettingsDialog from './SettingsDialog.jsx'
-import MonacoEditor from './MonacoEditor.jsx'
-import { StockDeskCard, StockScreenerCard } from './StockWidgets.jsx'
+import { WelcomeCanvas, Msg } from './StudioMessages.jsx'
+import StudioSidebar from './StudioSidebar.jsx'
+import AdvancedBuilder from './AdvancedBuilder.jsx'
+import { api, parseToolIntent, friendlyCmd, TPL_ICON, FEATURED_TPLS } from './studio-protocol.js'
 
 /* Studio React port of web/studio.html. Same wire protocol (POST /api/studio),
    same feature surface: tonal sidebar (templates / runs / my orchestrations /
@@ -12,50 +14,6 @@ import { StockDeskCard, StockScreenerCard } from './StockWidgets.jsx'
    advanced builder/JSON panel, human-approval gate card, settings dialog
    (model + custom tools + plugins + KB/KG/vars managers + language), resizable
    lens iframe pane with zoom/hide, postMessage bridge to the lens builder. */
-
-const TPL_ICON = {
-  sequential: 'link',
-  memory_vars: 'bookmark',
-  graph_state: 'split',
-  llm_tool_loop: 'bot',
-  kb_rag: 'database',
-  approval: 'shield',
-  supervisor: 'compass',
-  orchestrator_workers: 'layers',
-  reflection: 'mirror',
-  plan_execute: 'map',
-  master_router: 'share-2',
-  map_reduce: 'zap',
-  retry_loop: 'refresh-cw',
-  fallback: 'shield',
-  debate: 'scale',
-  oee_investigation: 'activity',
-  stock_invest_desk: 'scale',
-  stock_screener: 'compass',
-}
-
-const FEATURED_TPLS = ['oee_investigation', 'stock_invest_desk', 'llm_tool_loop', 'kb_rag']
-
-async function api(payload) {
-  const r = await fetch('/api/studio', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  })
-  return r.json()
-}
-
-function parseToolIntent(raw) {
-  const zhAdd = raw.match(/^加(?:一?个)?工具\s*([\w\u4e00-\u9fff-]+)\s*(?:用来|做|，|,|:|：)\s*(.+)$/)
-  const enAdd = raw.match(/^add (?:a )?tool\s+([\w-]+)\s*(?:that|to|:)?\s*(.+)$/i)
-  const zhDel = raw.match(/^(?:删除|移除)工具\s*([\w\u4e00-\u9fff-]+)$/)
-  if (zhAdd || enAdd) {
-    const m = zhAdd || enAdd
-    return { cmd: 'add_tool', name: m[1], desc: m[2].trim() }
-  }
-  if (zhDel) return { cmd: 'remove_tool', name: zhDel[1] }
-  return null
-}
 
 export default function StudioApp() {
   const [langState, setLangState] = useState(curLang())
@@ -96,8 +54,6 @@ export default function StudioApp() {
 
   // ui state
   const [input, setInput] = useState('')
-  const [advOpen, setAdvOpen] = useState(false)
-  const [advTab, setAdvTab] = useState('build')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsPane, setSettingsPane] = useState('paneModel')
   const [orchMenuOpen, setOrchMenuOpen] = useState(false)
@@ -147,18 +103,6 @@ export default function StudioApp() {
     }
   }, [lastTrace])
 
-  const friendlyCmd = useCallback((p) => {
-    if (!p || typeof p !== 'object' || !p.cmd) return null
-    switch (p.cmd) {
-      case 'init': return (zh ? '新建编排：' : 'New orchestration: ') + (p.template || '')
-      case 'run': return zh ? '运行编排' : 'Run orchestration'
-      case 'get_spec': return 'get_spec'
-      case 'set_llm': return p.clear ? 'mock' : (p.provider || '') + ':' + (p.model || '')
-      case 'merge_template': return (zh ? '合并编排 ' : 'merge ') + (p.template || '') + (p.prefix ? ' (' + p.prefix + '_)' : '')
-      default: return null
-    }
-  }, [zh])
-
   const sendRaw = useCallback(async (lines, opts = {}) => {
     setBusy(true)
     try {
@@ -168,7 +112,7 @@ export default function StudioApp() {
           add('assistant', t('invalid') + e.message + '\n' + t('help'), { error: true })
           continue
         }
-        const label = friendlyCmd(payload)
+        const label = friendlyCmd(payload, zh)
         if (label) add('user', label, { quiet: true })
         else if (!opts.quiet) add('user', line)
         try {
@@ -185,7 +129,7 @@ export default function StudioApp() {
     } finally {
       setBusy(false)
     }
-  }, [add, friendlyCmd, refreshChips, maybeLoadLens, t])
+  }, [add, refreshChips, maybeLoadLens, t, zh])
 
   const buildTemplateButtons = useCallback(async () => {
     try {
@@ -429,59 +373,6 @@ export default function StudioApp() {
     .filter(Boolean)
 
   /* ---------------- message rendering ---------------- */
-  const WelcomeCanvas = () => (
-    <div className="welcome-wrap">
-      <div className="welcome-head">
-        <div className="welcome-mark"><PrismMark size={34} /></div>
-        <h2>{t('heroTitle')}</h2>
-        <p className="welcome-sub">
-          {zh
-            ? '把 agent 框架两次 await 之间的状态合并、条件路由与检查点全部摊开。'
-            : 'See every state merge, conditional route, and checkpoint between awaits.'}
-        </p>
-      </div>
-
-      <div className="welcome-flow">
-        {t('heroSteps').map((st, i) => (
-          <div className="wf-step" key={i}>
-            <span className="wf-num">{i + 1}</span>
-            <span className="wf-text" dangerouslySetInnerHTML={{ __html: esc(st).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') }} />
-          </div>
-        ))}
-      </div>
-
-      {featuredTpls.length > 0 && (
-        <div className="starter-section">
-          <div className="starter-head">
-            <span>{zh ? '推荐起步模板' : 'Featured starter templates'}</span>
-            <button className="starter-edit" onClick={openBuilderEdit}>
-              <Ic name="pencil" size={12} /> {zh ? '从空白画布开始' : 'Start on blank canvas'}
-            </button>
-          </div>
-          <div className="starter-grid">
-            {featuredTpls.map((tp) => {
-              const desc = zh ? tp.desc : (tp.desc_en || tp.desc)
-              return (
-                <button
-                  key={tp.name}
-                  className={'starter-card' + (curTplName === tp.name ? ' on' : '')}
-                  onClick={() => pickTemplate(tp)}
-                >
-                  <div className="sc-top">
-                    <span className="sc-ic"><Ic name={TPL_ICON[tp.name] || 'puzzle'} size={15} /></span>
-                    <span className="sc-name">{tp.name}</span>
-                    {tp.cat && <span className="sc-cat">{tp.cat}</span>}
-                  </div>
-                  <div className="sc-desc">{desc}</div>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
-    </div>
-  )
-
   const analyzeStockInDesk = useCallback((ticker, name) => {
     setCurTplName('stock_invest_desk')
     const query = `${name || ticker} (${ticker}) 稳健`
@@ -490,121 +381,6 @@ export default function StudioApp() {
       JSON.stringify({ cmd: 'run', input: query }),
     ], { quiet: true })
   }, [sendRaw])
-
-  const Msg = ({ m }) => {
-    const cls = 'msg ' + m.role + (m.error ? ' error' : '') + (m.quiet ? ' quiet' : '') + (m.hero ? ' hero' : '')
-    const st = m.run && m.run.state
-    const isStockDesk = Boolean(st && st.operation_plan && st.analyst_signals)
-    const isStockScreener = Boolean(st && Array.isArray(st.ranked_stocks) && st.ranked_stocks.length > 0)
-    const parts = (isStockDesk || isStockScreener) && !m.decision ? [] : renderMsgText(m.text)
-    if (m.quiet) {
-      return (
-        <div className={cls} data-i18n-msg="quiet">
-          <span className="quiet-dot" />
-          <span>{m.text}</span>
-        </div>
-      )
-    }
-    return (
-      <div className={cls}>
-        {m.role === 'assistant' && (
-          <div className="msg-av">
-            {m.error ? <Ic name="triangle-alert" size={14} /> : <PrismMark size={18} />}
-          </div>
-        )}
-        <div className="msg-content">
-          {isStockDesk && <StockDeskCard state={st} zh={zh} api={api} />}
-          {isStockScreener && <StockScreenerCard state={st} zh={zh} onAnalyze={analyzeStockInDesk} api={api} />}
-          {parts.map((p, i) => p.pre
-            ? <pre key={i}>{p.pre}</pre>
-            : <span key={i} dangerouslySetInnerHTML={{ __html: p.html }} />)}
-          {m.eval && Array.isArray(m.eval.results) && (
-            <div className="eval-inline">
-              {m.eval.results.map((r, idx) => (
-                <div key={idx} className={'eval-row ' + (r.passed ? 'ok' : 'fail')}>
-                  <span className={'eval-tag ' + (r.passed ? 'ok' : 'fail')}>{r.passed ? 'PASS' : 'FAIL'}</span>
-                  <span className="eval-nm">{r.name}</span>
-                  <span className="eval-meta">{r.status} · ss {r.supersteps} · {r.duration_ms}ms</span>
-                  <button
-                    type="button"
-                    className="eval-act"
-                    onClick={() => { setLastTrace(null); maybeLoadLens({ trace: 'x', run_id: r.run_id }) }}
-                  >
-                    {zh ? '看 Trace' : 'Trace'}
-                  </button>
-                  {r.baseline_trace && (
-                    <a
-                      className="eval-act"
-                      href={'/compare?a=' + encodeURIComponent(r.baseline_trace) + '&b=' + encodeURIComponent(r.run_id)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      Diff
-                    </a>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-          {m.run && m.parent_run_id && m.run.run_id && m.parent_run_id !== m.run.run_id && (
-            <div className="msg-actions">
-              <a
-                className="msg-diff-link"
-                href={'/compare?a=' + encodeURIComponent(m.parent_run_id) + '&b=' + encodeURIComponent(m.run.run_id)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                <Ic name="git-compare" size={12} />
-                <span>{zh ? '与原 Run 对比差异' : 'Compare with parent run'}</span>
-              </a>
-            </div>
-          )}
-        </div>
-      </div>
-    )
-  }
-
-  /* ---------------- advanced builder ---------------- */
-  const [nodeOp, setNodeOp] = useState('add_node')
-  const [nodeName, setNodeName] = useState('')
-  const [nodeType, setNodeType] = useState('transform')
-  const [nodeSet, setNodeSet] = useState('')
-  const [edgeOp, setEdgeOp] = useState('set_edge')
-  const [edgeFrom, setEdgeFrom] = useState('')
-  const [edgeTo, setEdgeTo] = useState('')
-  const [cmdText, setCmdText] = useState('')
-  const [advNote, setAdvNote] = useState(t('advNote'))
-
-  const applyBuilder = () => {
-    const lines = []
-    if (nodeName.trim()) {
-      const name = nodeName.trim()
-      if (nodeOp === 'add_node') {
-        let set = {}
-        try { set = JSON.parse(nodeSet || '{}') } catch (e) {}
-        lines.push(JSON.stringify({ cmd: 'add_node', name, node: { type: nodeType, set } }))
-      } else if (nodeOp === 'set_node') {
-        let set = {}
-        try { set = JSON.parse(nodeSet || '{}') } catch (e) {}
-        lines.push(JSON.stringify({ cmd: 'set_node', name, set }))
-      } else if (nodeOp === 'remove_node') {
-        lines.push(JSON.stringify({ cmd: 'remove_node', name }))
-      }
-    }
-    const from = edgeFrom.trim(), to = edgeTo.trim()
-    if (edgeOp === 'set_entry' && from) lines.push(JSON.stringify({ cmd: 'set_entry', entry: from }))
-    if (edgeOp === 'set_edge' && from && to) lines.push(JSON.stringify({ cmd: 'set_edge', from, to: to === 'END' ? '__end__' : to }))
-    if (edgeOp === 'remove_edge' && from && to) lines.push(JSON.stringify({ cmd: 'remove_edge', from, to }))
-    if (lines.length) sendRaw(lines)
-    else setAdvNote(t('advFill'))
-  }
-
-  const cheats = [
-    ['add_node', '{"cmd":"add_node","name":"n1","node":{"type":"transform","set":{"out":"hi {x}"}}}'],
-    ['set_edge', '{"cmd":"set_edge","from":"a","to":"n1"}'],
-    ['set_entry', '{"cmd":"set_entry","entry":"n1"}'],
-    ['remove_node', '{"cmd":"remove_node","name":"n1"}'],
-  ]
 
   /* ---------------- settings panes ---------------- */
   const [llmProviders, setLlmProviders] = useState([])
@@ -842,187 +618,26 @@ export default function StudioApp() {
       </header>
 
       <div id="frame">
-        <aside className="studio-sidebar">
-          <div className="sb-top">
-            <button
-              className="sb-new"
-              onClick={() => sendRaw([JSON.stringify({ cmd: 'init', template: 'sequential' })])}
-            >
-              <Ic name="plus" size={14} />
-              <span>{t('sbNew')}</span>
-            </button>
-            <div className="sb-search">
-              <Ic name="search" size={13} />
-              <input
-                type="text"
-                value={tplQuery}
-                onChange={(e) => setTplQuery(e.target.value)}
-                placeholder={zh ? '筛选 15 个模板…' : 'Filter templates…'}
-                aria-label={zh ? '筛选模板' : 'Filter templates'}
-              />
-              {tplQuery && (
-                <button className="sb-search-clear" onClick={() => setTplQuery('')} aria-label="clear">
-                  <Ic name="x" size={12} />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="sb-sec sb-sec-row">
-            <span className="sb-sec-title"><Ic name="layers" size={12} />{t('sbTemplates')}</span>
-            <button
-              className="sb-edit-link"
-              title={zh ? '跳过模板，直接在画布上编辑编排' : 'Skip templates — edit on the canvas directly'}
-              onClick={openBuilderEdit}
-            >
-              <Ic name="pencil" size={11} /> {zh ? '直接编辑' : 'Edit'}
-            </button>
-          </div>
-
-          <div className="sb-scroll">
-            <div className="sb-tpl">
-              {(() => {
-                const groups = []
-                const seen = {}
-                for (const tp of filteredBuiltin) {
-                  const c = tp.cat || ''
-                  if (!seen[c]) { seen[c] = []; groups.push([c, seen[c]]) }
-                  seen[c].push(tp)
-                }
-                if (!groups.length) {
-                  return <div className="sb-empty">{zh ? '没有匹配的模板' : 'No matching templates'}</div>
-                }
-                return groups.map(([cat, list]) => (
-                  <div key={cat || '_'} className="sb-cat">
-                    {cat && <div className="sb-cat-label">{cat}</div>}
-                    {list.map((tp) => (
-                      <button
-                        key={tp.name}
-                        className={curTplName === tp.name ? 'on' : ''}
-                        title={(zh ? tp.desc : (tp.desc_en || tp.desc)) + '\n' + (zh ? '默认输入: ' : 'default input: ') + JSON.stringify(tp.input || {})}
-                        onClick={() => pickTemplate(tp)}
-                      >
-                        <span className="tpl-name">
-                          <span className="tpl-ic"><Ic name={TPL_ICON[tp.name] || 'puzzle'} size={13} /></span>
-                          <span className="tpl-id">{tp.name}</span>
-                          <span
-                            className="tpl-edit"
-                            title={zh ? '编辑名称/分类/描述' : 'edit name/category/description'}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              setTplEdit({ orig: tp.name, name: tp.name, cat: tp.cat || '', desc: tp.desc || '', desc_en: tp.desc_en || '' })
-                            }}
-                          >
-                            <Ic name="pencil" size={11} />
-                          </span>
-                        </span>
-                        <span className="tpl-desc">{zh ? tp.desc : (tp.desc_en || tp.desc) || ''}</span>
-                      </button>
-                    ))}
-                  </div>
-                ))
-              })()}
-            </div>
-
-            {savedOrchs.length > 0 && (
-              <div className="sb-block">
-                <div className="sb-sec"><Ic name="dna" size={12} /> {t('sbMy')}</div>
-                <div className="sb-tpl">
-                  {savedOrchs.map((tp) => (
-                    <button
-                      key={tp.name}
-                      className={'sb-item' + (curTplName === tp.name ? ' on' : '')}
-                      title={(tp.desc || '') + '\n' + (zh ? '点击载入；Shift+点击删除' : 'click to load; Shift+click to delete')}
-                      onClick={(ev) => {
-                        if (ev.shiftKey) {
-                          sendRaw([JSON.stringify({ cmd: 'delete_orchestration', name: tp.name })], { quiet: true })
-                          setTimeout(buildTemplateButtons, 400)
-                          return
-                        }
-                        pickTemplate(tp)
-                      }}
-                    >
-                      <span className="tpl-name">
-                        <span className="tpl-ic"><Ic name="dna" size={13} /></span>
-                        <span className="tpl-id">{tp.name}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="sb-runs-box">
-            <div className="sb-sec sb-sec-row">
-              <span className="sb-sec-title"><Ic name="activity" size={12} /> {t('sbRuns')}</span>
-              <span className="sb-sec-right">
-                {(curRuns || []).length >= 2 && (() => {
-                  const a = curRuns[curRuns.length - 2].run_id || curRuns[curRuns.length - 2].id
-                  const b = curRuns[curRuns.length - 1].run_id || curRuns[curRuns.length - 1].id
-                  return (
-                    <a
-                      className="sb-diff-link"
-                      href={'/compare?a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b)}
-                      target="_blank"
-                      rel="noreferrer"
-                      title={zh ? '对比最近两次运行' : 'Compare latest two runs'}
-                    >
-                      <Ic name="git-compare" size={11} /> {zh ? '对比' : 'Diff'}
-                    </a>
-                  )
-                })()}
-                <span className="sb-count">{(curRuns || []).length}</span>
-              </span>
-            </div>
-            <div className="sb-runs">
-              {!(curRuns || []).length ? (
-                <div className="sb-empty-sm">{zh ? '运行后记录会出现在这里' : 'Recent runs appear here'}</div>
-              ) : (
-                (curRuns || []).slice().reverse().map((r) => {
-                  const id = r.run_id || r.id || ''
-                  const isActive = runId && id === runId && hasTrace
-                  const otherTarget = r.parent_run_id && r.parent_run_id !== id
-                    ? r.parent_run_id
-                    : (runId && runId !== id ? runId : '')
-                  return (
-                    <div key={id} className={'sb-run-row' + (isActive ? ' on' : '')}>
-                      <button
-                        className={'sb-run-btn' + (isActive ? ' on' : '')}
-                        onClick={() => {
-                          setLastTrace(null)
-                          maybeLoadLens({ trace: 'x', run_id: id })
-                        }}
-                      >
-                        <span className={'run-dot ' + (r.status || 'complete')} />
-                        <span className="run-id">{id.slice(0, 12)}</span>
-                        {r.forked_from ? <span className="run-fork">fork</span> : null}
-                        {r.status ? <span className={'st ' + r.status}>{r.status}</span> : null}
-                      </button>
-                      {otherTarget && (
-                        <a
-                          className="sb-run-cmp"
-                          href={'/compare?a=' + encodeURIComponent(otherTarget) + '&b=' + encodeURIComponent(id)}
-                          target="_blank"
-                          rel="noreferrer"
-                          title={(zh ? '与 ' : 'Compare with ') + otherTarget}
-                        >
-                          <Ic name="git-compare" size={11} />
-                        </a>
-                      )}
-                    </div>
-                  )
-                })
-              )}
-            </div>
-          </div>
-
-          <div className="sb-foot">
-            <button onClick={openSettings}>
-              <Ic name="settings" size={14} /> <span>{t('sbSettings')}</span>
-            </button>
-          </div>
-        </aside>
+        <StudioSidebar
+          t={t}
+          zh={zh}
+          tplQuery={tplQuery}
+          setTplQuery={setTplQuery}
+          filteredBuiltin={filteredBuiltin}
+          savedOrchs={savedOrchs}
+          curTplName={curTplName}
+          curRuns={curRuns}
+          runId={runId}
+          hasTrace={hasTrace}
+          pickTemplate={pickTemplate}
+          openBuilderEdit={openBuilderEdit}
+          openSettings={openSettings}
+          sendRaw={sendRaw}
+          buildTemplateButtons={buildTemplateButtons}
+          setTplEdit={setTplEdit}
+          setLastTrace={setLastTrace}
+          maybeLoadLens={maybeLoadLens}
+        />
 
         <main ref={mainRef} className={resizing ? 'is-resizing' : ''}>
           <div
@@ -1030,7 +645,11 @@ export default function StudioApp() {
             style={hasTrace && !zoomed ? { flex: '0 0 ' + leftPct + '%' } : undefined}
           >
             <div id="chat" ref={chatRef} className={messages.length === 0 ? 'is-empty' : ''}>
-              {messages.length === 0 ? <WelcomeCanvas /> : messages.map((m) => <Msg key={m.id} m={m} />)}
+              {messages.length === 0
+                ? <WelcomeCanvas t={t} zh={zh} featuredTpls={featuredTpls} curTplName={curTplName} pickTemplate={pickTemplate} openBuilderEdit={openBuilderEdit} />
+                : messages.map((m) => (
+                  <Msg key={m.id} m={m} zh={zh} api={api} analyzeStockInDesk={analyzeStockInDesk} maybeLoadLens={maybeLoadLens} setLastTrace={setLastTrace} />
+                ))}
 
               {decision && (
                 <div className="decisionCard">
@@ -1162,88 +781,7 @@ export default function StudioApp() {
                 </div>
               )}
 
-              <details className="raw" id="advPanel" open={advOpen} onToggle={(e) => setAdvOpen(e.target.open)}>
-                <summary>
-                  <Ic name="sliders" size={12} />
-                  <span>{t('advTitle')}</span>
-                  <span className="adv-hint">{t('advHint')}</span>
-                </summary>
-                <div className="adv-body">
-                  <div className="adv-tabs">
-                    <button className={'adv-tab' + (advTab === 'build' ? ' on' : '')} onClick={() => setAdvTab('build')}>{t('advTabBuild')}</button>
-                    <button className={'adv-tab' + (advTab === 'json' ? ' on' : '')} onClick={() => setAdvTab('json')}>{t('advTabJson')}</button>
-                  </div>
-
-                  {advTab === 'build' && (
-                    <div className="adv-pane" id="advPaneBuild">
-                      <div className="adv-row">
-                        <label>{t('advNodeOp')}</label>
-                        <select className="rt-input" value={nodeOp} onChange={(e) => setNodeOp(e.target.value)}>
-                          <option value="add_node">+ 添加节点</option>
-                          <option value="set_node">改节点</option>
-                          <option value="remove_node">删节点</option>
-                        </select>
-                        <input className="rt-input" placeholder={zh ? '节点名' : 'Node name'} spellCheck={false} value={nodeName} onChange={(e) => setNodeName(e.target.value)} />
-                      </div>
-                      {nodeOp !== 'remove_node' && (
-                        <div className="adv-row">
-                          <label>{t('advNodeType')}</label>
-                          <select className="rt-input" value={nodeType} onChange={(e) => setNodeType(e.target.value)}>
-                            <option value="transform">transform · 数据变换</option>
-                            <option value="llm">llm · 模型调用</option>
-                            <option value="tool_loop">tool_loop · 工具调用</option>
-                            <option value="interrupt">interrupt · 人工审批</option>
-                            <option value="python">python · 内联代码</option>
-                            <option value="map">map · 逐项处理</option>
-                            <option value="memory">memory · 跨次记忆</option>
-                            <option value="subgraph">subgraph · 子编排</option>
-                          </select>
-                          <input className="rt-input" placeholder='{"out": "hi {x}"}' spellCheck={false} style={{ flex: 1 }} value={nodeSet} onChange={(e) => setNodeSet(e.target.value)} />
-                        </div>
-                      )}
-                      <div className="adv-row">
-                        <label>{t('advEdgeOp')}</label>
-                        <select className="rt-input" value={edgeOp} onChange={(e) => setEdgeOp(e.target.value)}>
-                          <option value="set_edge">+ 连边</option>
-                          <option value="remove_edge">删边</option>
-                          <option value="set_entry">设入口</option>
-                        </select>
-                        <input className="rt-input" placeholder="from / 入口节点" spellCheck={false} value={edgeFrom} onChange={(e) => setEdgeFrom(e.target.value)} />
-                        <span className="adv-arrow">→</span>
-                        <input className="rt-input" placeholder="to（END=结束，设入口留空）" spellCheck={false} value={edgeTo} onChange={(e) => setEdgeTo(e.target.value)} />
-                      </div>
-                      <div className="adv-row adv-actions">
-                        <button className="act primary" onClick={applyBuilder}>{t('advApply')}</button>
-                        <span className="adv-note">{advNote}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {advTab === 'json' && (
-                    <div className="adv-pane" id="advPaneJson">
-                      <MonacoEditor id="cmd" language="json" value={cmdText} onChange={setCmdText} height={170} />
-                      <div className="adv-row" style={{ justifyContent: 'space-between' }}>
-                        <div className="adv-cheats" id="advCheats">
-                          {cheats.map(([label, json]) => (
-                            <button key={label} onClick={() => setCmdText(json)}>{label}</button>
-                          ))}
-                        </div>
-                        <button
-                          className="act primary"
-                          id="send"
-                          onClick={() => {
-                            const lines = cmdText.split('\n').map((l) => l.trim()).filter(Boolean)
-                            setCmdText('')
-                            sendRaw(lines)
-                          }}
-                        >
-                          {t('send')}
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </details>
+              <AdvancedBuilder t={t} zh={zh} sendRaw={sendRaw} />
             </div>
           </div>
 
@@ -1440,7 +978,7 @@ export default function StudioApp() {
       {settingsOpen && (
         <SettingsDialog
           {...{
-            t, zh, esc, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm, kg, kgForm, cv, cvForm, portfolio, portForm,
+            t, zh, langState, settingsPane, mp, mpOpen, plugins, kb, kbForm, kg, kgForm, cv, cvForm, portfolio, portForm,
             provider, model, llmProviders, llmProvider, llmModel, llmKey, llmBaseUrl, llmStatus, realLlm,
             toolName, toolDesc, toolCode, toolStatus, toolLibState, specTools,
             setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm, setCv, setCvForm, setPortfolio, setPortForm,

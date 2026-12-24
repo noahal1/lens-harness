@@ -261,75 +261,44 @@ class PluginContext:
             return self._reg.plugins[capability]
         raise PluginError(f"capability {capability!r} is not active")
 
-    def register_tool(self, name: str, fn: Callable[[str], str]) -> None:
-        prev = self._reg._tools.get(name)
-        prev_owner = self._reg._owners["tool"].get(name)
-        self._reg._tools[name] = fn
-        self._reg._owners["tool"][name] = self.name
+    def _register_owned(self, bucket_name: str, name: str, value: Any) -> None:
+        """Register *value* under *name* with an undo that restores the prior owner.
+
+        Shared by the four capability buckets (tool / node_type / template /
+        command) so the "save previous, record effect, undo restores previous
+        only if we still own the slot" protocol lives in one place.
+        """
+        bucket = getattr(self._reg, "_" + bucket_name + "s")
+        owners = self._reg._owners[bucket_name]
+        prev = bucket.get(name)
+        prev_owner = owners.get(name)
+        bucket[name] = value
+        owners[name] = self.name
 
         def undo() -> None:
-            if self._reg._owners["tool"].get(name) == self.name:
+            if owners.get(name) == self.name:
                 if prev is not None and prev_owner is not None:
-                    self._reg._tools[name] = prev
-                    self._reg._owners["tool"][name] = prev_owner
+                    bucket[name] = prev
+                    owners[name] = prev_owner
                 else:
-                    self._reg._tools.pop(name, None)
-                    self._reg._owners["tool"].pop(name, None)
+                    bucket.pop(name, None)
+                    owners.pop(name, None)
 
-        self._record("tool", name, undo)
+        self._record(bucket_name, name, undo)
+
+    def register_tool(self, name: str, fn: Callable[[str], str]) -> None:
+        self._register_owned("tool", name, fn)
 
     def register_node_type(self, name: str, factory: Callable) -> None:
-        prev = self._reg._node_types.get(name)
-        prev_owner = self._reg._owners["node_type"].get(name)
-        self._reg._node_types[name] = factory
-        self._reg._owners["node_type"][name] = self.name
-
-        def undo() -> None:
-            if self._reg._owners["node_type"].get(name) == self.name:
-                if prev is not None and prev_owner is not None:
-                    self._reg._node_types[name] = prev
-                    self._reg._owners["node_type"][name] = prev_owner
-                else:
-                    self._reg._node_types.pop(name, None)
-                    self._reg._owners["node_type"].pop(name, None)
-
-        self._record("node_type", name, undo)
+        self._register_owned("node_type", name, factory)
 
     def register_template(self, name: str, spec: dict[str, Any]) -> None:
         tpl = copy.deepcopy(spec)
         tpl["_plugin"] = self.name
-        prev = self._reg._templates.get(name)
-        prev_owner = self._reg._owners["template"].get(name)
-        self._reg._templates[name] = tpl
-        self._reg._owners["template"][name] = self.name
-
-        def undo() -> None:
-            if self._reg._owners["template"].get(name) == self.name:
-                if prev is not None and prev_owner is not None:
-                    self._reg._templates[name] = prev
-                    self._reg._owners["template"][name] = prev_owner
-                else:
-                    self._reg._templates.pop(name, None)
-                    self._reg._owners["template"].pop(name, None)
-
-        self._record("template", name, undo)
+        self._register_owned("template", name, tpl)
 
     def register_command(self, name: str, fn: Callable) -> None:
-        prev = self._reg._commands.get(name)
-        prev_owner = self._reg._owners["command"].get(name)
-        self._reg._commands[name] = fn
-        self._reg._owners["command"][name] = self.name
-
-        def undo() -> None:
-            if self._reg._owners["command"].get(name) == self.name:
-                if prev is not None and prev_owner is not None:
-                    self._reg._commands[name] = prev
-                    self._reg._owners["command"][name] = prev_owner
-                else:
-                    self._reg._commands.pop(name, None)
-                    self._reg._owners["command"].pop(name, None)
-
-        self._record("command", name, undo)
+        self._register_owned("command", name, fn)
 
     def register_hook(self, event: str, fn: Callable) -> None:
         entry = (self.name, fn)
