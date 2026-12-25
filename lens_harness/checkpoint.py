@@ -27,6 +27,10 @@ STATUS_RUNNING     = "running"
 STATUS_COMPLETE    = "complete"
 STATUS_INTERRUPTED = "interrupted"
 STATUS_FAILED      = "failed"
+#: The graph reached END, but a node flagged an indeterminate result (an
+#: empty / near-empty model turn the loop could not recover from). It is NOT
+#: a success: the Lens and the chat result must not present it as one.
+STATUS_INCOMPLETE  = "incomplete"
 # ``STATUS_RESUMED`` was removed (DESIGN.md §11.7): it was defined but never
 # written, and marking the resume *anchor* checkpoint would clobber the
 # ``interrupted`` state that the human-in-the-loop contract depends on.

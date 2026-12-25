@@ -8,7 +8,7 @@ import StudioSidebar from './StudioSidebar.jsx'
 import AdvancedBuilder from './AdvancedBuilder.jsx'
 import { api, parseToolIntent, friendlyCmd, TPL_ICON, FEATURED_TPLS } from './studio-protocol.js'
 
-/* Studio React port of web/studio.html. Same wire protocol (POST /api/studio),
+/* Studio page, React + Radix Themes. Same wire protocol (POST /api/studio),
    same feature surface: tonal sidebar (templates / runs / my orchestrations /
    settings), chat with welcome quick-starts, composer with orch+model chips,
    advanced builder/JSON panel, human-approval gate card, settings dialog

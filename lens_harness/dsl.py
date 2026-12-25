@@ -151,6 +151,36 @@ STOP_TOOL_CALL_CYCLE = "tool_call_cycle"
 #: the loop is not converging, so the router must end it (``no_progress``)
 #: instead of re-running the critic on an identical draft.
 STOP_NO_PROGRESS = "no_progress"
+#: Set when a node produced a reply that is effectively nothing (empty, or a
+#: bare tag like ``#辩论#``). A run that ends with this flag did not complete
+#: its work even though the graph reached END — the runtime reports it as
+#: ``incomplete`` instead of ``complete`` so the UI cannot present it as a
+#: success.
+INDETERMINATE_FLAG = "__indeterminate__"
+
+#: Below this many meaningful characters a "reply" is not a real turn: a bare
+#: tag, a punctuation run, an ellipsis. The threshold is deliberately tiny —
+#: short but real answers ("是。", "同意") must pass.
+MIN_MEANINGFUL_CHARS = 2
+
+_NEAR_EMPTY_RE = re.compile(
+    r"""(?:[#＃@*\-_~=.。…·•\s<>\[\]()（）【】{}《》"'“”‘’|/\\,，、:：;；!！?？])+"""
+)
+
+
+def is_meaningful_text(text: Any) -> bool:
+    """True when *text* carries at least ``MIN_MEANINGFUL_CHARS`` real chars.
+
+    Strips whitespace, punctuation runs, markdown/HTML decoration and bare
+    tag markers like ``#辩论#``; what remains must be at least a few
+    characters. Used for single-turn reply quality (a debate turn that says
+    only ``#辩论#`` is not an argument and must not count as one).
+    """
+    if not isinstance(text, str):
+        return False
+    out = _NEAR_EMPTY_RE.sub("", text)
+    return len(out) >= MIN_MEANINGFUL_CHARS
+
 
 TERMINAL_STOP_REASONS = (
     STOP_MAX_STEPS,
@@ -603,7 +633,11 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                   record_empty: str = "empty_reply",
                   stop_on_unchanged: str = "",
                   speaker_channel: str | None = None,
-                  postprocess: dict[str, Any] | None = None) -> Callable:
+                  postprocess: dict[str, Any] | None = None,
+                  stop_reason: str | None = None,
+                  speaker_labels: dict[str, str] | None = None,
+                  min_reply_chars: int = 0,
+                  role_prompt: str = "") -> Callable:
     """One LLM turn: render system + history, complete, append the reply.
 
     Supports ``tool_mode='text'`` (default ``TOOL: name | arg`` protocol) and
@@ -638,10 +672,19 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
         # A shared node can change its voice per visit (a debate turn router
         # sets ``turn`` before dispatching to the SAME node): the speaker is
         # then read from that channel, falling back to the static ``speaker``.
+        # ``speaker_labels`` maps a raw channel value to the role the model
+        # should play ({"pro": "正方", "con": "反方"}): without it the model
+        # sees ``pro`` as a word, not as a side, and argues the wrong stance.
         if speaker_channel:
-            effective_speaker = str(state.get(speaker_channel) or speaker or "") or None
+            _raw_speaker = str(state.get(speaker_channel) or speaker or "") or None
         else:
-            effective_speaker = speaker
+            _raw_speaker = speaker
+        if _raw_speaker and speaker_labels:
+            effective_speaker = str(speaker_labels.get(_raw_speaker, _raw_speaker)) or None
+            _raw_for_tag = _raw_speaker
+        else:
+            effective_speaker = _raw_speaker
+            _raw_for_tag = None
         # Tool-loop budget is per NODE: count only the assistant turns this
         # node produced, so two plain agents sharing `messages` (a debate)
         # never exhaust each other's max_steps. Messages written before this
@@ -669,13 +712,20 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             if local_steps >= max_steps:
                 return _stop_patch(STOP_MAX_STEPS, state, steps, answer_channel,
                                    node=node_name, speaker=effective_speaker)
+        def _label_speaker(raw: str | None) -> str | None:
+            if not raw:
+                return None
+            if speaker_labels:
+                return str(speaker_labels.get(raw, raw))
+            return str(raw)
+
         history = [
             Message(
                 m.get("role", "user"),
                 m.get("content", ""),
                 tool_calls=m.get("tool_calls"),
                 tool_call_id=m.get("tool_call_id"),
-                name=m.get("speaker") or m.get("name"),
+                name=_label_speaker(m.get("speaker") or m.get("name")),
             )
             for m in messages_state
         ]
@@ -695,20 +745,36 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                     raise SpecError(
                         f"llm node {node_name!r}: context template references "
                         f"{{{name}}}, which is not a declared channel")
+                if state.get(name) in (None, ""):
+                    raise SpecError(
+                        f"llm node {node_name!r}: context template needs "
+                        f"{{{name}}}, but this run has no value for "
+                        f"{name!r} (empty input). Give {name!r} a value "
+                        f"(e.g. pass --input {name}=...) or add a default "
+                        f"input in the template.")
                 return str(state[name])
             rendered_ctx = _TEMPLATE_RE.sub(_sub_ctx, context).strip()
             if rendered_ctx:
                 private = [Message("user", rendered_ctx)]
-        if system:
-            history.insert(0, Message("system", system))
+        # Role injection: a debate speaker gets "你现在扮演：正方" — the model
+        # cannot infer a stance from a bare ``pro``/``con`` turn value. The
+        # role is part of the system prompt (first, so it frames everything)
+        # and the rendered request below carries it to the model and to
+        # llm_meta.messages_sent (what the Lens shows as "what was sent").
+        system_for_call = system
+        if role_prompt and "{speaker}" in role_prompt and effective_speaker:
+            _role_line = role_prompt.replace("{speaker}", str(effective_speaker))
+            system_for_call = (system + "\n\n" + _role_line) if system else _role_line
+        if system_for_call:
+            history.insert(0, Message("system", system_for_call))
         # An isolated node (a single-turn writer, a critic, a summarizer) sends
         # ONLY its system prompt + rendered context: the public `messages`
         # channel is for multi-agent conversation, and feeding it to a
         # single-shot node leaks other nodes' prompts, tool syntax and earlier
         # copies of its own output into the model — visible in the Lens.
         request = list(private) if isolate else list(history)
-        if isolate and system:
-            request.insert(0, Message("system", system))
+        if isolate and system_for_call:
+            request.insert(0, Message("system", system_for_call))
         if not isolate and private:
             # A non-isolated node keeps the public transcript AND its own
             # rendered context: the context is the node's private instruction
@@ -721,13 +787,15 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             # as user turns) — it must hear the problem and the opponent, just
             # not the other speakers' system prompts. A context-less isolated
             # node with no transcript falls back to the bare question.
+            # ``speaker_labels`` gives the other side a readable label in the
+            # transcript (``正方`` / ``反方``) instead of a raw turn key.
             shared = [m for m in history if m.role != "system"]
             if any(m.role == "user" for m in shared):
-                request = ([Message("system", system)] if system else []) + shared
+                request = ([Message("system", system_for_call)] if system_for_call else []) + shared
             elif q:
                 request = [Message("user", str(q))]
-                if system:
-                    request.insert(0, Message("system", system))
+                if system_for_call:
+                    request.insert(0, Message("system", system_for_call))
         # Stream through the cleaner even for a provider that emits raw chunks:
         # a chat-template control token leaked by a custom LLM must never
         # reach the trace/Lens token events.
@@ -748,6 +816,18 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             stream.flush()
             reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
         tcalls = list(getattr(response, "tool_calls", None) or [])
+        # A near-empty reply ("#辩论#", "...", a bare tag) is not a real turn:
+        # with min_reply_chars set (and retry_empty on) it is retried once and
+        # then flagged by the shared empty-handling block below, so a debate
+        # cannot carry a meaningless turn into the next round.
+        near_empty = bool(min_reply_chars and reply and not tcalls
+                          and not is_meaningful_text(reply))
+        if retry_empty and near_empty:
+            stream = _CleanStream(ctx.emit_token)
+            response = llm.complete(request, on_token=stream.feed)
+            stream.flush()
+            reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
+            near_empty = bool(reply and not is_meaningful_text(reply))
         if hasattr(ctx, "meta") and isinstance(ctx.meta, dict):
             usage = dict(getattr(response, "usage", None) or {})
             mocked = bool(getattr(response, "mocked", False))
@@ -757,7 +837,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 "source": source,
                 "tool_mode": tool_mode,
                 "usage": usage,
-                "attempt": 2 if retry_empty and not reply else 1,
+                "attempt": 2 if (retry_empty and (not reply or near_empty)) else 1,
                 "messages_sent": [
                     {"role": m.role, "content": m.content[:800] + ("…" if len(m.content) > 800 else "")}
                     for m in request[-20:]
@@ -769,24 +849,33 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
         asst_msg: dict[str, Any] = {"role": "assistant", "content": reply,
                                     "node": node_name}
         if effective_speaker:
+            # Keep the raw turn key in state (routers and tests read it) and
+            # carry the readable role label separately for display.
             asst_msg["speaker"] = effective_speaker
+            if _raw_for_tag is not None and _raw_for_tag != effective_speaker:
+                asst_msg["speaker_raw"] = _raw_for_tag
         if tcalls:
             asst_msg["tool_calls"] = tcalls
         patch: dict[str, Any] = {
             "messages": [asst_msg],
             "steps": steps + 1,
         }
-        if retry_empty and not reply and not tcalls:
+        if retry_empty and (not reply or near_empty) and not tcalls:
             # Still empty after the retry: record it on the node's channel so
             # the router can stop instead of carrying an empty turn into a
             # summary. The message itself is kept (empty content) so the
             # Lens shows that the node produced nothing.
-            patch[record_empty or answer_channel] = "empty_reply"
+            reason = "near_empty_reply" if near_empty else "empty_reply"
+            patch[record_empty or answer_channel] = reason
             # A terminal reason also tells a single-turn router "done" without
             # it having to know the template's private error channel; without
             # it a graph like reflection (write -> critic -> ...) routes the
             # empty first draft into the critic and loses the failure.
-            patch["stop_reason"] = "empty_reply"
+            patch["stop_reason"] = reason
+            # The graph may still route to END on its own; this flag lets the
+            # runtime report the run as incomplete instead of complete, so the
+            # UI never presents a failed model turn as a success.
+            patch[INDETERMINATE_FLAG] = True
             return patch
         if single_turn:
             # A plain LLM node is ONE turn per visit: no tool loop, so no
@@ -808,6 +897,11 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             # critic reject an identical draft forever.
             if stop_on_unchanged and reply.strip() == str(state.get(stop_on_unchanged, "")).strip():
                 patch["stop_reason"] = STOP_NO_PROGRESS
+            if stop_reason and not patch.get("stop_reason"):
+                # A single-turn node can end the run on a business condition
+                # (e.g. a debate speaker giving a near-empty turn) without the
+                # template having to name it.
+                patch["stop_reason"] = stop_reason
             if postprocess:
                 patch = _apply_llm_postprocess(reply, patch, postprocess)
             return patch
@@ -1401,9 +1495,12 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
             if context:
                 # Compile-time check: every {channel} a node injects must be
                 # declared, so a typo fails at validate_spec instead of as a
-                # node_error after the model was already called.
+                # node_error after the model was already called. ``{speaker}``
+                # is special: a role prompt is not a state channel.
                 declared = spec.get("state") or {}
                 for _ref in _TEMPLATE_RE.findall(context):
+                    if _ref == "speaker":
+                        continue
                     if _ref not in declared:
                         raise _err(f"{path}.context",
                                    f"context template references {{{_ref}}}, "
@@ -1465,6 +1562,19 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
             postprocess = cfg.get("postprocess")
             if postprocess is not None and not isinstance(postprocess, dict):
                 raise _err(f"{path}.postprocess", "postprocess must be a mapping")
+            speaker_labels = cfg.get("speaker_labels")
+            if speaker_labels is not None:
+                if not isinstance(speaker_labels, dict) or not all(
+                        isinstance(k, str) and isinstance(v, str)
+                        for k, v in speaker_labels.items()):
+                    raise _err(f"{path}.speaker_labels",
+                               "speaker_labels must be a mapping of speaker -> role label")
+            role_prompt = str(cfg.get("role_prompt", ""))
+            min_reply_chars = cfg.get("min_reply_chars", 0)
+            if isinstance(min_reply_chars, bool) or not isinstance(min_reply_chars, int) \
+                    or min_reply_chars < 0:
+                raise _err(f"{path}.min_reply_chars",
+                           "min_reply_chars must be a non-negative integer")
             stop_on_unchanged = str(cfg.get("stop_on_unchanged", ""))
             if stop_on_unchanged and stop_on_unchanged not in declared:
                 raise _err(f"{path}.stop_on_unchanged",
@@ -1486,6 +1596,10 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 record_empty=record_empty, stop_on_unchanged=stop_on_unchanged,
                 speaker_channel=_speaker_channel,
                 postprocess=postprocess,
+                speaker_labels=speaker_labels,
+                role_prompt=role_prompt,
+                min_reply_chars=int(min_reply_chars),
+                stop_reason=str(cfg.get("stop_reason") or "") or None,
             ), **_kw)
         elif ntype == "tool_loop":
             graph.add_node(

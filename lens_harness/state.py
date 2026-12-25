@@ -46,7 +46,7 @@ MISSING = _Missing()
 #:                     Reserved so a spec never has to declare it; unlike the
 #:                     other two it carries no ``__`` prefix on purpose, so it
 #:                     shows up in ``final_state`` and the trace.
-RESERVED_CHANNELS = ("__interrupt__", "__error__", "stop_reason")
+RESERVED_CHANNELS = ("__interrupt__", "__error__", "stop_reason", "__indeterminate__")
 
 
 # --------------------------------------------------------------------------

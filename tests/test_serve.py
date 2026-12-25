@@ -338,6 +338,41 @@ def test_index_is_served_and_not_cached():
 
 
 @test
+def test_built_pages_answer_503_with_the_build_command_when_dist_is_missing():
+    """No single-file fallback: a checkout without a vite build says how to build."""
+    import lens_harness.serve as serve_mod
+
+    fx = Fixture().serve()
+    saved = serve_mod._DIST_DIR
+    serve_mod._DIST_DIR = os.path.join(HERE, ".lens-test-tmp", "no-such-dist")
+    try:
+        for path in ("/studio", "/docs"):
+            status, _, body = fx.get(path)
+            assert_eq(status, 503, f"{path} is 503 without a build")
+            assert_true(b"npm run build" in body, f"{path} names the build command")
+    finally:
+        serve_mod._DIST_DIR = saved
+        fx.cleanup()
+
+
+@test
+def test_studio_and_docs_serve_the_react_build():
+    """The built webapp/dist pages are what /studio and /docs serve."""
+    built = os.path.join(HERE, "webapp", "dist")
+    if not os.path.isfile(os.path.join(built, "studio.html")):
+        return  # dist is a build artifact; nothing to assert on an unbuilt checkout
+    fx = Fixture().serve()
+    try:
+        for path, name in (("/studio", "studio.html"), ("/docs", "docs.html")):
+            status, _, body = fx.get(path)
+            assert_eq(status, 200, f"{path} status")
+            assert_eq(body, open(os.path.join(built, name), "rb").read(),
+                      f"{path} is the built {name}")
+    finally:
+        fx.cleanup()
+
+
+@test
 def test_two_clients_each_get_an_independent_full_stream():
     """A second tab must not steal the first one's events."""
     fx = Fixture().serve()

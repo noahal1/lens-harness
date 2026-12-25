@@ -189,6 +189,14 @@
   }
   .div-jump:hover { background: var(--changed); color: #0a0d14; }
   .entry.is-first-div { box-shadow: 0 0 0 2px var(--changed); }
+  .div-banner-prov { background: var(--panel); border-color: var(--line); color: var(--ink-2); }
+  .div-banner-prov .div-banner-tag { background: var(--panel); color: var(--ink-2); border: 1px solid var(--line); }
+  .prov-note { font-size: 11.5px; color: var(--ink-3); margin: -8px 0 14px 2px; }
+  .prov-note code { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+  .prov-note-tag {
+    font-family: var(--mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.04em;
+    padding: 1px 5px; border-radius: 3px; border: 1px solid var(--line); color: var(--ink-3);
+  }
 
   /* Filter + Summary Strip */
   #counts {
@@ -542,19 +550,32 @@ function entryHTML(e) {
 
 function renderDivergence(data) {
   var host = document.getElementById("divHost");
-  if (!data || data.identical || !data.first_divergence) { host.innerHTML = ""; return; }
-  var d = data.first_divergence;
-  var loc = [];
-  if (d.superstep !== null && d.superstep !== undefined) loc.push("superstep " + d.superstep);
-  if (d.node) loc.push(d.node);
-  var flds = (d.changed_fields && d.changed_fields.length) ? " · fields: " + d.changed_fields.join(", ") : "";
-  host.innerHTML =
-    '<div class="div-banner">'
-    + '<span class="div-banner-tag">First divergence</span>'
-    + '<span><code>' + esc(d.kind) + '</code>' + (loc.length ? ' at <code>' + esc(loc.join(' · ')) + '</code>' : '')
-    + ' (' + esc(statusLabel(d.status)) + esc(flds) + ')</span>'
-    + '<button class="div-jump" id="jumpDiv" type="button">Jump to divergence ↓</button>'
-    + '</div>';
+  if (!data || data.identical) { host.innerHTML = ""; return; }
+  var html = "";
+  if (data.first_divergence) {
+    var d = data.first_divergence;
+    var loc = [];
+    if (d.superstep !== null && d.superstep !== undefined) loc.push("superstep " + d.superstep);
+    if (d.node) loc.push(d.node);
+    var flds = (d.changed_fields && d.changed_fields.length) ? " · fields: " + d.changed_fields.join(", ") : "";
+    html +=
+      '<div class="div-banner">'
+      + '<span class="div-banner-tag">First behavioral divergence</span>'
+      + '<span><code>' + esc(d.kind) + '</code>' + (loc.length ? ' at <code>' + esc(loc.join(' · ')) + '</code>' : '')
+      + ' (' + esc(statusLabel(d.status)) + esc(flds) + ')</span>'
+      + '<button class="div-jump" id="jumpDiv" type="button">Jump to divergence ↓</button>'
+      + '</div>';
+  } else {
+    html += '<div class="div-banner div-banner-prov"><span class="div-banner-tag">No behavioral divergence</span>'
+      + '<span>Records match behaviorally — the only difference is lineage metadata (see below).</span></div>';
+  }
+  if (data.provenance_first) {
+    var p = data.provenance_first;
+    var pflds = (p.changed_fields && p.changed_fields.length) ? " · " + p.changed_fields.join(", ") : "";
+    html += '<div class="prov-note">lineage metadata differs at <code>' + esc(p.kind) + '</code>'
+      + ' <span class="prov-note-tag">not behavior</span>' + esc(pflds) + '</div>';
+  }
+  host.innerHTML = html;
   var btn = document.getElementById("jumpDiv");
   if (btn) btn.addEventListener("click", function () {
     if (FILTER === "same") {
@@ -564,7 +585,7 @@ function renderDivergence(data) {
       });
       render(DATA);
     }
-    var target = document.querySelector('.entry[data-idx="' + d.index + '"]');
+    var target = document.querySelector('.entry[data-idx="' + data.first_divergence.index + '"]');
     if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
   });
 }

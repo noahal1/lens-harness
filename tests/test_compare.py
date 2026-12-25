@@ -323,6 +323,57 @@ def test_first_divergence_pinpoints_earliest_difference():
 
 
 @test
+def test_fork_lineage_metadata_is_not_reported_as_first_divergence():
+    """Forking from a checkpoint must NOT be the point the "first divergence" banner points to.
+
+    A fork is a fresh run_id whose run_start carries lineage metadata
+    (forked_from / parent_run_id) that the parent run does not have. That is
+    provenance, not behavior: the first divergence must skip it.
+    """
+    from lens_harness.compare import diff_traces
+
+    fixture = Fixture()
+    try:
+        runtime = Runtime(_make_graph("fork-prov").compile(), fixture.store, fixture.sink)
+        parent = runtime.invoke({"n": 0, "path": []}, RunConfig(thread_id="t"))
+        # Fork from a checkpoint that still has a node to run → same behavior.
+        first_ckpt = parent.checkpoints[0].checkpoint_id
+        forked = runtime.fork(first_ckpt, next_nodes=["a"])
+        assert_true(forked.run_id != parent.run_id, "sanity: fork gets a fresh run id")
+
+        parent_events = [e for e in fixture.events() if e.run_id == parent.run_id]
+        fork_events = [e for e in fixture.events() if e.run_id == forked.run_id]
+        diff = diff_traces(parent_events, fork_events)
+        div = diff.first_divergence()
+        # Whatever comes back must NOT be the run_start entry's lineage fields.
+        if div is not None:
+            assert_true("forked_from" not in div.get("changed_fields", []),
+                        f"provenance must not headline first_divergence: {div}")
+            assert_true("parent_run_id" not in div.get("changed_fields", []),
+                        f"provenance must not headline first_divergence: {div}")
+            if div["index"] != 0:
+                # After skipping the metadata entry, the headline must not be a
+                # provenance-only entry; when a behavioral content change
+                # (status changed, non-provenance fields) exists, prefer it.
+                content_changed = [
+                    e for e in diff.entries
+                    if e.status == "changed"
+                    and not set(e.changed_fields) <= {"forked_from", "parent_run_id",
+                                                      "resumed_from", "inputs", "config"}
+                ]
+                if content_changed:
+                    assert_eq(div["status"], "changed",
+                              "first behavioral divergence is a content change")
+        prov = diff.provenance_divergence()
+        assert_true(prov is not None, "a fork shares lineage metadata with its parent")
+        assert_true("forked_from" in prov.get("changed_fields", [])
+                    or "parent_run_id" in prov.get("changed_fields", []),
+                    f"provenance_divergence reports lineage fields: {prov}")
+    finally:
+        fixture.cleanup()
+
+
+@test
 def test_visual_layout_change_is_ignored_in_behavioral_diff():
     """Moving node coordinates (_layout) must not create a behavioral trace diff."""
     from lens_harness.compare import diff_traces

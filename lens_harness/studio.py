@@ -618,7 +618,8 @@ class StudioSession(PluginCommandsMixin):
         self.runs.append(record)
         line = runs.format_result_line(result, trace_path)
         self.say("assistant", line, {"run": record})
-        reply = {"ok": result.status == "complete", "messages": self.messages[-1:],
+        reply = {"ok": result.status == "complete", "status": result.status,
+                 "messages": self.messages[-1:],
                  "spec": self.spec, "runs": self.runs, "trace": trace_path,
                  "run_id": result.run_id}
         if result.status == "interrupted":
@@ -667,7 +668,8 @@ class StudioSession(PluginCommandsMixin):
         prefix = f"已{'批准' if decision == 'approve' else '拒绝'}并继续运行"
         line = runs.format_result_line(result, trace_path, prefix=prefix)
         self.say("assistant", line, {"run": record})
-        reply = {"ok": result.status == "complete", "messages": self.messages[-1:],
+        reply = {"ok": result.status == "complete", "status": result.status,
+                 "messages": self.messages[-1:],
                  "spec": self.spec, "runs": self.runs, "trace": trace_path,
                  "run_id": result.run_id}
         if result.status == "interrupted":
@@ -718,6 +720,7 @@ class StudioSession(PluginCommandsMixin):
         })
         reply = {
             "ok": result.status in ("complete", "interrupted"),
+            "status": result.status,
             "messages": self.messages[-1:],
             "spec": self.spec,
             "runs": self.runs,

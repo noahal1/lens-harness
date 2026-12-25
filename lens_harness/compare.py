@@ -62,6 +62,15 @@ NOISE_FIELDS = frozenset({"ts", "run_id", "duration_ms"})
 #: A checkpoint's *identity within the story* is its superstep, not its uuid.
 PLACEHOLDER_FIELDS = ("checkpoint_id", "parent_id")
 
+#: Provenance (lineage) metadata — which checkpoint/run this one was forked or
+#: resumed from. It records *how the trace was produced*, not what the graph
+#: did. A fork necessarily points at a different checkpoint id than its
+#: parent, so a diff against the parent always carries this noise in the
+#: run_start record — while the first *behavioral* divergence (a diagnosis or
+#: a route that changed) sits much later. ``first_divergence()`` therefore
+#: skips these fields, and reports them separately as ``provenance_fields``.
+PROVENANCE_FIELDS = frozenset({"forked_from", "parent_run_id", "resumed_from"})
+
 
 # --------------------------------------------------------------------------
 # Normalization
@@ -196,30 +205,95 @@ class TraceDiff:
         c = self.counts()
         return c["changed"] == 0 and c["only_a"] == 0 and c["only_b"] == 0
 
+    def _divergence_dict(self, idx: int, e: "DiffEntry",
+                         changed_fields: list[str]) -> dict[str, Any]:
+        """Shape one divergence record for the UI / JSON payload."""
+        superstep: int | None = None
+        node: str | None = None
+        if len(e.key) >= 2:
+            k1 = e.key[1]
+            if isinstance(k1, int):
+                superstep = k1
+            elif isinstance(k1, str) and k1.startswith("ss") and k1[2:].isdigit():
+                superstep = int(k1[2:])
+        if len(e.key) >= 3 and isinstance(e.key[2], str):
+            node = e.key[2]
+        return {
+            "index": idx,
+            "kind": e.kind,
+            "key": [str(p) for p in e.key],
+            "status": e.status,
+            "superstep": superstep,
+            "node": node,
+            "changed_fields": list(changed_fields),
+        }
+
+    @staticmethod
+    def _split_provenance(e: "DiffEntry") -> tuple[list[str], list[str]]:
+        """Split an entry's changed fields into (behavioral, provenance).
+
+        A lineage-carrying ``run_start`` (a fork/resume) also re-emits its
+        ``inputs`` as a *state snapshot of the checkpoint it resumes from* —
+        that is lineage metadata, not the user's original inputs. When such a
+        run_start differs only by that snapshot plus the lineage fields, the
+        whole entry is provenance and must not headline ``first_divergence``.
+        """
+        prov = [f for f in e.changed_fields if f in PROVENANCE_FIELDS]
+        if e.kind == "run_start" and prov:
+            # fork/resume re-summarizes the resume-point state as "inputs"
+            for f in e.changed_fields:
+                if f in ("inputs", "config") and f not in prov:
+                    prov.append(f)
+        beh = [f for f in e.changed_fields if f not in prov]
+        return beh, prov
+
     def first_divergence(self) -> dict[str, Any] | None:
-        """Return metadata for the earliest non-identical entry, or None if identical."""
+        """Return metadata for the earliest *behavioral* non-identical entry.
+
+        Provenance-only differences (``forked_from`` / ``parent_run_id`` /
+        ``resumed_from`` on the run_start record — i.e. "this fork came from a
+        different checkpoint") are NOT behavior. They are skipped here so the
+        banner points at the first genuine change (a diagnosis field, a route
+        decision, a node that ran). They remain available through
+        :meth:`provenance_divergence` and the ``provenance_first`` slot that
+        the API returns.
+        """
+        # Pass 1: the earliest entry whose *content* differs (both traces have
+        # the record, some behavioral field changed) — the real diagnosis /
+        # route change. Pass 2 (fallback): the earliest structural difference
+        # (only_a / only_b — a record one side never produced at all).
+        for idx, e in enumerate(self.entries):
+            if e.status != "changed":
+                continue
+            beh, prov = self._split_provenance(e)
+            if not beh:
+                continue  # provenance-only / nothing behavioral
+            rec = self._divergence_dict(idx, e, beh)
+            if prov:
+                # Mixed entry: the provenance fields were excluded from the headline.
+                rec["provenance_fields"] = prov
+            return rec
         for idx, e in enumerate(self.entries):
             if e.status == "same":
                 continue
-            superstep: int | None = None
-            node: str | None = None
-            if len(e.key) >= 2:
-                k1 = e.key[1]
-                if isinstance(k1, int):
-                    superstep = k1
-                elif isinstance(k1, str) and k1.startswith("ss") and k1[2:].isdigit():
-                    superstep = int(k1[2:])
-            if len(e.key) >= 3 and isinstance(e.key[2], str):
-                node = e.key[2]
-            return {
-                "index": idx,
-                "kind": e.kind,
-                "key": [str(p) for p in e.key],
-                "status": e.status,
-                "superstep": superstep,
-                "node": node,
-                "changed_fields": list(e.changed_fields),
-            }
+            beh, prov = self._split_provenance(e)
+            if prov and not beh:
+                continue  # lineage metadata only → not behavior
+            return self._divergence_dict(idx, e, beh or list(e.changed_fields))
+        return None
+
+    def provenance_divergence(self) -> dict[str, Any] | None:
+        """The earliest entry carrying any lineage-metadata difference, or None.
+
+        This is the "metadata divergence" half of the report: which fork /
+        resume link changed those fields — never behavior.
+        """
+        for idx, e in enumerate(self.entries):
+            if e.status == "same":
+                continue
+            beh, prov = self._split_provenance(e)
+            if prov:
+                return self._divergence_dict(idx, e, prov)
         return None
 
 
@@ -305,6 +379,11 @@ def render_diff(diff: TraceDiff, *, palette: Any = None, max_only: int = 20) -> 
                  f"{yellow('only-a')}: {counts['only_a']}   "
                  f"{yellow('only-b')}: {counts['only_b']}")
     lines.append("")
+
+    prov = diff.provenance_divergence()
+    if prov is not None:
+        lines.append(dim(f"  (lineage metadata diff first: {prov['kind']} "
+                         f"fields {','.join(prov['changed_fields'])} — not behavior)"))
 
     if counts["changed"]:
         lines.append(bold("── changed ──"))

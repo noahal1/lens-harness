@@ -183,7 +183,11 @@ class StudioTemplateRealLLMTests(unittest.TestCase):
         self.assertEqual(llm.calls, 9)
         self.assertEqual(result.state["answer"], "reply9")
         asst = [m for m in result.state["messages"] if m["role"] == "assistant"]
+        # The speaker field carries the readable role label (label -> the
+        # model knows which side to argue); speaker_raw keeps the raw turn key.
         self.assertEqual([m["speaker"] for m in asst[:8]],
+                         ["正方", "反方"] * 4)
+        self.assertEqual([m["speaker_raw"] for m in asst[:8]],
                          ["pro", "con"] * 4)
         # Each speaker turn asks only for ONE speech: system + shared
         # transcript (no tool syntax, no other model's system prompt).
@@ -271,7 +275,11 @@ class StudioTemplateRealLLMTests(unittest.TestCase):
         self.assertEqual(result.status, "complete", result.error)
         self.assertEqual(llm.calls, 10)           # 8 + 1 empty + 1 retry
         asst = [m for m in result.state["messages"] if m["role"] == "assistant"]
+        # The speaker field carries the readable role label (label -> the
+        # model knows which side to argue); speaker_raw keeps the raw turn key.
         self.assertEqual([m["speaker"] for m in asst[:8]],
+                         ["正方", "反方"] * 4)
+        self.assertEqual([m["speaker_raw"] for m in asst[:8]],
                          ["pro", "con"] * 4)
         self.assertTrue(all(m["content"] for m in asst[:8]))
         self.assertEqual(result.state["answer"], "reply10")
@@ -282,7 +290,10 @@ class StudioTemplateRealLLMTests(unittest.TestCase):
         llm = CountingLLM(empty_at=tuple(range(1, 10)))
         result, _ = self._run("debate", {"question": "远程办公", "messages": [],
                                          "steps": 0}, llm=llm)
-        self.assertEqual(result.status, "complete", result.error)
+        # Empty twice is NOT a success: the run is reported incomplete so the
+        # result card / Lens never shows a failed model turn as "complete".
+        self.assertEqual(result.status, "incomplete", result.error)
+        self.assertIn("incomplete", (result.error or "").lower())
         self.assertEqual(result.state.get("error"), "empty_reply")
         self.assertEqual(llm.calls, 2)
         # The failed turn is recorded (speaker tagged, empty content) so the
@@ -290,7 +301,8 @@ class StudioTemplateRealLLMTests(unittest.TestCase):
         # reached the summary.
         asst = [m for m in result.state["messages"] if m["role"] == "assistant"]
         self.assertEqual(len(asst), 1)
-        self.assertEqual(asst[0]["speaker"], "pro")
+        self.assertEqual(asst[0]["speaker"], "正方")
+        self.assertEqual(asst[0]["speaker_raw"], "pro")
         self.assertEqual(asst[0]["content"], "")
         self.assertEqual(result.state.get("answer", ""), "")
 
@@ -298,7 +310,8 @@ class StudioTemplateRealLLMTests(unittest.TestCase):
         llm = CountingLLM(empty_at=(1, 2))
         result, _ = self._run("reflection", {"draft": "题目", "messages": [],
                                              "steps": 0}, llm=llm)
-        self.assertEqual(result.status, "complete", result.error)
+        self.assertEqual(result.status, "incomplete", result.error)
+        self.assertIn("incomplete", (result.error or "").lower())
         self.assertEqual(result.state.get("error"), "empty_reply")
         # write: empty + 1 retry = 2 calls; the router stops before the critic
         # is ever called (the second attempt may be non-empty, but the channel

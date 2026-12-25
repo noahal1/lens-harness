@@ -232,7 +232,8 @@ def render_events(
 
         elif kind == CHECKPOINT_CREATED:
             status = data.get("status", "running")
-            color = {"interrupted": pal.yellow, "failed": pal.red, "complete": pal.green}.get(
+            color = {"interrupted": pal.yellow, "failed": pal.red,
+                     "incomplete": pal.yellow, "complete": pal.green}.get(
                 status, pal.dim
             )
             nxt = ", ".join(data.get("next_nodes") or []) or "<end>"
@@ -246,7 +247,8 @@ def render_events(
         elif kind == RUN_END:
             flush_tokens()
             status = data.get("status")
-            color = {"complete": pal.green, "failed": pal.red, "interrupted": pal.yellow}.get(
+            color = {"complete": pal.green, "failed": pal.red, "interrupted": pal.yellow,
+                     "incomplete": pal.yellow}.get(
                 status, pal.dim
             )
             add("")
@@ -283,8 +285,10 @@ def render_checkpoint_dag(events: Sequence[Event], palette: Palette | None = Non
     def walk(cid: str, depth: int, last: bool) -> None:
         data = nodes[cid]
         status = data.get("status", "running")
-        marker = {"interrupted": "||", "failed": "x", "complete": "o"}.get(status, "o")
-        color = {"interrupted": pal.yellow, "failed": pal.red, "complete": pal.green}.get(
+        marker = {"interrupted": "||", "failed": "x", "incomplete": "!",
+                  "complete": "o"}.get(status, "o")
+        color = {"interrupted": pal.yellow, "failed": pal.red,
+                 "incomplete": pal.yellow, "complete": pal.green}.get(
             status, pal.dim
         )
         prefix = "" if depth == 0 else ("  " * (depth - 1) + ("└─ " if last else "├─ "))

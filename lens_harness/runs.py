@@ -60,7 +60,17 @@ def apply_llm_mode(
                     # side-effect node in mock mode; its real_llm entry is
                     # what turns it into a model call.
                     _n.get("real_llm_llm") is True)
-                if _is_llm and (_n.get("type") != "llm" or real[_name].get("llm_map")):
+                # A node that is ALREADY a real llm node in the template
+                # (the shared debate speaker: type=llm, kind=llm) still
+                # needs its real_llm entry applied — speaker_labels /
+                # role_prompt / min_reply_chars / retry_empty are the
+                # per-turn voice and empty-reply handling of that node.
+                _needs_apply = bool(
+                    real[_name].get("speaker_labels")
+                    or real[_name].get("role_prompt")
+                    or real[_name].get("min_reply_chars") is not None)
+                if _is_llm and (_n.get("type") != "llm"
+                                or real[_name].get("llm_map") or _needs_apply):
                     _n = dict(_n)
                     if _n.get("type") == "map" or real[_name].get("llm_map"):
                         # The map-shaped node (fan-out over items) never
@@ -106,6 +116,17 @@ def apply_llm_mode(
                         _n["stop_on_unchanged"] = real[_name]["stop_on_unchanged"]
                     if real[_name].get("speaker_channel"):
                         _n["speaker_channel"] = real[_name]["speaker_channel"]
+                    # Speaker role: map a raw turn value (pro/con) to the
+                    # human label the model understands, and prepend the
+                    # role line to the system prompt so the model knows
+                    # which side it argues for.
+                    if real[_name].get("speaker_labels"):
+                        _n["speaker_labels"] = dict(real[_name]["speaker_labels"])
+                    if real[_name].get("role_prompt"):
+                        _n["role_prompt"] = real[_name]["role_prompt"]
+                    # Near-empty replies ("#辩论#", "...") count as invalid.
+                    if real[_name].get("min_reply_chars") is not None:
+                        _n["min_reply_chars"] = int(real[_name]["min_reply_chars"])
                     for _drop in ("code", "fn", "role", "op"):
                         _n.pop(_drop, None)
                     spec["nodes"][_name] = _n

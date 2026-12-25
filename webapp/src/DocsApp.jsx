@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Box, Flex, Heading, Section, Table, Text } from '@radix-ui/themes'
 import { Ic, PrismMark } from './icons.jsx'
 
-// Docs page, React + Radix Themes port of web/docs.html.
+// Docs page, React + Radix Themes (the only docs page; the old single-file one is gone).
 // zh copy lives here in the source (same rule as before: zh is the source of
 // truth); the EN dict below maps key -> html string, rendered via dangerouslySetInnerHTML.
 

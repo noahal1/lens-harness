@@ -403,13 +403,11 @@ TEMPLATES: dict[str, dict[str, Any]] = {
                   "messages": ["list[dict[str, str]]", "add"],
                   "log": ["list[str]", "add"]},
         "real_llm": {
-            "a": {
+            "speaker": {
                 "speaker_channel": "turn",
-                "retry_empty": 1,
-                "record_empty": "error",
-            },
-            "b": {
-                "speaker_channel": "turn",
+                "speaker_labels": {"pro": "正方", "con": "反方"},
+                "role_prompt": "你现在扮演{speaker}。必须从{speaker}的立场展开论证并反驳对方；不要再说自己持相反立场。",
+                "min_reply_chars": 4,
                 "retry_empty": 1,
                 "record_empty": "error",
             },
@@ -418,7 +416,9 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         },
         "nodes": {
             "turn": {"type": "python", "desc": "路由：决定本轮由谁发言，4 轮打完就交给总结", "kind": "router",
-                     "code": "msgs = state.get('messages') or []\n"
+                     "code": "if state.get('error') or state.get('stop_reason'):\n"
+                    "    return {'turn': 'stop'}\n"
+                    "msgs = state.get('messages') or []\n"
                     "asst = [m for m in msgs if m.get('role') == 'assistant']\n"
                     "n = len(asst)\n"
                     "if n >= 8:\n"
@@ -440,7 +440,7 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "edges": {
             "turn": {"condition": {"code": "t = state.get('turn') or 'pro'\n"
                     "return 'summary' if t == 'judge' else ('pro' if t == 'pro' else 'con')"},
-                     "then": {"pro": "speaker", "con": "speaker", "summary": "summary"}},
+                     "then": {"pro": "speaker", "con": "speaker", "summary": "summary", "stop": "__end__"}},
             "speaker": {"condition": {"code": "if state.get('error') or state.get('stop_reason'):\n"
                      "    return 'end'\n"
                      "msgs = state.get('messages') or []\n"

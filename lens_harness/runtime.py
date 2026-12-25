@@ -27,10 +27,12 @@ from typing import Any, Callable
 from .checkpoint import (
     STATUS_COMPLETE,
     STATUS_FAILED,
+    STATUS_INCOMPLETE,
     STATUS_INTERRUPTED,
     Checkpoint,
     CheckpointStore,
 )
+from .dsl import INDETERMINATE_FLAG
 from .events import (
     CHECKPOINT_CREATED,
     ERROR_REPORTED,
@@ -397,6 +399,19 @@ class Runtime:
                 status=parent.status,
                 superstep=parent.superstep,
             )
+
+        # The graph reached END, but a node flagged its result as
+        # indeterminate (e.g. a debate turn that was empty / near-empty even
+        # after the retry): report ``incomplete``, never ``complete`` — the
+        # chat result card and the Lens must not show a failed model turn as
+        # a success. An explicit run error still wins.
+        if status == STATUS_COMPLETE and state.values.get(INDETERMINATE_FLAG):
+            status = STATUS_INCOMPLETE
+            if not error:
+                error = "incomplete: a model turn produced an empty or near-empty reply"
+            if parent is not None and parent.status != status:
+                parent.status = status
+                self.store.put(parent)
 
         self.emitter.superstep = superstep
         raw_stop = state.values.get("stop_reason")
