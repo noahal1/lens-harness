@@ -24,6 +24,12 @@ JSON-encoded argument when they get in the way):
 * **A ``TOOL:`` and a ``FINAL:`` in the same reply are not a contradiction.**
   The FINAL is deferred: tools run first, and the FINAL text is adopted only
   when every call succeeded.
+* **A repeated round is not re-executed.** When a reply repeats the previous
+  round's calls verbatim and those calls already succeeded, the earlier
+  results stand. A FINAL in that same reply is then the answer
+  (``stop_reason='final_answer'``); without one the loop stops on
+  ``repeated_tool_call``. A repeated call that previously *failed* never
+  promotes a FINAL — the failure semantics are kept.
 * **Same-line prose is allowed; trailing prose is not parsed.** A reply may
   start with prose before ``TOOL:`` (``Let me compute. TOOL: calculator |
   17*23``), but prose after the argument on the same line is kept as part of
@@ -66,6 +72,15 @@ def parse_final(text: str) -> str | None:
     if not matches:
         return None
     return matches[-1].group(1).strip()
+
+
+def strip_tool_lines(text: str) -> str:
+    """Drop every ``TOOL:`` line, keeping the prose and ``FINAL:`` lines.
+
+    Used when a tool round is *not* executed (a repeated call whose answer is
+    already in hand): the answer must never echo raw ``TOOL:`` lines.
+    """
+    return TOOL_LINE_RE.sub("", text or "").strip()
 
 
 def is_error_result(result: object) -> bool:

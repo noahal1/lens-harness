@@ -110,7 +110,7 @@ from .graph import END, StateGraph
 from .llm import Message, load_llm
 from .plugins import registry
 from .state import add, add_unique, merge_dict, overwrite
-from .tool_protocol import is_error_result, parse_final, parse_tool_calls
+from .tool_protocol import is_error_result, parse_final, parse_tool_calls, strip_tool_lines
 
 #: Reducers a spec may name. Nothing else is exposed — a typo must fail here,
 #: not silently degrade to overwrite (see resolve_annotations' docstring).
@@ -430,6 +430,42 @@ def _repeated_round(messages: list[dict[str, Any]],
     return any(m.get("role") == "tool" for m in messages[prev_idx + 1:])
 
 
+def _round_already_answered(messages: list[dict[str, Any]],
+                            calls: list[tuple[str, str]]) -> bool:
+    """True when repeating *calls* would re-run work already done successfully.
+
+    ``messages`` is the state *before* the new reply is merged, so the last
+    assistant message is the previous round and the tool messages after it are
+    that round's results. Every requested call must have a successful (non
+    ``error``) result of exactly that ``(name, arg)``; one failed call means
+    the answer is not in hand and the caller must keep its failure semantics.
+    """
+    prev = _last_assistant(messages)
+    if not prev or not calls:
+        return False
+    prev_idx = max(i for i, m in enumerate(messages) if m is prev)
+    done = {
+        (str(m.get("name") or ""), str(m.get("arg") or "").strip())
+        for m in messages[prev_idx + 1:]
+        if m.get("role") == "tool" and not _tool_failed(m)
+    }
+    return all((name, arg.strip()) in done for name, arg in calls)
+
+
+def _reused_result(messages: list[dict[str, Any]], name: str,
+                   arg: str) -> str | None:
+    """The earlier successful result of ``(name, arg)``, or ``None``."""
+    prev = _last_assistant(messages)
+    if not prev:
+        return None
+    prev_idx = max(i for i, m in enumerate(messages) if m is prev)
+    for m in messages[prev_idx + 1:]:
+        if (m.get("role") == "tool" and str(m.get("name") or "") == name
+                and str(m.get("arg") or "").strip() == arg and not _tool_failed(m)):
+            return str(m.get("result") if "result" in m else m.get("content") or "")
+    return None
+
+
 def _tool_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return [m for m in (messages or []) if m.get("role") == "tool"]
 
@@ -498,7 +534,12 @@ def _no_progress_stop(messages: list[dict[str, Any]], *,
 def _stop_patch(reason: str, state: dict[str, Any], steps: int,
                 answer_channel: str) -> dict[str, Any]:
     """Patch for a forced stop: a FINAL message, the reason, and the step count."""
-    final = state.get(answer_channel) or _STOP_DEFAULTS.get(reason, reason)
+    current = state.get(answer_channel) or ""
+    if reason == STOP_REPEATED_TOOL_CALL and current:
+        # The repeated round is not executed, so its TOOL: lines must never
+        # stand in as the answer; keep the results that did run, drop the rest.
+        current = strip_tool_lines(current)
+    final = current or _STOP_DEFAULTS.get(reason, reason)
     patch: dict[str, Any] = {
         "messages": [{"role": "assistant", "content": f"FINAL: {final}"}],
         "steps": steps + 1,
@@ -634,9 +675,18 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 patch[answer_channel] = response.text
             patch["stop_reason"] = STOP_FINAL_ANSWER
         elif _repeated_round(messages_state, _calls_in_message(asst_msg)):
-            # The model asked for the exact same round again after it ran:
-            # one retry is allowed, the second identical round ends the loop.
-            patch["stop_reason"] = STOP_REPEATED_TOOL_CALL
+            # The model asked for the exact same round again after it ran.
+            # When that round already succeeded the results are in hand, so
+            # nothing is re-executed: a FINAL in this reply is the answer, and
+            # the loop ends on it. Without a FINAL (or when the earlier round
+            # failed) the repeat ends the loop instead of burning max_steps.
+            final_text = parse_final(response.text)
+            if final_text is not None and _round_already_answered(
+                    messages_state, _calls_in_message(asst_msg)):
+                patch[answer_channel] = final_text
+                patch["stop_reason"] = STOP_FINAL_ANSWER
+            else:
+                patch["stop_reason"] = STOP_REPEATED_TOOL_CALL
         elif state.get("stop_reason") is not None:
             # A tool round means the loop continues: clear a stale reason (e.g.
             # an earlier ``final_answer``) so the run does not report it if a
@@ -665,9 +715,12 @@ def make_tool_node(tools: dict[str, Callable[[str], str]],
     Native ``tool_calls`` and text ``TOOL: name | arg`` lines take the same
     path: every call runs in order, a failing tool becomes an ``error: ...``
     result instead of crashing the node, and each result is appended as a
-    ``role: tool`` message. The answer channel receives the last tool result;
+    ``role: tool`` message. The answer channel receives the round's result —
+    bare for a one-call round, every result joined for a multi-call round;
     when the same reply also carried a ``FINAL:`` line and every tool succeeded,
-    that FINAL text is adopted instead — never before the tools have run.
+    that FINAL text is adopted instead — never before the tools have run. A
+    round whose identical calls already ran successfully is not re-executed:
+    its earlier results are reused.
     """
 
     def tool_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
@@ -684,25 +737,33 @@ def make_tool_node(tools: dict[str, Callable[[str], str]],
             calls = parse_tool_calls(str(last.get("content") or ""))
         if not calls:
             return {}
+        # A round that already ran successfully is never re-executed (e.g. the
+        # same calls proposed again in a reply that also carries a FINAL). The
+        # prior results are reused verbatim so the tool count cannot drift and
+        # the answer keeps every result.
+        calls_norm = _calls_in_message(last)
+        already = _round_already_answered(state.get("messages", []), calls_norm)
         out_msgs: list[dict[str, Any]] = []
         used: list[str] = []
-        last_result = ""
+        results: list[str] = []
         errors: list[dict[str, str]] = []
         for idx, (name, raw_arg) in enumerate(calls):
             arg = (_extract_tool_arg(raw_arg) if native_calls else str(raw_arg)).strip()
-            fn = tools.get(name)
-            if fn is None:
-                result = f"error: unknown tool {name!r}"
-            else:
-                try:
-                    result = fn(arg)
-                except Exception as exc:  # noqa: BLE001 - reported, not fatal
-                    result = f"error: {type(exc).__name__}: {exc}"
-            result = str(result)
-            if is_error_result(result):
-                errors.append({"tool": name, "arg": arg, "error": result})
-            used.append(name)
-            last_result = result
+            result = _reused_result(state.get("messages", []), name, arg) if already else None
+            if result is None:
+                fn = tools.get(name)
+                if fn is None:
+                    result = f"error: unknown tool {name!r}"
+                else:
+                    try:
+                        result = fn(arg)
+                    except Exception as exc:  # noqa: BLE001 - reported, not fatal
+                        result = f"error: {type(exc).__name__}: {exc}"
+                result = str(result)
+                if is_error_result(result):
+                    errors.append({"tool": name, "arg": arg, "error": result})
+                used.append(name)
+            results.append(result)
             msg: dict[str, Any] = {
                 "role": "tool",
                 "name": name,
@@ -713,10 +774,17 @@ def make_tool_node(tools: dict[str, Callable[[str], str]],
             if native_calls:
                 msg["tool_call_id"] = str(native_calls[idx].get("id") or f"call_{idx}")
             out_msgs.append(msg)
+        # A one-call round writes its bare result (the historical contract the
+        # forced-stop path relies on). A multi-call round must keep every
+        # result, never just the last one: a two-tool round must not collapse
+        # to ``answer == "<second result>"``.
+        answer_value = (results[0] if len(calls) == 1
+                        else "; ".join(f"{name}({arg}) = {result}"
+                                       for (name, arg), result in zip(calls_norm, results)))
         patch: dict[str, Any] = {
             "messages": out_msgs,
             "tools_used": used,
-            answer_channel: last_result,
+            answer_channel: answer_value,
         }
         if not errors:
             final_text = parse_final(str(last.get("content") or ""))
