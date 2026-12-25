@@ -887,5 +887,95 @@ class TestToolProtocol(unittest.TestCase):
         self.assertEqual([m["result"] for m in tool_msgs], ["391", "3"])
 
 
+class TestLlmNodeIsolation(unittest.TestCase):
+    """single_turn / isolate nodes see their own prompt, not the public chat.
+
+    A single-purpose model call (a critic, a rewriter, a summarizer) must not
+    receive every earlier llm node's system prompt through the shared
+    ``messages`` channel: the Lens shows what the model was sent, and those
+    prompts would leak into the audit view (and confuse the model).
+    """
+
+    def _run(self, spec, inputs, llm):
+        from lens_harness.runtime import RunConfig, Runtime
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+
+        with TemporaryDirectory() as tmp:
+            rt = Runtime(build_graph(spec, llm=llm).compile(),
+                         CheckpointStore(tmp), ListSink())
+            return rt.invoke(inputs, RunConfig(thread_id="t"))
+
+    def test_single_turn_node_sends_only_its_context_and_system(self):
+        from lens_harness.llm import LLMResponse
+
+        seen: list[list[tuple[str, str]]] = []
+
+        class SpyLLM:
+            def complete(self, messages, *, on_token=None, tools=None):
+                seen.append([(m.role, m.content) for m in messages])
+                return LLMResponse(text="ok", model="mock", mocked=True)
+
+        spec = {
+            "name": "single",
+            "state": {"draft": "str", "notes": "str", "messages": ["list[dict]", "add"],
+                      "steps": "int", "answer": "str"},
+            "nodes": {
+                "critic": {
+                    "type": "llm",
+                    "system": "你是评审员。",
+                    "context": "当前初稿：\n{draft}",
+                    "answer_channel": "notes",
+                    # no tool_loop consumer -> single_turn is implied
+                },
+            },
+            "entry": "critic",
+            "edges": {"critic": "__end__"},
+        }
+        res = self._run(spec, {"draft": "初稿", "messages": [
+            {"role": "assistant", "content": "上一位写手的秘密提示词", "node": "writer"}],
+            "steps": 0, "notes": "", "answer": ""}, SpyLLM())
+        self.assertEqual(res.status, "complete", res.error)
+        self.assertEqual([r for r, _ in seen[0]], ["system", "user"])
+        self.assertIn("你是评审员", seen[0][0][1])
+        self.assertIn("当前初稿", seen[0][1][1])
+        self.assertNotIn("秘密提示词", " ".join(c for _, c in seen[0]))
+
+    def test_shared_node_keeps_public_transcript_and_adds_context(self):
+        from lens_harness.llm import LLMResponse
+
+        seen: list[list[tuple[str, str]]] = []
+
+        class SpyLLM:
+            def complete(self, messages, *, on_token=None, tools=None):
+                seen.append([(m.role, m.content) for m in messages])
+                return LLMResponse(text="ok", model="mock", mocked=True)
+
+        spec = {
+            "name": "debate-one-speaker",
+            "state": {"messages": ["list[dict]", "add"], "steps": "int",
+                      "answer": "str"},
+            "nodes": {
+                "speaker": {
+                    "type": "llm",
+                    "system": "你是辩手。",
+                    "context": "辩题：{answer}",
+                    # a multi-agent speaker shares the public transcript
+                    "isolate": False,
+                },
+            },
+            "entry": "speaker",
+            "edges": {"speaker": "__end__"},
+        }
+        res = self._run(spec, {"messages": [
+            {"role": "user", "content": "上一轮发言"}], "steps": 0,
+            "answer": "远程办公"}, SpyLLM())
+        self.assertEqual(res.status, "complete", res.error)
+        roles = [r for r, _ in seen[0]]
+        self.assertEqual(roles[0], "system")
+        self.assertIn("上一轮发言", " ".join(c for _, c in seen[0]))
+        self.assertIn("远程办公", seen[0][-1][1])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

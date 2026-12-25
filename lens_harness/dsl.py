@@ -107,7 +107,7 @@ import textwrap
 from typing import Any, Callable
 
 from .graph import END, StateGraph
-from .llm import Message, load_llm
+from .llm import Message, _CleanStream, clean_model_text, load_llm
 from .plugins import registry
 from .state import add, add_unique, merge_dict, overwrite
 from .tool_protocol import is_error_result, parse_final, parse_tool_calls, strip_tool_lines
@@ -147,6 +147,10 @@ STOP_MAX_STEPS = "max_steps"
 STOP_REPEATED_TOOL_CALL = "repeated_tool_call"
 STOP_TOOL_FAILURE_BUDGET = "tool_failure_budget"
 STOP_TOOL_CALL_CYCLE = "tool_call_cycle"
+#: A single-turn rewriter (reflection's rewrite) returned its input unchanged:
+#: the loop is not converging, so the router must end it (``no_progress``)
+#: instead of re-running the critic on an identical draft.
+STOP_NO_PROGRESS = "no_progress"
 
 TERMINAL_STOP_REASONS = (
     STOP_MAX_STEPS,
@@ -159,6 +163,7 @@ _STOP_DEFAULTS = {
     STOP_MAX_STEPS: "max steps reached",
     STOP_TOOL_FAILURE_BUDGET: "tool failure budget reached",
     STOP_TOOL_CALL_CYCLE: "tool call cycle detected",
+    STOP_NO_PROGRESS: "no progress: the rewrite returned the draft unchanged",
 }
 
 
@@ -592,7 +597,13 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                   speaker: str | None = None,
                   context: str = "",
                   extra: dict[str, Any] | None = None,
-                  counters: list[str] | None = None) -> Callable:
+                  counters: list[str] | None = None,
+                  isolate: bool = False,
+                  retry_empty: int = 0,
+                  record_empty: str = "empty_reply",
+                  stop_on_unchanged: str = "",
+                  speaker_channel: str | None = None,
+                  postprocess: dict[str, Any] | None = None) -> Callable:
     """One LLM turn: render system + history, complete, append the reply.
 
     Supports ``tool_mode='text'`` (default ``TOOL: name | arg`` protocol) and
@@ -624,6 +635,13 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
         steps = state.get("steps", 0)
         messages_state = state.get("messages", [])
         node_name = str(getattr(ctx, "node", "") or "llm_node")
+        # A shared node can change its voice per visit (a debate turn router
+        # sets ``turn`` before dispatching to the SAME node): the speaker is
+        # then read from that channel, falling back to the static ``speaker``.
+        if speaker_channel:
+            effective_speaker = str(state.get(speaker_channel) or speaker or "") or None
+        else:
+            effective_speaker = speaker
         # Tool-loop budget is per NODE: count only the assistant turns this
         # node produced, so two plain agents sharing `messages` (a debate)
         # never exhaust each other's max_steps. Messages written before this
@@ -641,16 +659,16 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 # custom edge must still make progress on every visit or it
                 # would spin until max_supersteps.
                 return _stop_patch(state["stop_reason"], state, steps,
-                                   answer_channel, node=node_name, speaker=speaker)
+                                   answer_channel, node=node_name, speaker=effective_speaker)
             budget = (failure_budget if failure_budget is not None
                       else default_failure_budget(max_steps))
             stop = _no_progress_stop(messages_state, failure_budget=budget)
             if stop is not None:
                 return _stop_patch(stop, state, steps, answer_channel,
-                                   node=node_name, speaker=speaker)
+                                   node=node_name, speaker=effective_speaker)
             if local_steps >= max_steps:
                 return _stop_patch(STOP_MAX_STEPS, state, steps, answer_channel,
-                                   node=node_name, speaker=speaker)
+                                   node=node_name, speaker=effective_speaker)
         history = [
             Message(
                 m.get("role", "user"),
@@ -661,12 +679,13 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             )
             for m in messages_state
         ]
+        private: list[Message] = []
+        q = (state.get("question") or state.get("input")
+             or state.get("goal") or state.get("x"))
         if not any(m.role == "user" for m in history):
             # The user's question lives in its own channel; surface it as the
             # first user turn, or the model sees an empty conversation and
             # answers "please provide a question".
-            q = (state.get("question") or state.get("input")
-                 or state.get("goal") or state.get("x"))
             if q:
                 history.insert(0, Message("user", str(q)))
         if context:
@@ -679,14 +698,55 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 return str(state[name])
             rendered_ctx = _TEMPLATE_RE.sub(_sub_ctx, context).strip()
             if rendered_ctx:
-                history.append(Message("user", rendered_ctx))
+                private = [Message("user", rendered_ctx)]
         if system:
             history.insert(0, Message("system", system))
+        # An isolated node (a single-turn writer, a critic, a summarizer) sends
+        # ONLY its system prompt + rendered context: the public `messages`
+        # channel is for multi-agent conversation, and feeding it to a
+        # single-shot node leaks other nodes' prompts, tool syntax and earlier
+        # copies of its own output into the model — visible in the Lens.
+        request = list(private) if isolate else list(history)
+        if isolate and system:
+            request.insert(0, Message("system", system))
+        if not isolate and private:
+            # A non-isolated node keeps the public transcript AND its own
+            # rendered context: the context is the node's private instruction
+            # (e.g. "当前初稿：… 请评审"), which the model must see or it
+            # answers an empty conversation.
+            request.extend(private)
+        if isolate and not private:
+            # An isolated node carries its own context; a DEBATE speaker has
+            # none, so it gets the shared transcript (system + its own turns
+            # as user turns) — it must hear the problem and the opponent, just
+            # not the other speakers' system prompts. A context-less isolated
+            # node with no transcript falls back to the bare question.
+            shared = [m for m in history if m.role != "system"]
+            if any(m.role == "user" for m in shared):
+                request = ([Message("system", system)] if system else []) + shared
+            elif q:
+                request = [Message("user", str(q))]
+                if system:
+                    request.insert(0, Message("system", system))
+        # Stream through the cleaner even for a provider that emits raw chunks:
+        # a chat-template control token leaked by a custom LLM must never
+        # reach the trace/Lens token events.
+        stream = _CleanStream(ctx.emit_token)
         if (not single_turn and tool_mode == "native" and tool_schemas
                 and _accepts_tools):
-            response = llm.complete(history, on_token=ctx.emit_token, tools=tool_schemas)
+            response = llm.complete(request, on_token=stream.feed, tools=tool_schemas)
         else:
-            response = llm.complete(history, on_token=ctx.emit_token)
+            response = llm.complete(request, on_token=stream.feed)
+        stream.flush()
+        reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
+        if retry_empty and not reply and not getattr(response, "tool_calls", None):
+            # An empty reply is a model failure, not an answer: ask ONCE more
+            # before giving up (the first attempt is still visible in the
+            # trace and in the `attempt` count below).
+            stream = _CleanStream(ctx.emit_token)
+            response = llm.complete(request, on_token=stream.feed)
+            stream.flush()
+            reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
         tcalls = list(getattr(response, "tool_calls", None) or [])
         if hasattr(ctx, "meta") and isinstance(ctx.meta, dict):
             usage = dict(getattr(response, "usage", None) or {})
@@ -697,32 +757,45 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 "source": source,
                 "tool_mode": tool_mode,
                 "usage": usage,
+                "attempt": 2 if retry_empty and not reply else 1,
                 "messages_sent": [
                     {"role": m.role, "content": m.content[:800] + ("…" if len(m.content) > 800 else "")}
-                    for m in history[-20:]
+                    for m in request[-20:]
                 ],
             }
             if tcalls:
                 llm_info["tool_calls"] = tcalls
             ctx.meta["llm"] = llm_info
-        asst_msg: dict[str, Any] = {"role": "assistant", "content": response.text,
+        asst_msg: dict[str, Any] = {"role": "assistant", "content": reply,
                                     "node": node_name}
-        if speaker:
-            asst_msg["speaker"] = speaker
+        if effective_speaker:
+            asst_msg["speaker"] = effective_speaker
         if tcalls:
             asst_msg["tool_calls"] = tcalls
         patch: dict[str, Any] = {
             "messages": [asst_msg],
             "steps": steps + 1,
         }
+        if retry_empty and not reply and not tcalls:
+            # Still empty after the retry: record it on the node's channel so
+            # the router can stop instead of carrying an empty turn into a
+            # summary. The message itself is kept (empty content) so the
+            # Lens shows that the node produced nothing.
+            patch[record_empty or answer_channel] = "empty_reply"
+            # A terminal reason also tells a single-turn router "done" without
+            # it having to know the template's private error channel; without
+            # it a graph like reflection (write -> critic -> ...) routes the
+            # empty first draft into the critic and loses the failure.
+            patch["stop_reason"] = "empty_reply"
+            return patch
         if single_turn:
             # A plain LLM node is ONE turn per visit: no tool loop, so no
             # max_steps/no-progress stop_reason. Its reply is the node's
             # answer and always overwrites its answer_channel — a debate
             # speaker must keep its latest argument, not the first one.
-            final_text = parse_final(response.text)
+            final_text = parse_final(reply)
             patch[answer_channel] = (final_text if final_text is not None
-                                     else response.text)
+                                     else reply)
             if extra:
                 # Fixed values a template node wrote alongside its mock reply
                 # (reflection's first draft resets its counters here).
@@ -730,18 +803,25 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                     patch[_k] = dict(_v) if isinstance(_v, (dict, list)) else _v
             for _c in counters or ():
                 patch[_c] = (state.get(_c, 0) if isinstance(state.get(_c, 0), int) else 0) + 1
+            # A rewriter that returns its input unchanged made no progress:
+            # flag it so the router can end the loop instead of letting the
+            # critic reject an identical draft forever.
+            if stop_on_unchanged and reply.strip() == str(state.get(stop_on_unchanged, "")).strip():
+                patch["stop_reason"] = STOP_NO_PROGRESS
+            if postprocess:
+                patch = _apply_llm_postprocess(reply, patch, postprocess)
             return patch
-        has_tool_call = bool(tcalls) or bool(parse_tool_calls(response.text))
+        has_tool_call = bool(tcalls) or bool(parse_tool_calls(reply))
         if not has_tool_call:
             # The model answered directly. A FINAL: line is the explicit answer
             # and always wins (it may follow a tool result in the same loop);
             # plain text only fills an answer that does not exist yet, so a
             # chatty "ok" never clobbers a tool result.
-            final_text = parse_final(response.text)
+            final_text = parse_final(reply)
             if final_text is not None:
                 patch[answer_channel] = final_text
             elif answer_channel not in state or not state.get(answer_channel):
-                patch[answer_channel] = response.text
+                patch[answer_channel] = reply
             patch["stop_reason"] = STOP_FINAL_ANSWER
         elif _repeated_round(messages_state, _calls_in_message(asst_msg)):
             # The model asked for the exact same round again after it ran.
@@ -749,7 +829,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             # nothing is re-executed: a FINAL in this reply is the answer, and
             # the loop ends on it. Without a FINAL (or when the earlier round
             # failed) the repeat ends the loop instead of burning max_steps.
-            final_text = parse_final(response.text)
+            final_text = parse_final(reply)
             if final_text is not None and _round_already_answered(
                     messages_state, _calls_in_message(asst_msg)):
                 patch[answer_channel] = final_text
@@ -765,6 +845,65 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
 
     llm_node.__name__ = "llm_node"
     return llm_node
+
+
+def _apply_llm_postprocess(reply: str, patch: dict[str, Any],
+                           spec: dict[str, Any]) -> dict[str, Any]:
+    """Turn a JSON-ish reply into a channel patch (opt-in, ``postprocess``).
+
+    A template whose next node reads structured channels (a plan list, a
+    result string) asks the model for JSON. The reply is parsed leniently:
+    bare JSON, a ```json fence, or a JSON object embedded in prose. When no
+    JSON object can be read the answer_channel write is kept as before (the
+    trace still shows the raw reply) — a malformed reply must not crash the
+    graph; with ``on_error`` set it is recorded on that channel instead.
+    """
+    if not isinstance(spec, dict):
+        return patch
+    raw = str(reply or "").strip()
+    data: dict[str, Any] | None = None
+    candidates = [raw]
+    m = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, re.S)
+    if m:
+        candidates.append(m.group(1))
+    if "{" in raw and "}" in raw:
+        candidates.append(raw[raw.find("{"): raw.rfind("}") + 1])
+    for cand in candidates:
+        try:
+            obj = json.loads(cand)
+        except Exception:
+            continue
+        if isinstance(obj, dict):
+            data = obj
+            break
+    if data is None:
+        on_error = str(spec.get("on_error") or "")
+        if on_error:
+            patch[on_error] = "invalid_json"
+        return patch
+    max_chars = int(spec.get("max_chars", 4000))
+    keys = spec.get("keys")
+    fallback = spec.get("fallback") or {}
+    produced: dict[str, Any] = {}
+    for k, v in data.items():
+        if keys is not None and k not in keys:
+            continue
+        if isinstance(v, str) and len(v) > max_chars:
+            v = v[:max_chars]
+        produced[str(k)] = v
+    for _ch in spec.get("coerce_list") or ():
+        if _ch in produced:
+            v = produced[_ch]
+            if isinstance(v, str):
+                produced[_ch] = [v] if v.strip() else []
+            elif not isinstance(v, list):
+                produced[_ch] = [v]
+    if produced:
+        patch.update(produced)
+    for ch in fallback:
+        if ch not in produced and ch not in patch:
+            patch[ch] = raw
+    return patch
 
 
 def _extract_tool_arg(arguments: Any) -> str:
@@ -1118,7 +1257,7 @@ def cond_tool_call(state: dict[str, Any]) -> str:
     loop instead of repeating the same failing call until ``max_steps`` — the
     first repeat is still allowed so a transient failure can be retried once.
     """
-    if state.get("stop_reason") in TERMINAL_STOP_REASONS:
+    if state.get("stop_reason") in TERMINAL_STOP_REASONS or state.get("stop_reason") == STOP_NO_PROGRESS:
         return "end"
     messages = state.get("messages", [])
     last = _last_assistant(messages)
@@ -1306,6 +1445,36 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 if not isinstance(counters, list) or not all(
                         isinstance(c, str) and c for c in counters):
                     raise _err(f"{path}.counters", "counters must be a list of channel names")
+            retry_empty = cfg.get("retry_empty", 0)
+            if isinstance(retry_empty, bool) or retry_empty not in (0, 1):
+                raise _err(f"{path}.retry_empty", "retry_empty must be 0 or 1")
+            # The empty-reply failure flag only exists when the node opted
+            # into retry_empty handling; a plain llm node (retry_empty=0) and
+            # specs written before that channel existed must keep compiling.
+            record_empty = str(cfg.get("record_empty", ""))
+            declared = spec.get("state") or {}
+            if record_empty and record_empty not in declared:
+                raise _err(f"{path}.record_empty",
+                           f"record_empty channel {record_empty!r} is not declared in state")
+            # isolate defaults to single_turn: a single-purpose LLM node
+            # (critic / rewrite / summarize) must see only its own system +
+            # context, never the shared public transcript (which would leak
+            # other nodes' prompts into the model and the Lens). A shared
+            # conversational node opts out with isolate: false.
+            isolate = bool(cfg.get("isolate", single_turn))
+            postprocess = cfg.get("postprocess")
+            if postprocess is not None and not isinstance(postprocess, dict):
+                raise _err(f"{path}.postprocess", "postprocess must be a mapping")
+            stop_on_unchanged = str(cfg.get("stop_on_unchanged", ""))
+            if stop_on_unchanged and stop_on_unchanged not in declared:
+                raise _err(f"{path}.stop_on_unchanged",
+                           f"stop_on_unchanged channel {stop_on_unchanged!r} is not declared in state")
+            speaker_override = None
+            _speaker_channel = cfg.get("speaker_channel")
+            if _speaker_channel:
+                if _speaker_channel not in declared:
+                    raise _err(f"{path}.speaker_channel",
+                               f"speaker_channel {_speaker_channel!r} is not declared in state")
             graph.add_node(node_name, make_llm_node(
                 llm, system=system, max_steps=max_steps,
                 answer_channel=answer_channel,
@@ -1313,6 +1482,10 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 failure_budget=failure_budget,
                 single_turn=single_turn, speaker=speaker, context=context,
                 extra=extra, counters=counters,
+                isolate=isolate, retry_empty=int(retry_empty),
+                record_empty=record_empty, stop_on_unchanged=stop_on_unchanged,
+                speaker_channel=_speaker_channel,
+                postprocess=postprocess,
             ), **_kw)
         elif ntype == "tool_loop":
             graph.add_node(

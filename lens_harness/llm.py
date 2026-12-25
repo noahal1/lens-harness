@@ -15,11 +15,75 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterator, Protocol
 
 from .tool_protocol import parse_tool_calls
+
+
+#: Chat-template control tokens some local servers (llama.cpp, vLLM, SGLang)
+#: leave at the head of a completion. They are markup, never content: a learner
+#: reading the Lens must not see them, and they must not reach tools or the
+#: next prompt. ``<｜...｜>`` is the full-width-bar family (DeepSeek);
+#: ``<|...|>`` is the ASCII one (Qwen, ChatML, Llama, Gemma).
+_SPECIAL_TOKEN_RE = re.compile(r"<\s*[|｜][^|｜<>]{1,40}[|｜]\s*>")
+
+
+def clean_model_text(text: str) -> str:
+    """Drop chat-template control tokens (``<｜begin▁of▁sentence｜>`` …).
+
+    Called at the provider boundary, for both the streamed tokens and the
+    final ``LLMResponse.text``, so traces, node channels and the Lens all see
+    the same clean text. A token may be split across two streaming chunks, so
+    the streaming helpers below buffer an unmatched ``<``.
+    """
+    if not text:
+        return text
+    return _SPECIAL_TOKEN_RE.sub("", text)
+
+
+class _CleanStream:
+    """Feed raw streamed chunks through :func:`clean_model_text` incrementally.
+
+    A control token can arrive split over several ``node_token`` chunks, so
+    text after a ``<`` is held back while it still looks like a half-typed
+    ``<|token|>`` (opening bar seen, or the characters right after ``<`` are
+    token-name characters). "a < b" is released immediately because the space
+    after ``<`` cannot be part of a token name.
+    """
+
+    _MAX_OPEN = 48
+
+    def __init__(self, emit: Callable[[str], None]) -> None:
+        self._emit = emit
+        self._buf = ""
+
+    def feed(self, chunk: str) -> None:
+        if chunk:
+            self._buf += chunk
+        if not self._buf:
+            return
+        out = clean_model_text(self._buf)
+        idx = out.rfind("<")
+        if idx != -1:
+            tail = out[idx:]
+            if (len(tail) <= self._MAX_OPEN
+                    and re.fullmatch(r"<[|｜]?[^<>\s]*", tail)):
+                # Maybe the start of "<|...|>" — wait for the closing ">".
+                if idx:
+                    self._emit(out[:idx])
+                self._buf = tail
+                return
+        self._emit(out)
+        self._buf = ""
+
+    def flush(self) -> None:
+        rest = clean_model_text(self._buf)
+        self._buf = ""
+        if rest:
+            self._emit(rest)
 
 
 @dataclass(slots=True)
@@ -145,11 +209,14 @@ class MockLLM:
                     "arguments": {"arg": arg},
                 })
         if on_token is not None:
+            stream = _CleanStream(on_token)
             for i in range(0, len(text), self.chunk_size):
                 if self.delay_s:
                     time.sleep(self.delay_s)
-                on_token(text[i : i + self.chunk_size])
-        return LLMResponse(text=text, model=self.name, mocked=True, tool_calls=parsed_calls)
+                stream.feed(text[i : i + self.chunk_size])
+            stream.flush()
+        return LLMResponse(text=clean_model_text(text), model=self.name, mocked=True,
+                           tool_calls=parsed_calls)
 
 
 class RecordingLLM:
@@ -187,10 +254,12 @@ class RecordingLLM:
                 raw = json.load(fh)
             text = raw["text"]
             if on_token:
+                stream = _CleanStream(on_token)
                 for i in range(0, len(text), 12):
-                    on_token(text[i : i + 12])
+                    stream.feed(text[i : i + 12])
+                stream.flush()
             return LLMResponse(
-                text=text,
+                text=clean_model_text(text),
                 model=raw.get("model", self.name),
                 # Not mocked: this is a real model response being replayed. Only
                 # the words "no model was called *this time*" differ, and the
@@ -271,7 +340,7 @@ class OpenAICompatibleLLM:
         with urllib.request.urlopen(request, timeout=self.timeout_s) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
         msg = raw["choices"][0]["message"]
-        text = msg.get("content") or ""
+        text = clean_model_text(msg.get("content") or "")
         parsed_calls: list[dict[str, Any]] = []
         for idx, tc in enumerate(msg.get("tool_calls") or []):
             fn = tc.get("function") or {}
@@ -289,8 +358,11 @@ class OpenAICompatibleLLM:
                 "arguments": args_val,
             })
         if on_token and text:
+            stream = _CleanStream(on_token)
             for i in range(0, len(text), 24):
-                on_token(text[i : i + 24])
+                stream.feed(text[i : i + 24])
+            stream.flush()
+        text = text.strip()
         usage = raw.get("usage") or {}
         return LLMResponse(
             text=text,

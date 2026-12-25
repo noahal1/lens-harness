@@ -92,13 +92,16 @@ TEMPLATES: dict[str, dict[str, Any]] = {
                       "cur = tasks.pop(0) if tasks else ''\n"
                       "return {'tasks': tasks, 'current': cur, 'rounds': state.get('rounds', 0) + 1}"},
             "work": {"type": "python", "desc": "处理当前任务并记录", "kind": "side-effect",
+                     "real_llm_llm": True,
                      "code": "return {'result': f\"done: {state.get('current', '')}\",\n"
                      "        'log': [f\"已处理 {state.get('current', '')}\"]}"},
         },
-        "real_llm": {"work": {"system": "你是工人节点。current 是当前任务，模拟完成它并汇报：输出 JSON {\"result\": \"done: <任务>\", \"log\": [\"已处理 <任务>\"]}"}},
+        "real_llm": {"work": {"system": "你是工人节点。current 是当前任务，请完成它并汇报：只输出 JSON {\"result\": \"done: <任务>\", \"log\": [\"已处理 <任务>\"]}。",
+                               "answer_channel": "result", "isolate": True,
+                               "context": "当前任务：{current}\n\n请完成它并按要求只输出 JSON。"}},
         "entry": "dispatch",
         "edges": {
-            "dispatch": {"condition": {"code": "return 'end' if not state.get('tasks') or state.get('rounds', 0) >= 6 else 'work'"},
+            "dispatch": {"condition": {"code": "return 'end' if not state.get('current') or state.get('rounds', 0) >= 6 else 'work'"},
                          "then": {"work": "work", "end": "__end__"}},
             "work": "dispatch",
         },
@@ -151,16 +154,16 @@ TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "reflection": {
         "cat": "自我改进",
-        "desc": "反思循环（LangGraph 经典）：先写初稿，评审员打回就修改重写，通过（或到上限）才结束",
-        "desc_en": "Reflection (LangGraph classic): draft first; if the critic rejects, revise and try again until it passes or hits the cap.",
+        "desc": "反思循环（LangGraph 经典）：写初稿 → 评审员逐条挑毛病 → 按意见重写，通过（或到 2 轮上限 / 重写无变化）才结束；重写稿会与上一版并列展示 diff，改了什么一眼可见",
+        "desc_en": "Reflection (LangGraph classic): draft -> critic finds concrete flaws -> rewrite addresses them, until it passes (or hits the 2-round cap / the rewrite makes no change). Each rewrite is shown next to the previous draft with a diff.",
         "name": "studio-reflection",
         "input": {"draft": "远程办公提升团队效率"},
         "state": {"draft": "str", "verdict": "str", "notes": "str",
-                  "rounds": "int", "revisions": "int"},
+                  "rounds": "int", "revisions": "int", "error": "str"},
         "nodes": {
             "write": {"type": "python", "desc": "写初稿", "kind": "llm",
                       "code": "return {'draft': 'v0: 初稿', 'rounds': 0, 'revisions': 0, 'verdict': 'reject'}"},
-            "critic": {"type": "python", "desc": "评审初稿：通过还是打回？", "kind": "policy",
+            "critic": {"type": "python", "desc": "评审初稿：通过还是打回？", "kind": "llm",
                        "code": "r = state.get('rounds', 0)\n"
                       "ok = r >= 2 or state.get('revisions', 0) >= 2\n"
                       "return {'verdict': 'pass' if ok else 'reject',\n"
@@ -172,24 +175,51 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         },
         "real_llm": {
             "write": {
-                "system": "你是写作助手。根据评审意见写一份简短初稿（第一次没有意见就写第一版）。只输出初稿正文，50字以内。",
                 "answer_channel": "draft",
+                "context": "题目：{draft}\n\n请写一份简短初稿（第一版），50字以内。",
+                "system": "你是写作助手。请针对给定题目写一份简短初稿，只输出正文本身，50字以内。",
+                "isolate": True,
+                "retry_empty": 1,
+                "record_empty": "error",
                 "extra": {"rounds": 0, "revisions": 0, "verdict": "reject"},
             },
+            "critic": {
+                "answer_channel": "verdict",
+                "context": "当前初稿：\n{draft}\n\n请评审这份初稿：如果已经合格，评分就输出 pass；否则评分输出 reject，并以「评审意见：」开头，列出不超过 3 条具体、可执行的修改点（每条一句话，指出哪里要改、怎么改）。第一行只写 pass 或 reject（小写英文，不要其他字），后面几行写评审意见本身。",
+                "system": "你是严格的写作评审员。只根据给出的初稿评审，不替作者重写。",
+                "isolate": True,
+                "retry_empty": 1,
+                "record_empty": "error",
+            },
             "rewrite": {
-                "system": "你是写作助手。按照评审意见修改重写初稿，只输出修改后的正文，50字以内。",
+                "system": "你是写作助手。按评审意见逐条修改初稿，只输出修改后的正文本身（不要任何前缀标签），50字以内；如果评审没有给出可执行的修改点，就原样返回初稿。",
                 "answer_channel": "draft",
-                "context": "当前初稿：\n{draft}\n\n评审意见：\n{notes}\n\n请给出修改后的正文。",
+                "context": "当前初稿（上一版）：\n{draft}\n\n评审意见：\n{verdict}\n\n请按评审意见逐条修改，给出修改后的正文（不要输出“初稿：”等标签）。",
+                "isolate": True,
                 "counters": ["rounds", "revisions"],
                 "extra": {"verdict": "reject"},
+                "stop_on_unchanged": "draft",
+                "retry_empty": 1,
+                "record_empty": "error",
             },
         },
         "entry": "write",
         "edges": {
-            "write": "critic",
-            "critic": {"condition": {"code": "return 'done' if state.get('verdict') == 'pass' else 'retry'"},
+            "write": {"condition": {"code": "if state.get('error') or state.get('stop_reason'):\n"
+                      "    return 'done'\n"
+                      "return 'to_critic'"},
+                      "then": {"to_critic": "critic", "done": "__end__"}},
+            "critic": {"condition": {"code": "if state.get('error') or state.get('stop_reason'):\n"
+                       "    return 'done'\n"
+                       "v = str(state.get('verdict') or '').strip()\n"
+                       "if v[:8].strip().lower().startswith('pass') or '通过' in v[:8]:\n"
+                       "    return 'done'\n"
+                       "return 'retry'"},
                        "then": {"retry": "rewrite", "done": "__end__"}},
-            "rewrite": "critic",
+            "rewrite": {"condition": {"code": "if state.get('error') or state.get('stop_reason'):\n"
+                        "    return 'done'\n"
+                        "return 'retry'"},
+                        "then": {"retry": "critic", "done": "__end__"}},
         },
     },
     "plan_execute": {
@@ -207,7 +237,10 @@ TEMPLATES: dict[str, dict[str, Any]] = {
             "step": {"type": "python", "desc": "执行一步；重复直到清单清空", "kind": "side-effect",
                      "code": "plan = list(state.get('plan') or [])\n"
                      "step = plan.pop(0) if plan else ''\n"
-                     "return {'plan': plan, 'results': [f\"已执行 {step}\"],\n"
+                     "steps = [step] if step else []\n"
+                     "if not step:\n"
+                     "    steps = [x.strip() for x in str(state.get('goal', '')).split('然后') if x.strip()]\n"
+                     "return {'plan': plan, 'results': [f\"已执行 {s}\" for s in steps],\n"
                      "        'rounds': state.get('rounds', 0) + 1}"},
         },
         "real_llm": {"planner": {"system": "你是规划助手。把 goal 里的目标拆成 3-5 个清晰步骤，输出 JSON：{\"plan\": [\"步骤1\", \"步骤2\", ...]}。"}},
@@ -251,7 +284,7 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "input": {"goal": "查找资料 然后 提取要点 然后 写总结"},
         "name": "studio-map-reduce",
         "state": {"goal": "str", "items": ["list[str]", "overwrite"],
-                  "results": ["list[str]", "add"], "final": "str"},
+                  "results": ["list[str]", "add"], "final": "str", "error": "str"},
         "nodes": {
             "split": {"type": "python", "desc": "把目标拆成待办清单", "kind": "router",
                       "code": "goal = state.get('goal', '')\n"
@@ -270,12 +303,14 @@ TEMPLATES: dict[str, dict[str, Any]] = {
                 "llm_map": True,
                 "llm_map_over": "items",
                 "llm_map_into": "results",
-                "system": "你是分析助手。只对下面这一个要点做一句简短分析（不超过 60 字），不要重复原文。",
+                "system": "你是分析助手。只根据下面这一条要点做一句简短分析（不超过 60 字），不要重复原文；不要给出没有依据的数据、成效或结论，也不要编造输入里没有的事实。",
             },
             "sum": {
                 "answer_channel": "final",
-                "context": "原始目标：{goal}\n\n逐项分析结果：\n{results}\n\n请把这些逐项分析归纳成一段汇总结论（先给结论，再列 2-3 个要点），不要只是罗列。",
-                "system": "你是汇总分析助手。把逐项要点归纳成一个简短结论。",
+                "context": "原始目标：{goal}\n\n逐项分析结果：\n{results}\n\n请把这些逐项分析归纳成一段汇总结论（先给结论，再列 2-3 个要点），不要只是罗列；结论必须来自上面的分析结果，不要补充输入里没有的事实、数据（如百分比）或扬言“成效显著”。",
+                "system": "你是汇总分析助手。只根据给出的逐项结果归纳成简短结论，不编造输入里没有的信息。",
+                "retry_empty": 1,
+                "record_empty": "error",
             },
         },
         "entry": "split",
@@ -359,33 +394,59 @@ TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "debate": {
         "cat": "多智能体",
-        "desc": "两个 agent 辩论（多智能体交互）：正方 A 发言、反方 B 反驳，交替 4 轮（共 8 次模型调用）后由总结节点收束为正方观点 / 反方观点 / 结论与分歧",
-        "desc_en": "Two-agent debate: Pro (A) argues, Con (B) rebuts, 4 alternating rounds (8 model calls), then a summarizer condenses pro, con, and the verdict/disagreement.",
+        "desc": "两个 agent 辩论（多智能体交互）：一轮内正方 A 先发言、反方 B 立即反驳；由路由器控制 4 轮交替（每轮 2 次发言）后交给总结节点收束为正方观点 / 反方观点 / 结论与分歧。发言为空会被标记失败并停下，不会把空消息带进总结",
+        "desc_en": "Two-agent debate: each round Pro (A) speaks, then Con (B) rebuts; a router drives 4 alternating rounds (8 speeches), then a summarizer condenses pro, con, and the verdict/disagreement. An empty speech is flagged as a failure and stops the debate instead of reaching the summary.",
         "name": "studio-debate",
         "input": {"question": "要不要推广远程办公？"},
         "state": {"question": "str", "steps": "int", "answer": "str",
+                  "turn": "str", "error": "str",
                   "messages": ["list[dict[str, str]]", "add"],
                   "log": ["list[str]", "add"]},
+        "real_llm": {
+            "a": {
+                "speaker_channel": "turn",
+                "retry_empty": 1,
+                "record_empty": "error",
+            },
+            "b": {
+                "speaker_channel": "turn",
+                "retry_empty": 1,
+                "record_empty": "error",
+            },
+            "summary": {"retry_empty": 1, "record_empty": "error",
+                        "isolate": False},
+        },
         "nodes": {
-            "a": {"type": "llm", "desc": "正方发言：先亮立场，再给出三点以内的论证", "kind": "llm",
-                  "speaker": "pro", "answer_channel": "answer",
-                  "system": "你是一场辩论的正方（支持方）。先复述辩题并亮出你的立场，再给出三点以内的论证，简短有力。"},
-            "b": {"type": "llm", "desc": "反方发言：针对正方上一条观点逐点反驳", "kind": "llm",
-                  "speaker": "con", "answer_channel": "answer",
-                  "system": "你是一场辩论的反方。针对对话历史里正方刚说完的观点，逐点反驳并给出你的立场，简短有力。"},
+            "turn": {"type": "python", "desc": "路由：决定本轮由谁发言，4 轮打完就交给总结", "kind": "router",
+                     "code": "msgs = state.get('messages') or []\n"
+                    "asst = [m for m in msgs if m.get('role') == 'assistant']\n"
+                    "n = len(asst)\n"
+                    "if n >= 8:\n"
+                    "    return {'turn': 'judge'}\n"
+                    "return {'turn': 'pro' if n % 2 == 0 else 'con'}"},
+            "speaker": {"type": "llm", "desc": "当前发言人（正反方共用）：发言为空会被标记 error 并停下", "kind": "llm",
+                        "speaker_channel": "turn", "answer_channel": "answer",
+                        "retry_empty": 1, "record_empty": "error",
+                        "system": "你是这场辩论的一位发言人。轮到你时只输出一段 80 字以内的发言（不要输出“初稿：”“发言：”等标签，也不要复述辩题）；对方刚说完时请逐点回应，第一轮直接亮出立场和论点。"},
             "summary": {"type": "llm", "desc": "辩论总结：汇总双方核心观点与结论/分歧点", "kind": "llm",
                         "speaker": "judge", "answer_channel": "answer",
                         "single_turn": True,
+                        "retry_empty": 1, "record_empty": "error",
                         "context": "请总结下面这场辩论。\n辩题：{question}\n\n辩论记录：\n{messages}\n\n请按「正方核心观点 / 反方核心观点 / 结论与分歧点」三部分输出简短总结。",
-                        "system": "你是辩论主持人，只负责总结，不站队。"},
+                        "system": "你是辩论主持人，只负责总结，不站队。",
+                        "isolate": False},
         },
-        "entry": "a",
+        "entry": "turn",
         "edges": {
-            "a": "b",
-            "b": {"condition": {"code": "turns = sum(1 for m in (state.get('messages') or []) "
-                       "if m.get('role') == 'assistant' and m.get('speaker') in ('pro', 'con'))\n"
-                       "return 'summary' if turns >= 8 else 'reply'"},
-                  "then": {"reply": "a", "summary": "summary"}},
+            "turn": {"condition": {"code": "t = state.get('turn') or 'pro'\n"
+                    "return 'summary' if t == 'judge' else ('pro' if t == 'pro' else 'con')"},
+                     "then": {"pro": "speaker", "con": "speaker", "summary": "summary"}},
+            "speaker": {"condition": {"code": "if state.get('error') or state.get('stop_reason'):\n"
+                     "    return 'end'\n"
+                     "msgs = state.get('messages') or []\n"
+                     "asst = [m for m in msgs if m.get('role') == 'assistant']\n"
+                     "return 'next' if len(asst) < 8 else 'summary'"},
+                     "then": {"next": "turn", "summary": "summary", "end": "__end__"}},
             "summary": "__end__",
         },
     },

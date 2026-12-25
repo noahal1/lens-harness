@@ -53,9 +53,14 @@ def apply_llm_mode(
             real = spec.get("real_llm") or {}
             spec["nodes"] = dict(spec.get("nodes") or {})
             for _name, _n in list(spec["nodes"].items()):
-                if (isinstance(_n, dict) and _n.get("kind") == "llm"
-                        and _name in real
-                        and (_n.get("type") != "llm" or real[_name].get("llm_map"))):
+                if not isinstance(_n, dict) or _name not in real:
+                    continue
+                _is_llm = _n.get("kind") == "llm" or (
+                    # the supervisor template's worker is a plain
+                    # side-effect node in mock mode; its real_llm entry is
+                    # what turns it into a model call.
+                    _n.get("real_llm_llm") is True)
+                if _is_llm and (_n.get("type") != "llm" or real[_name].get("llm_map")):
                     _n = dict(_n)
                     if _n.get("type") == "map" or real[_name].get("llm_map"):
                         # The map-shaped node (fan-out over items) never
@@ -74,6 +79,7 @@ def apply_llm_mode(
                         continue
                     _n["type"] = "llm"
                     _n["system"] = real[_name].get("system") or _n.get("desc", "")
+                    _n["kind"] = "llm"
                     if real[_name].get("answer_channel"):
                         _n["answer_channel"] = real[_name]["answer_channel"]
                     if real[_name].get("context"):
@@ -85,14 +91,72 @@ def apply_llm_mode(
                         _n["extra"] = dict(real[_name]["extra"])
                     if real[_name].get("counters"):
                         _n["counters"] = list(real[_name]["counters"])
+                    # Empty-reply handling: the model's empty reply is an
+                    # abnormal turn, retried once and then flagged on
+                    # record_empty so a router can stop instead of folding an
+                    # empty message into the next step.
+                    _n["retry_empty"] = int(real[_name].get("retry_empty", 1))
+                    _n["record_empty"] = real[_name].get("record_empty", "empty_reply")
+                    # An isolated single-turn node (writer / critic / summarizer
+                    # / turn-based debate speaker) reads only its own context,
+                    # never the shared public transcript.
+                    if _n.get("single_turn", False) or real[_name].get("isolate") or real[_name].get("single_turn"):
+                        _n["isolate"] = True
+                    if real[_name].get("stop_on_unchanged"):
+                        _n["stop_on_unchanged"] = real[_name]["stop_on_unchanged"]
+                    if real[_name].get("speaker_channel"):
+                        _n["speaker_channel"] = real[_name]["speaker_channel"]
                     for _drop in ("code", "fn", "role", "op"):
                         _n.pop(_drop, None)
                     spec["nodes"][_name] = _n
+            spec = _postprocess_json(spec)
     return spec
 
 
 def _llm_spec(provider: str | None, model: str | None) -> str | None:
     return f"{provider}:{model}" if provider else None
+
+
+def _postprocess_json(spec: dict[str, Any]) -> dict[str, Any]:
+    """Attach a JSON-reply extraction to every promoted template node.
+
+    Several templates ask the model for a JSON reply (plan_execute's
+    ``{"plan": [...]}``, supervisor's worker ``{"result": ..., "log": [...]}``)
+    while the mock node reads channels directly.  The llm node writes only
+    string text to its answer_channel; this postprocess turns that JSON (also
+    inside a ```json fence) into a channel patch before the state is merged,
+    so the template keeps its loop semantics and a real model can drive it.
+    A reply that is not JSON leaves the node's normal answer_channel write
+    untouched (visible in the trace, not a crash).
+    """
+    out = dict(spec)
+    nodes = {}
+    for name, cfg in (out.get("nodes") or {}).items():
+        if not isinstance(cfg, dict) or cfg.get("type") != "llm":
+            nodes[name] = cfg
+            continue
+        if cfg.get("postprocess") is None:
+            cfg = dict(cfg)
+            answer = str(cfg.get("answer_channel", "answer"))
+            state = out.get("state") or {}
+            coerce: list[str] = []
+            for _k, _v in state.items():
+                if isinstance(_v, list) and _v and isinstance(_v[0], str) \
+                        and str(_v[0]).startswith("list["):
+                    coerce.append(_k)
+            cfg["postprocess"] = {
+                "json": True,
+                "fallback": {answer: "text"},
+                "max_chars": 4000,
+                "only_declared": True,
+                # list channels accept a single value: wrap it as a list for
+                # the list-valued answer_channel (e.g. a plan reply given as a
+                # plain string), so the loop can still consume it.
+                "coerce_list": coerce,
+            }
+        nodes[name] = cfg
+    out["nodes"] = nodes
+    return out
 
 
 def _ensure_llm_channels(spec: dict[str, Any]) -> dict[str, Any]:
@@ -123,6 +187,24 @@ def _ensure_llm_channels(spec: dict[str, Any]) -> dict[str, Any]:
     # `answer` only matters when a node uses the default answer_channel.
     if any(not c.get("answer_channel") for c in llm_nodes):
         out.setdefault("answer", "str")
+    # Template nodes also write their own channels in real-model mode:
+    # `extra` (e.g. reflection's verdict: "reject"), `counters` (rounds /
+    # revisions), `record_empty` (the failure flag a router checks) and
+    # ``stop_on_unchanged`` (the draft the rewrite is compared to).
+    for c in llm_nodes:
+        for _k in (c.get("extra") or {}):
+            out.setdefault(_k, "str")
+        for _c in (c.get("counters") or ()):
+            out.setdefault(_c, "int")
+        if c.get("record_empty"):
+            out.setdefault(c["record_empty"], "str")
+        if c.get("stop_on_unchanged"):
+            out.setdefault(c["stop_on_unchanged"], "str")
+        if c.get("speaker_channel"):
+            out.setdefault(c["speaker_channel"], "str")
+        # Every {channel} a context template injects must be declared too.
+        for _ref in dsl._TEMPLATE_RE.findall(str(c.get("context", ""))):
+            out.setdefault(_ref, "str")
     if out != declared:
         spec = dict(spec)
         spec["state"] = out
