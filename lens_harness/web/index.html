@@ -712,6 +712,163 @@
   .bubble.tool .who { color: var(--warn); border: 1px solid rgba(245, 158, 11, 0.34); background: var(--warn-bg); }
   .bubble .what { color: var(--ink); word-break: break-word; white-space: pre-wrap; }
 
+  /* Speaker-grouped conversation blocks (used in State & Diff panes) */
+  .mgrp-wrap { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+  .mgrp {
+    border: 1px solid var(--line); border-radius: 6px; overflow: hidden;
+    background: var(--panel-2);
+  }
+  .mgrp.has-new { border-color: rgba(52, 211, 153, 0.38); }
+  .mgrp-h {
+    display: flex; align-items: center; gap: 6px; padding: 5px 9px;
+    background: rgba(10, 13, 20, 0.52); border-bottom: 1px solid var(--line);
+    font-size: 11px; font-weight: 600; color: var(--ink-2);
+  }
+  .mgrp-role {
+    font-family: var(--mono); font-size: 10px; font-weight: 700;
+    padding: 1px 6px; border-radius: 3px;
+  }
+  .mgrp.role-user .mgrp-role { color: var(--info); background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.32); }
+  .mgrp.role-assistant .mgrp-role { color: var(--accent); background: var(--accent-bg); border: 1px solid var(--accent-2); }
+  .mgrp.role-tool .mgrp-role { color: var(--warn); background: var(--warn-bg); border: 1px solid rgba(245, 158, 11, 0.34); }
+  .mgrp.role-system .mgrp-role { color: var(--ink-3); background: rgba(233, 237, 243, 0.07); border: 1px solid var(--line); }
+  .mgrp-spk { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mgrp-cnt { font-family: var(--mono); font-size: 10px; color: var(--ink-3); }
+  .mgrp-new {
+    margin-left: auto; font-family: var(--mono); font-size: 9.5px; font-weight: 700;
+    padding: 1px 6px; border-radius: 3px;
+    color: #34d399; background: rgba(52, 211, 153, 0.16); border: 1px solid rgba(52, 211, 153, 0.34);
+  }
+  .mgrp-items { display: flex; flex-direction: column; }
+  .mgrp-item {
+    padding: 7px 10px; font-size: 12px; line-height: 1.56; color: var(--ink);
+    border-top: 1px dashed rgba(233, 237, 243, 0.07); white-space: pre-wrap; word-break: break-word;
+  }
+  .mgrp-item:first-child { border-top: none; }
+  .mgrp-item.is-new { background: rgba(52, 211, 153, 0.06); }
+  .mgrp-more { margin-top: 4px; }
+  .mgrp-more summary { cursor: pointer; font-size: 11px; color: var(--accent); user-select: none; }
+  .mgrp-more-body { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); white-space: pre-wrap; }
+  details.mgrp-old { border: 1px dashed var(--line-2); border-radius: 5px; padding: 5px 8px; background: rgba(10, 13, 20, 0.38); }
+  details.mgrp-old > summary { cursor: pointer; font-size: 11px; color: var(--ink-3); user-select: none; }
+  details.mgrp-old[open] > summary { margin-bottom: 6px; color: var(--ink-2); }
+  .mgrp-trunc { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); padding: 3px 6px; }
+
+  /* Low-noise Diff summary, delta rows & collapsible raw JSON */
+  .diff-bar {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 5px;
+    padding: 7px 10px; margin-bottom: 10px; border-radius: 5px;
+    background: var(--panel-2); border: 1px solid var(--line);
+    font-size: 11px; color: var(--ink-3);
+  }
+  .diff-pill {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+    padding: 1px 7px; border-radius: 4px;
+    color: var(--accent); background: var(--accent-bg); border: 1px solid var(--accent-2);
+  }
+  .dh-writer {
+    font-family: var(--sans); font-size: 10.5px; font-weight: 500;
+    color: var(--ink-3); padding: 1px 6px; border-radius: 3px;
+    background: rgba(233, 237, 243, 0.05);
+  }
+  .diff-body { padding: 8px 11px; }
+  .diff-inline {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 7px;
+    font-family: var(--mono); font-size: 11.5px; line-height: 1.5;
+  }
+  .diff-old-val { color: var(--ink-3); text-decoration: line-through; opacity: 0.78; word-break: break-word; }
+  .diff-arr { color: var(--accent); font-weight: 700; }
+  .diff-new-val { color: #34d399; font-weight: 600; word-break: break-word; }
+  .diff-list-adds { display: flex; flex-direction: column; gap: 4px; }
+  .diff-add-item {
+    display: flex; align-items: flex-start; gap: 7px; padding: 5px 8px; border-radius: 4px;
+    background: rgba(52, 211, 153, 0.09); border-left: 2.5px solid #34d399;
+    font-family: var(--mono); font-size: 11.2px; line-height: 1.5; color: var(--ink);
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .diff-add-plus { color: #34d399; font-weight: 700; flex: none; }
+  .diff-kv-list { display: flex; flex-direction: column; gap: 4px; }
+  .diff-kv-row {
+    display: flex; align-items: flex-start; gap: 7px; padding: 5px 8px; border-radius: 4px;
+    background: rgba(52, 211, 153, 0.07); border-left: 2.5px solid #34d399;
+    font-family: var(--mono); font-size: 11px; line-height: 1.5; word-break: break-word;
+  }
+  .diff-kv-row.mod { background: rgba(90, 185, 252, 0.08); border-left-color: #5ab9fc; }
+  .diff-kv-op { font-weight: 700; flex: none; color: #34d399; }
+  .diff-kv-row.mod .diff-kv-op { color: #5ab9fc; }
+  .diff-kv-k { color: var(--accent-dark, #93d1ff); font-weight: 600; flex: none; }
+  .diff-kv-v { color: var(--ink-2); flex: 1; min-width: 0; }
+  .diff-str-preview {
+    padding: 6px 9px; border-radius: 4px;
+    background: rgba(52, 211, 153, 0.08); border-left: 2.5px solid #34d399;
+    font-size: 11.8px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; word-break: break-word;
+  }
+  details.diff-raw {
+    border-top: 1px solid var(--line); background: rgba(10, 13, 20, 0.45);
+  }
+  details.diff-raw > summary {
+    padding: 5px 11px; cursor: pointer; font-size: 10.5px; color: var(--ink-3);
+    user-select: none; font-family: var(--sans);
+  }
+  details.diff-raw > summary:hover { color: var(--ink-2); }
+  details.diff-raw .ba { border-top: 1px solid var(--line); }
+
+  /* Highlighted Route Decision "为什么走这条边" explainer card */
+  .route-why {
+    border: 1px solid var(--line-2); border-radius: 6px; padding: 10px 12px;
+    margin-bottom: 11px; background: var(--panel);
+  }
+  .route-why.is-cond {
+    border-color: var(--accent-2);
+    background: linear-gradient(180deg, rgba(90, 185, 252, 0.10), rgba(19, 24, 36, 0.96));
+    box-shadow: 0 0 0 1px rgba(90, 185, 252, 0.14);
+  }
+  .rw-head {
+    display: flex; align-items: center; gap: 7px; flex-wrap: wrap; margin-bottom: 7px;
+  }
+  .rw-tag {
+    font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 3px;
+    color: #0a0d14; background: var(--accent); letter-spacing: 0.02em;
+  }
+  .route-why:not(.is-cond) .rw-tag {
+    color: var(--ink-2); background: var(--panel-2); border: 1px solid var(--line);
+  }
+  .rw-edge {
+    font-family: var(--mono); font-size: 12px; font-weight: 650; color: var(--ink);
+  }
+  .rw-fn {
+    margin-left: auto; font-family: var(--mono); font-size: 10.5px; color: var(--info);
+  }
+  .rw-reason {
+    font-size: 12px; line-height: 1.55; color: var(--ink);
+    padding: 6px 9px; border-radius: 4px; margin-bottom: 8px;
+    background: rgba(10, 13, 20, 0.58); border-left: 2.5px solid var(--accent);
+  }
+  .rw-reason code {
+    font-family: var(--mono); font-size: 11px; padding: 0 4px; border-radius: 3px;
+    background: rgba(90, 185, 252, 0.15); color: var(--accent);
+  }
+  .rw-ctx {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+    margin-bottom: 8px; font-size: 10.5px; color: var(--ink-3);
+  }
+  .rw-ctx-chip {
+    font-family: var(--mono); font-size: 10.5px; padding: 1px 6px; border-radius: 3px;
+    background: rgba(233, 237, 243, 0.06); border: 1px solid var(--line); color: var(--ink-2);
+  }
+  .rw-cands { display: flex; flex-wrap: wrap; gap: 5px; }
+  .rw-cand {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-family: var(--mono); font-size: 10.5px; padding: 2px 8px; border-radius: 4px;
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--ink-3);
+  }
+  .rw-cand.picked {
+    border-color: rgba(52, 211, 153, 0.48); background: rgba(52, 211, 153, 0.14);
+    color: #34d399; font-weight: 650;
+  }
+  .rw-cand.missed { opacity: 0.62; }
+  .rw-cand-desc { font-family: var(--sans); font-size: 10px; opacity: 0.85; }
+
   details.raw-state {
     margin-top: 14px; border: 1px solid var(--line); border-radius: 10px;
     background: var(--panel-2); overflow: hidden;
@@ -3830,6 +3987,225 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   }
 
   /* ---- inspector ---- */
+  function isMsgList(val) {
+    if (!Array.isArray(val) || !val.length) return false;
+    for (var i = 0; i < val.length; i++) {
+      var m = val[i];
+      if (m && typeof m === "object" && typeof m.role === "string" && ("content" in m || "tool_calls" in m)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function extractSpeaker(m) {
+    var role = String((m && m.role) || "user");
+    var base = t("role_" + role) || role;
+    var label = base;
+    if (role === "tool" && m.name) {
+      label = base + " · " + m.name;
+    } else if (m && typeof m.content === "string") {
+      var br = m.content.match(/^\[([^\]]{2,26})\]/);
+      if (br) label = br[1];
+    }
+    return { role: role, roleBadge: base, label: label, key: role + "::" + label };
+  }
+
+  function renderMsgBody(m) {
+    var zh = tLang() === "zh";
+    var raw = String((m && m.content) || "");
+    var bodyHtml = "";
+    if (raw.length > 260) {
+      bodyHtml = esc(raw.slice(0, 220)) + "…" +
+        '<details class="mgrp-more"><summary>' +
+        (zh ? "展开全文（" + raw.length + " 字）" : "Show full (" + raw.length + " chars)") +
+        '</summary><div class="mgrp-more-body">' + esc(raw) + '</div></details>';
+    } else if (raw) {
+      bodyHtml = esc(raw);
+    }
+    var tcHtml = "";
+    if (m && m.tool_calls && m.tool_calls.length) {
+      tcHtml = '<div class="tc-list">' + m.tool_calls.map(function (tc) {
+        var aTxt = tc.arguments && typeof tc.arguments === "object"
+          ? (tc.arguments.arg !== undefined ? tc.arguments.arg : JSON.stringify(tc.arguments))
+          : String(tc.arguments || "");
+        return '<span class="tc-chip"><b>' + esc(tc.name || "tool") + '</b>(' + esc(aTxt) + ')</span>';
+      }).join("") + '</div>';
+    } else if (m && m.role === "tool" && m.name) {
+      tcHtml = '<div class="tc-list"><span class="tc-chip"><b>' + esc(m.name) + '</b>(' + esc(m.arg || "") + ')</span>' +
+        ' → <span class="tc-res">' + esc(m.result !== undefined ? String(m.result) : raw) + '</span></div>';
+      if (m.result !== undefined && String(m.result) === raw) bodyHtml = "";
+    }
+    return bodyHtml + tcHtml;
+  }
+
+  /* Group consecutive messages by speaker (role + name/prefix) so multi-turn
+     transcripts read like a clean conversation instead of truncated JSON. */
+  function renderGroupedMessages(arr, opts) {
+    opts = opts || {};
+    var zh = tLang() === "zh";
+    var allNew = !!opts.allNew;
+    var newFromIdx = typeof opts.newFromIdx === "number" ? opts.newFromIdx : Infinity;
+    var truncNotes = [];
+    var items = [];
+    (arr || []).forEach(function (m, idx) {
+      if (typeof m === "string") { truncNotes.push(m); return; }
+      if (!m || typeof m !== "object") return;
+      items.push({ msg: m, idx: idx, isNew: allNew || idx >= newFromIdx });
+    });
+    if (!items.length) return "";
+
+    function buildGroups(list) {
+      var grps = [];
+      list.forEach(function (it) {
+        var spk = extractSpeaker(it.msg);
+        var last = grps.length ? grps[grps.length - 1] : null;
+        if (last && last.key === spk.key) {
+          last.entries.push(it);
+          if (it.isNew) last.hasNew = true;
+        } else {
+          grps.push({ key: spk.key, spk: spk, entries: [it], hasNew: it.isNew });
+        }
+      });
+      return grps.map(function (g) {
+        var cnt = g.entries.length > 1 ? '<span class="mgrp-cnt">×' + g.entries.length + '</span>' : "";
+        var newTag = g.hasNew ? '<span class="mgrp-new">' + (zh ? "+新增" : "+NEW") + '</span>' : "";
+        var spkName = g.spk.label !== g.spk.roleBadge ? '<span class="mgrp-spk">' + esc(g.spk.label) + '</span>' : "";
+        var rows = g.entries.map(function (it) {
+          return '<div class="mgrp-item' + (it.isNew ? " is-new" : "") + '">' + renderMsgBody(it.msg) + '</div>';
+        }).join("");
+        return '<div class="mgrp role-' + esc(g.spk.role) + (g.hasNew ? " has-new" : "") + '">' +
+          '<div class="mgrp-h"><span class="mgrp-role">' + esc(g.spk.roleBadge) + '</span>' +
+          spkName + cnt + newTag + '</div>' +
+          '<div class="mgrp-items">' + rows + '</div></div>';
+      }).join("");
+    }
+
+    var html = ['<div class="mgrp-wrap">'];
+    if (opts.collapseOld && items.length > 5) {
+      var splitAt = Math.max(1, items.length - 3);
+      if (newFromIdx < splitAt && newFromIdx > 0) splitAt = newFromIdx;
+      var older = items.slice(0, splitAt);
+      var recent = items.slice(splitAt);
+      html.push('<details class="mgrp-old"><summary>' +
+        (zh ? "展开更早的 " + older.length + " 条历史消息" : "Show " + older.length + " earlier messages") +
+        '</summary><div class="mgrp-wrap" style="margin-top:0">' + buildGroups(older) + '</div></details>');
+      html.push(buildGroups(recent));
+    } else {
+      html.push(buildGroups(items));
+    }
+    if (truncNotes.length) {
+      html.push('<div class="mgrp-trunc">' + esc(truncNotes.join(" ")) + '</div>');
+    }
+    html.push('</div>');
+    return html.join("");
+  }
+
+  /* Collect exact node_end writes for a superstep purely from the event prefix. */
+  function collectStepWrites(superstep) {
+    var byChannel = {}, writers = {};
+    if (superstep === undefined || superstep === null || superstep < 0) {
+      return { byChannel: byChannel, writers: writers };
+    }
+    var lim = Math.min(S.upto, S.events.length - 1);
+    for (var i = 0; i <= lim; i++) {
+      var ev = S.events[i];
+      if (ev.kind === "node_end" && ev.superstep === superstep) {
+        var nd = (ev.data && ev.data.node) || "";
+        var w = (ev.data && ev.data.writes) || {};
+        Object.keys(w).forEach(function (ch) {
+          if (ch.indexOf("__") === 0) return;
+          (byChannel[ch] = byChannel[ch] || []).push({ node: nd, val: w[ch] });
+          if (nd) {
+            writers[ch] = writers[ch] || [];
+            if (writers[ch].indexOf(nd) < 0) writers[ch].push(nd);
+          }
+        });
+      }
+    }
+    return { byChannel: byChannel, writers: writers };
+  }
+
+  /* Highlighted "为什么走这条边" explainer card for route_decision events. */
+  function renderRouteWhy(routes, vm, opts) {
+    if (!routes || !routes.length) return "";
+    opts = opts || {};
+    var zh = tLang() === "zh";
+    var conds = (vm.graph && vm.graph.conditional_edges) || [];
+    var out = [];
+    if (opts.heading) {
+      out.push('<h4>' + esc(opts.heading) + '</h4>');
+    }
+    routes.forEach(function (r) {
+      var isCond = !!r.cond;
+      var retArr = Array.isArray(r.ret) ? r.ret : [r.ret];
+      var selArr = (r.sel && r.sel.length ? r.sel : retArr).map(function (x) {
+        return x === TERMINAL ? t("endNode") : String(x);
+      });
+      var ce = null;
+      for (var ci = 0; ci < conds.length; ci++) {
+        if (conds[ci].source === r.src && conds[ci].router === r.cond) { ce = conds[ci]; break; }
+      }
+      var selTxt = selArr.join(", ");
+      out.push('<div class="route-why' + (isCond ? " is-cond" : "") + '">');
+      out.push('<div class="rw-head">' +
+        '<span class="rw-tag">' + (isCond ? (zh ? "为什么走这条边" : "Why this edge") : (zh ? "静态路由" : "Static edge")) + '</span>' +
+        '<span class="rw-edge">' + esc(r.src) + ' → ' + esc(selTxt) + '</span>' +
+        '<span class="rw-fn">' + esc(isCond ? r.cond + "()" : (zh ? "固定边" : "direct")) + '</span>' +
+        '</div>');
+
+      if (isCond) {
+        var retStr = Array.isArray(r.ret) ? r.ret.join(", ") : String(r.ret);
+        var prose = !Array.isArray(r.ret) && r.desc && r.desc[r.ret] ? String(r.desc[r.ret]) : "";
+        var reasonHtml = zh
+          ? '条件函数返回 <code>' + esc(retStr) + '</code>，命中分支并流转至 <b>' + esc(selTxt) + '</b>'
+          : 'Condition returned <code>' + esc(retStr) + '</code>, matching branch to <b>' + esc(selTxt) + '</b>';
+        if (prose && prose !== retStr && prose !== selTxt) {
+          reasonHtml += '（' + esc(prose) + '）';
+        }
+        out.push('<div class="rw-reason">' + reasonHtml + '</div>');
+
+        /* Show short scalar state channels changed in this step as routing context */
+        if (vm.state && vm.changed && vm.changed.length) {
+          var ctxChips = [];
+          vm.changed.forEach(function (ch) {
+            if (ch === "messages" || ch === "log" || ch === "report") return;
+            var v = vm.state[ch];
+            if (v === undefined || (typeof v === "object" && v !== null && !Array.isArray(v))) return;
+            var sv = Array.isArray(v) ? ("[" + v.length + " items]") : JSON.stringify(v);
+            if (sv && sv.length <= 44) {
+              ctxChips.push('<span class="rw-ctx-chip">' + esc(ch) + '=' + esc(sv) + '</span>');
+            }
+          });
+          if (ctxChips.length) {
+            out.push('<div class="rw-ctx"><span>' + (zh ? "本步触发状态：" : "Step state:") + '</span>' + ctxChips.slice(0, 5).join("") + '</div>');
+          }
+        }
+
+        if (r.cands && r.cands.length) {
+          out.push('<div class="rw-cands">');
+          r.cands.forEach(function (c) {
+            var picked = retArr.indexOf(c) >= 0;
+            var tgt = ce ? candTarget(ce, c) : null;
+            var tgtDisp = tgt === TERMINAL ? t("endNode") : (tgt || "");
+            var cDisp = c === TERMINAL ? t("endNode") : String(c);
+            var label = (tgtDisp && tgtDisp !== cDisp) ? (cDisp + " → " + tgtDisp) : cDisp;
+            var cProse = r.desc && r.desc[c] && r.desc[c] !== c && r.desc[c] !== tgtDisp ? String(r.desc[c]) : "";
+            out.push('<span class="rw-cand ' + (picked ? "picked" : "missed") + '" title="' + esc(cProse || label) + '">' +
+              (picked ? "✓ " : "✕ ") + esc(label) +
+              (cProse ? ' <span class="rw-cand-desc">· ' + esc(cProse.slice(0, 26)) + '</span>' : '') +
+              '</span>');
+          });
+          out.push('</div>');
+        }
+      } else {
+        out.push('<div class="rmeta">' + (zh ? "无条件分支，顺序流转至 " : "Unconditional transition to ") + '<b>' + esc(selTxt) + '</b></div>');
+      }
+      out.push('</div>');
+    });
+    return out.join("");
+  }
+
   function paneState(vm) {
     var host = document.querySelector('[data-pane="state"]');
     if (!vm.state || !Object.keys(vm.state).length) {
@@ -3837,12 +4213,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       return;
     }
     var keys = Object.keys(vm.state);
-    /* The heading names the seq the state was REDUCED at, not the seq the cursor
-       sits on. Those differ: cursor 48 is run_end, while the last state_merge is
-       earlier. paneDiff already reports vm.lastMerge.seq, so the two panes agree. */
     var at = vm.lastMerge ? vm.lastMerge.seq : vm.lastSeq;
-    /* concrete explainers: what changed in this channel, in plain words */
-    var lastPatches = (vm.lastMerge && vm.lastMerge.data && vm.lastMerge.data.patches) || {};
+    var stepIdx = vm.lastMerge ? vm.lastMerge.superstep : vm.currentSuperstep;
+    var stepWrites = collectStepWrites(stepIdx);
     var prevState = null;
     if (vm.lastMerge) {
       for (var pi = 0; pi < S.events.length; pi++) {
@@ -3855,37 +4228,48 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         }
       }
     }
-    /* which node wrote each channel in the latest superstep */
     var writerOf = {};
-    for (var wi = 0; wi < S.events.length; wi++) {
-      var we = S.events[wi];
-      if (we.kind === "node_end" && we.seq < (vm.lastMerge ? vm.lastMerge.seq : Infinity) &&
-          we.seq > (vm.lastMerge ? vm.lastMerge.seq - 99 : 0)) {
-        var ww = we.data && we.data.writes || {};
-        Object.keys(ww).forEach(function (ck) { writerOf[ck] = we.data.node; });
-      }
-    }
+    Object.keys(stepWrites.writers).forEach(function (ck) {
+      writerOf[ck] = stepWrites.writers[ck].join(", ");
+    });
     function deltaSentence(k, red) {
-      var zh = (function () { try { return localStorage.getItem("lens-lang") !== "en"; } catch (e) { return true; } })();
+      var zh = tLang() === "zh";
       if (vm.changed.indexOf(k) < 0) return null;
       var cur = vm.state[k], oldv = prevState ? prevState[k] : undefined;
       var node = writerOf[k];
-      var who = node ? (zh ? "节点 " + node + " 写入" : "written by node " + node) : "";
+      var who = node ? (zh ? "节点 " + node + " 写入" : "written by " + node) : "";
       if (red === "overwrite") {
         if (Array.isArray(cur)) {
           return who + " · " + (zh
-            ? "替换为 " + cur.length + " 项" + (Array.isArray(oldv) ? "（原来是 " + oldv.length + " 项）" : "")
+            ? "替换为 " + cur.length + " 项" + (Array.isArray(oldv) ? "（原 " + oldv.length + " 项）" : "")
             : "replaced with " + cur.length + " items" + (Array.isArray(oldv) ? " (was " + oldv.length + ")" : ""));
         }
+        var curStr = String(cur);
+        if (curStr.length > 64) {
+          return who + " · " + (zh ? "已更新（" + curStr.length + " 字）" : "updated (" + curStr.length + " chars)");
+        }
         return who + " · " + (zh
-          ? "「" + String(oldv === undefined ? "（无）" : oldv) + "」→「" + String(cur) + "」"
-          : '"' + (oldv === undefined ? "(none)" : oldv) + '" -> "' + cur + '"');
+          ? "「" + String(oldv === undefined ? "无" : oldv).slice(0, 40) + "」→「" + curStr + "」"
+          : '"' + String(oldv === undefined ? "none" : oldv).slice(0, 40) + '" -> "' + curStr + '"');
       }
       if (red === "add" && Array.isArray(cur)) {
-        var added = Array.isArray(oldv) ? cur.length - oldv.length : cur.length;
+        var addedCnt = 0;
+        (stepWrites.byChannel[k] || []).forEach(function (w) {
+          addedCnt += Array.isArray(w.val) ? w.val.length : 1;
+        });
+        if (!addedCnt) addedCnt = Array.isArray(oldv) ? Math.max(0, cur.length - oldv.length) : cur.length;
         return who + " · " + (zh
-          ? "追加了 " + added + " 条（共 " + cur.length + " 条）"
-          : "appended " + added + " (now " + cur.length + ")");
+          ? "新增 " + addedCnt + " 条（现共 " + cur.length + " 条）"
+          : "appended " + addedCnt + " (now " + cur.length + ")");
+      }
+      if (red === "merge_dict" && cur && typeof cur === "object") {
+        var addedK = [];
+        (stepWrites.byChannel[k] || []).forEach(function (w) {
+          if (w.val && typeof w.val === "object") addedK = addedK.concat(Object.keys(w.val));
+        });
+        return who + " · " + (zh
+          ? "合并 " + (addedK.length ? addedK.join(", ") : Object.keys(cur).length + " 项")
+          : "merged " + (addedK.length ? addedK.join(", ") : Object.keys(cur).length + " keys"));
       }
       if (red === "add_unique" && Array.isArray(cur)) {
         return who + " · " + (zh
@@ -3894,20 +4278,22 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       }
       return who;
     }
-    /* Learning view: every channel gets a plain-language explainer — what the
-       reducer does and whether this step touched it. Conversational message
-       lists render as chat bubbles instead of raw JSON. */
     var reducerOf = {};
     (vm.graph && vm.graph.channels || []).forEach(function (c) {
       reducerOf[c.name] = c.reducer || "overwrite";
     });
     var REDUCER_TIP = { add: "chAdd", overwrite: "chOverwrite", add_unique: "chAddUnique" };
-    var html = ["<h4>" + t("channelsAt")(at) + "</h4>",
-                '<div class="ch-sub">' + t("stateSub") + "</div>",
-                '<div class="kv">'];
-    /* flash only channels that JUST became changed (compare with previous
-       paint): rebuilding innerHTML each step would otherwise restart the
-       animation on every already-changed card forever. */
+    var html = [];
+    /* If this superstep made a conditional route decision, surface "为什么走这条边" right here */
+    var condStepRoutes = (vm.routes || []).filter(function (r) {
+      return r.superstep === vm.currentSuperstep && !!r.cond;
+    });
+    if (condStepRoutes.length) {
+      html.push(renderRouteWhy(condStepRoutes, vm));
+    }
+    html.push("<h4>" + t("channelsAt")(at) + "</h4>");
+    html.push('<div class="ch-sub">' + t("stateSub") + "</div>");
+    html.push('<div class="kv">');
     var prevChanged = S.prevChangedKeys || [];
     var fresh = keys.filter(function (k) {
       return vm.changed.indexOf(k) >= 0 && prevChanged.indexOf(k) < 0;
@@ -3924,33 +4310,21 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
                 (red ? '<span class="ch-reducer">' + esc(red) + "</span>" : "") +
                 '<span class="ch-upt">' + (ch ? t("chUpdatedNow") : t("chUnchangedNow")) + "</span>" +
                 "</div>");
-      if (Array.isArray(vm.state[k]) && vm.state[k].length &&
-          vm.state[k][0] && typeof vm.state[k][0] === "object" &&
-          vm.state[k][0].role && typeof vm.state[k][0].content === "string") {
-        /* message list -> conversation bubbles */
-        html.push('<div class="ch-tip"><b>' + t("conversation") + "</b> · " +
-                  vm.state[k].length + "</div>");
-        vm.state[k].forEach(function (m) {
-          var tcHtml = "";
-          if (m.tool_calls && m.tool_calls.length) {
-            tcHtml = '<div class="tc-list">' + m.tool_calls.map(function (tc) {
-              var aTxt = tc.arguments && typeof tc.arguments === "object"
-                ? (tc.arguments.arg !== undefined ? tc.arguments.arg : JSON.stringify(tc.arguments))
-                : String(tc.arguments || "");
-              return '<span class="tc-chip"><b>' + esc(tc.name || "tool") + '</b>(' + esc(aTxt) + ')</span>';
-            }).join("") + '</div>';
-          } else if (m.role === "tool" && m.name) {
-            tcHtml = '<div class="tc-list"><span class="tc-chip"><b>' + esc(m.name) + '</b>(' + esc(m.arg || "") + ')</span>' +
-              ' → <span class="tc-res">' + esc(m.result !== undefined ? String(m.result) : String(m.content || "")) + '</span></div>';
-          }
-          html.push('<div class="bubble ' + esc(m.role) + '"><span class="who">' +
-                    t("role_" + m.role) + "</span><span class=\"what\">" + esc(String(m.content || "")) + "</span>" + tcHtml + "</div>");
-        });
-      } else {
-        if (ch && prevState && JSON.stringify(prevState[k]) !== JSON.stringify(vm.state[k])) {
-          html.push('<div class="ch-old">' + t("chBefore") + " " + colorize(compact(prevState[k], 200)) + "</div>");
+      if (isMsgList(vm.state[k])) {
+        var addedInStep = 0;
+        if (ch) {
+          (stepWrites.byChannel[k] || []).forEach(function (w) {
+            addedInStep += Array.isArray(w.val) ? w.val.length : 1;
+          });
         }
-        html.push('<div class="ch-val">' + colorize(compact(vm.state[k], 400)) + "</div>");
+        var realCount = vm.state[k].filter(function (m) { return m && typeof m === "object"; }).length;
+        var newFrom = addedInStep > 0 ? Math.max(0, realCount - addedInStep) : Infinity;
+        html.push('<div class="ch-tip"><b>' + t("conversation") + "</b> · " + realCount +
+                  (tLang() === "zh" ? " 条（按发言角色分组）" : " msgs (grouped by speaker)") + "</div>");
+        html.push(renderGroupedMessages(vm.state[k], { newFromIdx: newFrom, collapseOld: true }));
+      } else {
+        var valStr = compact(vm.state[k], 240);
+        html.push('<div class="ch-val">' + colorize(valStr) + "</div>");
       }
       var ds = deltaSentence(k, red);
       if (ds) html.push('<div class="ch-what">' + esc(ds) + "</div>");
@@ -3971,51 +4345,185 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
 
   function paneDiff(vm) {
     var host = document.querySelector('[data-pane="diff"]');
+    var zh = tLang() === "zh";
     var reducerOf = {};
     (vm.graph && vm.graph.channels || []).forEach(function (c) {
       reducerOf[c.name] = c.reducer || "overwrite";
     });
+    var stepIdx = vm.lastMerge ? vm.lastMerge.superstep : vm.currentSuperstep;
+    var stepRoutes = (vm.routes || []).filter(function (r) { return r.superstep === stepIdx; });
+    var routeHeading = zh ? "本步路由决策（为什么走这条边）" : "Route decision (why this edge)";
+    if (!stepRoutes.length && vm.currentSuperstep >= 0) {
+      stepRoutes = (vm.routes || []).filter(function (r) { return r.superstep === vm.currentSuperstep; });
+    }
+    if (!stepRoutes.length && vm.routes && vm.routes.length) {
+      /* On an interrupt or static step with no outgoing route yet, show the latest
+         conditional route that brought execution into the current node. */
+      var lastCond = null;
+      for (var ri = vm.routes.length - 1; ri >= 0; ri--) {
+        if (vm.routes[ri].cond) { lastCond = vm.routes[ri]; break; }
+      }
+      if (lastCond) {
+        stepRoutes = [lastCond];
+        routeHeading = zh
+          ? "最近条件路由（ss " + lastCond.superstep + " · 为何来到当前节点）"
+          : "Latest conditional route (ss " + lastCond.superstep + " · why we are here)";
+      }
+    }
+    var routeHtml = stepRoutes.length
+      ? renderRouteWhy(stepRoutes, vm, { heading: routeHeading })
+      : "";
+
     if (!vm.diff) {
       if (vm.lastMerge && (vm.lastMerge.origin === "resume_payload" || vm.lastMerge.origin === "fork_patch")) {
         var isFork = vm.lastMerge.origin === "fork_patch";
-        var rHtml = [];
-        rHtml.push('<h4>' + (isFork ? "fork patch" : "resume payload") + ' · seq ' + vm.lastMerge.seq + '</h4>');
-        rHtml.push('<div class="drow"><div class="dh"><span>' + (isFork ? "time-travel fork patch" : "human resume payload") + '</span><span class="red">' +
+        var rHtml = [routeHtml];
+        rHtml.push('<h4>' + (isFork ? (zh ? "时间旅行分叉补丁" : "fork patch") : (zh ? "人工审批注入" : "resume payload")) + ' · seq ' + vm.lastMerge.seq + '</h4>');
+        var patchKeys = Object.keys(vm.patches || {});
+        if (patchKeys.length) {
+          rHtml.push('<div class="diff-bar"><span>' + (zh ? "注入字段：" : "Patched fields:") + '</span>' +
+            patchKeys.map(function (k) { return '<span class="diff-pill">' + esc(k) + '</span>'; }).join("") + '</div>');
+        }
+        rHtml.push('<div class="drow"><div class="dh"><span>' + (isFork ? "fork_patch" : "resume_payload") + '</span><span class="red">' +
                    esc((vm.changed || []).join(", ") || "—") + '</span></div>' +
+                   '<div class="diff-body"><div class="diff-kv-list">' +
+                   patchKeys.map(function (pk) {
+                     return '<div class="diff-kv-row mod"><span class="diff-kv-op">~</span><span class="diff-kv-k">' +
+                       esc(pk) + '</span><span class="diff-kv-v">' + colorize(compact(vm.patches[pk], 180)) + '</span></div>';
+                   }).join("") +
+                   '</div></div>' +
+                   '<details class="diff-raw"><summary>' + (zh ? "展开完整 JSON" : "Expand full JSON") + '</summary>' +
                    '<pre class="blk" style="border:0;border-radius:0;background:transparent">' +
-                   colorize(pretty(vm.patches || {})) + '</pre></div>');
+                   colorize(pretty(vm.patches || {})) + '</pre></details></div>');
         host.innerHTML = rHtml.join("");
         return;
       }
-      host.innerHTML = '<div class="empty">' + t("noMergeYet") + "</div>";
+      host.innerHTML = routeHtml || ('<div class="empty">' + t("noMergeYet") + "</div>");
       return;
     }
-    var html = [];
-    html.push("<h4>superstep " + (vm.lastMerge ? vm.lastMerge.superstep : "?") + " · " + t("rawPatches") + "</h4>");
+
+    var stepWrites = collectStepWrites(stepIdx);
     var chans = Object.keys(vm.diff);
-    if (!chans.length) html.push('<div class="empty">' + t("changedColon") + "</div>");
+    var html = [routeHtml];
+    html.push("<h4>superstep " + (vm.lastMerge ? vm.lastMerge.superstep : "?") + " · " +
+              (zh ? "状态增量（仅显示变更字段与新增内容）" : "state delta (changed fields & additions only)") + "</h4>");
+    if (!chans.length) {
+      html.push('<div class="empty">' + (zh ? "本步没有通道发生变化" : "No channels changed in this step") + "</div>");
+      host.innerHTML = html.join("");
+      return;
+    }
+
+    /* Compact changed-channel name strip */
+    html.push('<div class="diff-bar"><span>' +
+              (zh ? "本步变更 " + chans.length + " 个字段：" : chans.length + " changed field(s):") + '</span>' +
+              chans.map(function (c) { return '<span class="diff-pill">' + esc(c) + '</span>'; }).join("") +
+              '</div>');
+
     chans.forEach(function (c) {
       var d = vm.diff[c] || {};
       var red = reducerOf[c];
-      html.push('<div class="drow"><div class="dh"><span>' + esc(c) + "</span>" +
-                (red ? '<span class="red-pill">' + esc(red) + "</span>" : "") +
-                '<span class="red">' + (vm.changed.indexOf(c) >= 0 ? t("changed") : "") + "</span></div>");
-      /* For append-style array diffs (add / add_unique), highlight newly appended items directly
-         so long lists do not get identically truncated behind compact(). */
-      if (Array.isArray(d.before) && Array.isArray(d.after) && d.after.length > d.before.length) {
-        var added = d.after.slice(d.before.length);
-        html.push('<div class="diff-added"><div class="diff-added-lbl">+' + added.length + ' (' + d.before.length + ' → ' + d.after.length + ')</div>' +
-                  colorize(pretty(added)) + '</div>');
+      var writers = stepWrites.writers[c] || [];
+      var nodeWrites = stepWrites.byChannel[c] || [];
+      var deltaStat = "";
+      var bodyHtml = "";
+
+      /* 1) Message lists: extract ONLY newly added messages and group by speaker */
+      var addedMsgs = [];
+      if (isMsgList(d.after) || isMsgList(vm.patches && vm.patches[c]) ||
+          (nodeWrites.length && isMsgList(nodeWrites[0].val))) {
+        nodeWrites.forEach(function (w) {
+          if (Array.isArray(w.val)) addedMsgs = addedMsgs.concat(w.val);
+          else if (w.val && typeof w.val === "object") addedMsgs.push(w.val);
+        });
+        if (!addedMsgs.length && Array.isArray(d.after)) {
+          var prevLen = Array.isArray(d.before) ? d.before.length : 0;
+          addedMsgs = d.after.length > prevLen ? d.after.slice(prevLen) : d.after.slice(-1);
+        }
+        var cleanAdded = addedMsgs.filter(function (m) { return m && typeof m === "object"; });
+        deltaStat = "+" + cleanAdded.length + (zh ? " 条新消息" : " msg(s)");
+        bodyHtml = renderGroupedMessages(cleanAdded, { allNew: true });
+
+      /* 2) Other array channels (log, results, tools_used, ...): ONLY newly added items */
+      } else if (Array.isArray(d.after) && (red === "add" || red === "add_unique" ||
+                 (Array.isArray(d.before) && d.after.length > d.before.length))) {
+        var addedArr = [];
+        nodeWrites.forEach(function (w) {
+          if (Array.isArray(w.val)) addedArr = addedArr.concat(w.val);
+          else if (w.val !== undefined) addedArr.push(w.val);
+        });
+        if (!addedArr.length) {
+          var blen = Array.isArray(d.before) ? d.before.length : 0;
+          addedArr = d.after.length > blen ? d.after.slice(blen) : d.after;
+        }
+        deltaStat = "+" + addedArr.length + (zh ? " 项" : " item(s)");
+        bodyHtml = '<div class="diff-list-adds">' + addedArr.map(function (it) {
+          var txt = typeof it === "string" ? it : compact(it, 220);
+          return '<div class="diff-add-item"><span class="diff-add-plus">+</span><span>' + esc(txt) + '</span></div>';
+        }).join("") + '</div>';
+
+      /* 3) Dict channels (merge_dict / structured dicts): ONLY added or modified keys */
+      } else if (d.after && typeof d.after === "object" && !Array.isArray(d.after)) {
+        var bObj = (d.before && typeof d.before === "object" && !Array.isArray(d.before)) ? d.before : {};
+        var aObj = d.after;
+        var kvRows = [];
+        Object.keys(aObj).forEach(function (k) {
+          var hasB = Object.prototype.hasOwnProperty.call(bObj, k);
+          if (!hasB) {
+            kvRows.push('<div class="diff-kv-row"><span class="diff-kv-op">+</span>' +
+              '<span class="diff-kv-k">' + esc(k) + '</span>' +
+              '<span class="diff-kv-v">' + colorize(compact(aObj[k], 160)) + '</span></div>');
+          } else if (JSON.stringify(bObj[k]) !== JSON.stringify(aObj[k])) {
+            kvRows.push('<div class="diff-kv-row mod"><span class="diff-kv-op">~</span>' +
+              '<span class="diff-kv-k">' + esc(k) + '</span>' +
+              '<span class="diff-kv-v">' + colorize(compact(aObj[k], 160)) + '</span></div>');
+          }
+        });
+        deltaStat = kvRows.length + (zh ? " 个键变更" : " key(s)");
+        bodyHtml = kvRows.length
+          ? '<div class="diff-kv-list">' + kvRows.join("") + '</div>'
+          : '<div class="diff-str-preview">' + colorize(compact(aObj, 200)) + '</div>';
+
+      /* 4) Long string overwrite: show concise new preview instead of noisy twin truncated blocks */
+      } else if (typeof d.after === "string" && d.after.length > 96) {
+        deltaStat = zh ? ("更新 · " + d.after.length + " 字") : ("updated · " + d.after.length + " chars");
+        bodyHtml = '<div class="diff-str-preview">' + esc(d.after.slice(0, 220)) +
+          (d.after.length > 220 ? "…" : "") + '</div>';
+
+      /* 5) Compact scalar / short value: crisp single-line old -> new */
       } else {
-        html.push('<div class="ba">');
-        html.push('<div><span class="lbl">' + t("before") + "</span>" +
-                  ("before" in d ? colorize(compact(d.before, 320)) : '<span class="dim">—</span>') + "</div>");
-        html.push('<div><span class="lbl">' + t("after") + "</span>" +
-                  ("after" in d ? colorize(compact(d.after, 320)) : '<span class="dim">—</span>') + "</div>");
-        html.push("</div>");
+        deltaStat = zh ? "已变更" : "changed";
+        var bTxt = ("before" in d && d.before !== undefined) ? compact(d.before, 90) : (zh ? "无" : "none");
+        var aTxt = ("after" in d && d.after !== undefined) ? compact(d.after, 140) : (zh ? "无" : "none");
+        bodyHtml = '<div class="diff-inline">' +
+          '<span class="diff-old-val">' + esc(bTxt) + '</span>' +
+          '<span class="diff-arr">→</span>' +
+          '<span class="diff-new-val">' + esc(aTxt) + '</span></div>';
       }
-      html.push("</div>");
+
+      /* Full before / after JSON tucked cleanly inside collapsible <details> */
+      var fullRawHtml = '<details class="diff-raw"><summary>' +
+        (zh ? "展开完整 JSON（Before / After）" : "Expand full JSON (Before / After)") + '</summary>' +
+        '<div class="ba">' +
+        '<div><span class="lbl">' + t("before") + '</span>' +
+        ("before" in d ? colorize(pretty(d.before)) : '<span class="dim">—</span>') + '</div>' +
+        '<div><span class="lbl">' + t("after") + '</span>' +
+        ("after" in d ? colorize(pretty(d.after)) : '<span class="dim">—</span>') + '</div>' +
+        '</div></details>';
+
+      html.push('<div class="drow"><div class="dh"><span>' + esc(c) + '</span>' +
+        (red ? '<span class="red-pill">' + esc(red) + '</span>' : '') +
+        (writers.length ? '<span class="dh-writer">' + esc(writers.join(", ")) + '</span>' : '') +
+        '<span class="red">' + esc(deltaStat) + '</span></div>' +
+        '<div class="diff-body">' + bodyHtml + '</div>' +
+        fullRawHtml + '</div>');
     });
+
+    /* Optional full raw patches disclosure at bottom */
+    if (vm.patches && Object.keys(vm.patches).length) {
+      html.push('<details class="raw-state"><summary><span>' +
+        (zh ? "本步完整原始 Patches JSON" : "Raw step patches JSON") +
+        '</span></summary><pre class="blk">' + colorize(pretty(vm.patches)) + '</pre></details>');
+    }
     host.innerHTML = html.join("");
   }
 
@@ -4110,30 +4618,12 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
                   "</div></div>");
       });
     }
-    /* Show route decisions made in this superstep (DESIGN §7 route transparency) */
+    /* Show route decisions made in this superstep with highlighted "为什么走这条边" explainer */
     var stepRoutes = (vm.routes || []).filter(function (r) { return r.superstep === st.index; });
     if (stepRoutes.length) {
-      html.push("<h4>" + (tLang() === "zh" ? "本步路由决策" : "route decisions") + "</h4>");
-      stepRoutes.forEach(function (r) {
-        var retArr = Array.isArray(r.ret) ? r.ret : [r.ret];
-        html.push('<div class="rcard"><div class="rcard-h"><span>' + esc(r.src) + '</span>' +
-                  '<span class="rcard-fn">' + esc(r.cond ? r.cond + "()" : "static edge") + '</span></div>');
-        if (r.cands && r.cands.length) {
-          html.push('<div class="rcands">');
-          r.cands.forEach(function (c) {
-            var picked = retArr.indexOf(c) >= 0;
-            html.push('<span class="rcand' + (picked ? " picked" : "") + '">' + (picked ? "✓ " : "") + esc(c === TERMINAL ? t("endNode") : c) + '</span>');
-          });
-          html.push('</div>');
-        }
-        var selTxt = (r.sel && r.sel.length ? r.sel : retArr).map(function (x) { return x === TERMINAL ? t("endNode") : x; }).join(", ");
-        html.push('<div class="rmeta">returned: ' + esc(JSON.stringify(r.ret)) + ' → selected: <b>' + esc(selTxt) + '</b></div>');
-        var pickedProse = !Array.isArray(r.ret) && r.desc && r.desc[r.ret];
-        if (pickedProse && pickedProse !== selTxt) {
-          html.push('<div class="rprose">' + esc(pickedProse) + '</div>');
-        }
-        html.push('</div>');
-      });
+      html.push(renderRouteWhy(stepRoutes, vm, {
+        heading: tLang() === "zh" ? "本步路由决策（为什么走这条边）" : "Route decisions (why this edge)",
+      }));
     }
     host.innerHTML = html.join("");
   }

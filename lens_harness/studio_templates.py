@@ -153,23 +153,37 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "cat": "自我改进",
         "desc": "反思循环（LangGraph 经典）：先写初稿，评审员打回就修改重写，通过（或到上限）才结束",
         "desc_en": "Reflection (LangGraph classic): draft first; if the critic rejects, revise and try again until it passes or hits the cap.",
-        "input": {},
         "name": "studio-reflection",
+        "input": {"draft": "远程办公提升团队效率"},
         "state": {"draft": "str", "verdict": "str", "notes": "str",
-                  "rounds": "int"},
+                  "rounds": "int", "revisions": "int"},
         "nodes": {
             "write": {"type": "python", "desc": "写初稿", "kind": "llm",
-                      "code": "return {'draft': 'v0: 初稿', 'rounds': 0, 'verdict': 'reject'}"},
+                      "code": "return {'draft': 'v0: 初稿', 'rounds': 0, 'revisions': 0, 'verdict': 'reject'}"},
             "critic": {"type": "python", "desc": "评审初稿：通过还是打回？", "kind": "policy",
                        "code": "r = state.get('rounds', 0)\n"
-                      "ok = r >= 2\n"
+                      "ok = r >= 2 or state.get('revisions', 0) >= 2\n"
                       "return {'verdict': 'pass' if ok else 'reject',\n"
                       "        'notes': f\"第 {r} 轮评审: \" + ('通过' if ok else '需要再改')}"},
             "rewrite": {"type": "python", "desc": "按评审意见修改重写", "kind": "llm",
                         "code": "return {'draft': f\"v{state.get('rounds', 0) + 1}: 修改后的稿子\",\n"
-                      "        'rounds': state.get('rounds', 0) + 1}"},
+                      "        'rounds': state.get('rounds', 0) + 1,\n"
+                      "        'revisions': state.get('revisions', 0) + 1}"},
         },
-        "real_llm": {"write": {"system": "你是写作助手。根据评审意见写一份简短初稿（第一次没有意见就写第一版）。只输出初稿正文，50字以内。"}, "rewrite": {"system": "你是写作助手。按照评审意见（notes 通道）修改重写初稿，只输出修改后的正文，50字以内。"}},
+        "real_llm": {
+            "write": {
+                "system": "你是写作助手。根据评审意见写一份简短初稿（第一次没有意见就写第一版）。只输出初稿正文，50字以内。",
+                "answer_channel": "draft",
+                "extra": {"rounds": 0, "revisions": 0, "verdict": "reject"},
+            },
+            "rewrite": {
+                "system": "你是写作助手。按照评审意见修改重写初稿，只输出修改后的正文，50字以内。",
+                "answer_channel": "draft",
+                "context": "当前初稿：\n{draft}\n\n评审意见：\n{notes}\n\n请给出修改后的正文。",
+                "counters": ["rounds", "revisions"],
+                "extra": {"verdict": "reject"},
+            },
+        },
         "entry": "write",
         "edges": {
             "write": "critic",
@@ -241,16 +255,29 @@ TEMPLATES: dict[str, dict[str, Any]] = {
         "nodes": {
             "split": {"type": "python", "desc": "把目标拆成待办清单", "kind": "router",
                       "code": "goal = state.get('goal', '')\n"
-                     "parts = [p.strip() for p in goal.replace('，', ' ').replace('然后', ' ').split() if p.strip()]\n"
+                     "import re as _re\n"
+                     "parts = [p.strip() for p in _re.split(r'然后|并且|以及|[；;\\n]', goal) if p.strip()]\n"
                      "return {'items': parts or [goal]}"},
-            "work": {"type": "map", "desc": "逐项处理清单（fan-out）", "kind": "side-effect",
+            "work": {"type": "map", "desc": "逐项处理清单（fan-out）", "kind": "llm",
                      "code": "return item.upper()",
                      "over": "items", "into": "results"},
             "sum": {"type": "python", "desc": "汇总全部结果（fan-in）", "kind": "llm",
                     "code": "results = state.get('results') or []\n"
                   "return {'final': f\"共处理 {len(results)} 项：\" + '；'.join(results)}"},
         },
-        "real_llm": {"work": {"system": "你是逐项处理器。items 是清单，对每一项做简要处理（如概括/扩展一句），输出 JSON {\"results\": [处理后的每项]}。实际执行由 map 节点逐项调用你。"}},
+        "real_llm": {
+            "work": {
+                "llm_map": True,
+                "llm_map_over": "items",
+                "llm_map_into": "results",
+                "system": "你是分析助手。只对下面这一个要点做一句简短分析（不超过 60 字），不要重复原文。",
+            },
+            "sum": {
+                "answer_channel": "final",
+                "context": "原始目标：{goal}\n\n逐项分析结果：\n{results}\n\n请把这些逐项分析归纳成一段汇总结论（先给结论，再列 2-3 个要点），不要只是罗列。",
+                "system": "你是汇总分析助手。把逐项要点归纳成一个简短结论。",
+            },
+        },
         "entry": "split",
         "edges": {"split": "work", "work": "sum", "sum": "__end__"},
     },
@@ -332,26 +359,34 @@ TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "debate": {
         "cat": "多智能体",
-        "desc": "两个 agent 辩论（多 agent 交互）：A 发言、B 反驳，交替几轮后结束",
-        "desc_en": "Two-agent debate: A argues, B rebuts, alternating for a few rounds before ending.",
-        "input": {},
+        "desc": "两个 agent 辩论（多智能体交互）：正方 A 发言、反方 B 反驳，交替 4 轮（共 8 次模型调用）后由总结节点收束为正方观点 / 反方观点 / 结论与分歧",
+        "desc_en": "Two-agent debate: Pro (A) argues, Con (B) rebuts, 4 alternating rounds (8 model calls), then a summarizer condenses pro, con, and the verdict/disagreement.",
         "name": "studio-debate",
         "input": {"question": "要不要推广远程办公？"},
-        "state": {"question": "str", "rounds": "int", "steps": "int", "answer": "str",
+        "state": {"question": "str", "steps": "int", "answer": "str",
                   "messages": ["list[dict[str, str]]", "add"],
                   "log": ["list[str]", "add"]},
         "nodes": {
-            "a": {"type": "llm", "desc": "正方：先复述问题再亮出立场", "kind": "llm",
-                  "system": "你是一场辩论的正方。先看对话历史里的辩题和对方观点，然后给出你的论证（三点以内，简短有力）。"},
-            "b": {"type": "llm", "desc": "反方：针对正方反驳", "kind": "llm",
-                  "system": "你是一场辩论的反方。先看对话历史里对方刚说完的观点，然后逐点反驳（简短有力）。"},
+            "a": {"type": "llm", "desc": "正方发言：先亮立场，再给出三点以内的论证", "kind": "llm",
+                  "speaker": "pro", "answer_channel": "answer",
+                  "system": "你是一场辩论的正方（支持方）。先复述辩题并亮出你的立场，再给出三点以内的论证，简短有力。"},
+            "b": {"type": "llm", "desc": "反方发言：针对正方上一条观点逐点反驳", "kind": "llm",
+                  "speaker": "con", "answer_channel": "answer",
+                  "system": "你是一场辩论的反方。针对对话历史里正方刚说完的观点，逐点反驳并给出你的立场，简短有力。"},
+            "summary": {"type": "llm", "desc": "辩论总结：汇总双方核心观点与结论/分歧点", "kind": "llm",
+                        "speaker": "judge", "answer_channel": "answer",
+                        "single_turn": True,
+                        "context": "请总结下面这场辩论。\n辩题：{question}\n\n辩论记录：\n{messages}\n\n请按「正方核心观点 / 反方核心观点 / 结论与分歧点」三部分输出简短总结。",
+                        "system": "你是辩论主持人，只负责总结，不站队。"},
         },
         "entry": "a",
         "edges": {
             "a": "b",
-            "b": {"condition": {"code": "turns = sum(1 for m in (state.get('messages') or []) if m.get('role') == 'assistant')\n"
-                       "return 'end' if turns >= 8 else 'reply'"},
-                  "then": {"reply": "a", "end": "__end__"}},
+            "b": {"condition": {"code": "turns = sum(1 for m in (state.get('messages') or []) "
+                       "if m.get('role') == 'assistant' and m.get('speaker') in ('pro', 'con'))\n"
+                       "return 'summary' if turns >= 8 else 'reply'"},
+                  "then": {"reply": "a", "summary": "summary"}},
+            "summary": "__end__",
         },
     },
 }
@@ -387,3 +422,236 @@ def load_flagship_packs() -> None:
 
 wire_master_router()
 load_flagship_packs()
+
+
+# --------------------------------------------------------------------------
+# Structured 5-Stage Learning Path & Template Card Metadata
+# Kept separate from TEMPLATES specs so compiled/exported specs stay pure.
+# --------------------------------------------------------------------------
+LEARNING_PATH: list[dict[str, Any]] = [
+    {
+        "stage": 1,
+        "key": "basics",
+        "label": "基础流程",
+        "label_en": "Basics",
+        "summary": "认识通道、Reducer、跨运行记忆与 fan-out/fan-in",
+        "summary_en": "Channels, reducers, cross-run memory, and fan-out/fan-in",
+        "recommended": "sequential",
+    },
+    {
+        "stage": 2,
+        "key": "tools",
+        "label": "工具循环",
+        "label_en": "Tool Loops",
+        "summary": "观察条件边如何驱动工具调用、RAG 检索、重试与反思",
+        "summary_en": "Conditional edges driving tool calls, RAG, retries, and reflection",
+        "recommended": "llm_tool_loop",
+    },
+    {
+        "stage": 3,
+        "key": "approval",
+        "label": "人工审批",
+        "label_en": "Human Approval",
+        "summary": "观察 interrupt 暂停、检查点落盘与 resume 断点续跑",
+        "summary_en": "Interrupt pauses, checkpoints, and human-in-the-loop resume",
+        "recommended": "approval",
+    },
+    {
+        "stage": 4,
+        "key": "multi_agent",
+        "label": "多 Agent",
+        "label_en": "Multi-Agent",
+        "summary": "观察角色协作、并行辩论、嵌套子图与多席位投研",
+        "summary_en": "Multi-role coordination, parallel debate, subgraphs, and desks",
+        "recommended": "supervisor",
+    },
+    {
+        "stage": 5,
+        "key": "flagship",
+        "label": "OEE 旗舰",
+        "label_en": "OEE Flagship",
+        "summary": "工业场景全闭环：3 路并行诊断 → 风险路由 → 审批 → Fork/Diff/Eval",
+        "summary_en": "Industrial closed loop: parallel diagnostics, triage, approval, Fork/Diff/Eval",
+        "recommended": "oee_investigation",
+    },
+]
+
+_STAGE_BY_NUM: dict[int, dict[str, Any]] = {s["stage"]: s for s in LEARNING_PATH}
+
+TEMPLATE_LEARNING_META: dict[str, dict[str, Any]] = {
+    # Stage 1: 基础流程
+    "sequential": {
+        "stage": 1, "order": 1, "difficulty": "beginner", "uses_real_llm": "no",
+        "goal": "看懂最小图：1 个节点如何改写通道并生成完整 trace",
+        "goal_en": "See the smallest graph: 1 node rewriting a channel into a full trace",
+        "expected_route": "a → END",
+    },
+    "memory_vars": {
+        "stage": 1, "order": 2, "difficulty": "beginner", "uses_real_llm": "no",
+        "goal": "连跑两次，观察 memory 节点跨运行读写会话变量",
+        "goal_en": "Run twice to observe memory nodes persisting vars across runs",
+        "expected_route": "recall → save → show → END",
+    },
+    "map_reduce": {
+        "stage": 1, "order": 3, "difficulty": "intermediate", "uses_real_llm": "optional",
+        "goal": "观察 map fan-out 逐项处理与 add reducer 归并汇总",
+        "goal_en": "Observe map fan-out processing and add-reducer fan-in aggregation",
+        "expected_route": "split → work(map) → sum → END",
+    },
+    # Stage 2: 工具循环
+    "llm_tool_loop": {
+        "stage": 2, "order": 1, "difficulty": "beginner", "uses_real_llm": "optional",
+        "goal": "观察 tool_call 条件边如何驱动 agent 反复调工具再收口",
+        "goal_en": "Observe tool_call conditional routing looping agent and tools",
+        "expected_route": "agent ⇄ tools → END",
+    },
+    "kb_rag": {
+        "stage": 2, "order": 2, "difficulty": "beginner", "uses_real_llm": "optional",
+        "goal": "观察最小 RAG：先调 kb_search 检出文档，再回传给 agent 作答",
+        "goal_en": "Minimal RAG: call kb_search first, then answer from retrieved chunks",
+        "expected_route": "agent ⇄ kb → END",
+    },
+    "retry_loop": {
+        "stage": 2, "order": 3, "difficulty": "intermediate", "uses_real_llm": "no",
+        "goal": "观察节点自环重试（前 2 次失败第 3 次成功）与上限退出",
+        "goal_en": "Observe self-loop retries (fail twice, succeed 3rd) and cap exit",
+        "expected_route": "call ↺ call → END / give_up",
+    },
+    "fallback": {
+        "stage": 2, "order": 4, "difficulty": "intermediate", "uses_real_llm": "no",
+        "goal": "观察主链路失败时条件路由如何平滑降级到备用节点",
+        "goal_en": "Observe conditional fallback when the primary node reports failure",
+        "expected_route": "primary → backup → done → END",
+    },
+    "reflection": {
+        "stage": 2, "order": 5, "difficulty": "intermediate", "uses_real_llm": "optional",
+        "goal": "观察写稿 → 评审打回 → 重写循环如何在 2 轮后收敛通过",
+        "goal_en": "Observe draft -> critic reject -> rewrite loop converging to pass",
+        "expected_route": "write → critic ⇄ rewrite → END",
+    },
+    "plan_execute": {
+        "stage": 2, "order": 6, "difficulty": "intermediate", "uses_real_llm": "optional",
+        "goal": "观察目标拆解为步骤清单后，逐步弹出执行直到清空",
+        "goal_en": "Observe goal decomposition and step-by-step queue consumption",
+        "expected_route": "planner → step ↺ step → END",
+    },
+    # Stage 3: 人工审批
+    "approval": {
+        "stage": 3, "order": 1, "difficulty": "beginner", "uses_real_llm": "no",
+        "goal": "观察 interrupt 暂停落盘检查点，人工批准/拒绝后从断点续跑",
+        "goal_en": "Observe interrupt checkpointing and human approve/reject resume",
+        "expected_route": "gate (⏸审批) → apply → END",
+    },
+    # Stage 4: 多 Agent
+    "supervisor": {
+        "stage": 4, "order": 1, "difficulty": "intermediate", "uses_real_llm": "optional",
+        "goal": "观察主管节点按队列逐个分派任务给工人并汇总 log",
+        "goal_en": "Observe supervisor dispatching queued tasks to a worker loop",
+        "expected_route": "dispatch ⇄ work → END",
+    },
+    "debate": {
+        "stage": 4, "order": 2, "difficulty": "intermediate", "uses_real_llm": "yes",
+        "goal": "观察正反方双 LLM 节点围绕共享 messages 多轮交替辩论",
+        "goal_en": "Observe two LLM nodes alternating arguments over shared messages",
+        "expected_route": "a ⇄ b (4轮) → END",
+    },
+    "orchestrator_workers": {
+        "stage": 4, "order": 3, "difficulty": "intermediate", "uses_real_llm": "no",
+        "goal": "观察 subgraph 嵌套子编排独立落盘 trace 并回传结果给父图",
+        "goal_en": "Observe nested subgraph runs writing child traces and returning results",
+        "expected_route": "orch → sub(子图) → collect ↺ orch → END",
+    },
+    "master_router": {
+        "stage": 4, "order": 4, "difficulty": "advanced", "uses_real_llm": "optional",
+        "goal": "观察顶层分类路由器按输入动态派发到不同子编排",
+        "goal_en": "Observe top-level classifier routing inputs into specialized subgraphs",
+        "expected_route": "classify → {tool_loop | kb_rag | plan_execute} → END",
+    },
+    "stock_screener": {
+        "stage": 4, "order": 5, "difficulty": "intermediate", "uses_real_llm": "optional",
+        "goal": "观察五维因子选股流水线、Top3 多空复核与知识库联动入库",
+        "goal_en": "Observe 5-factor stock screening, Top 3 debate, and KB archiving",
+        "expected_route": "universe → factor → debate → pick_report → END",
+    },
+    "stock_invest_desk": {
+        "stage": 4, "order": 6, "difficulty": "advanced", "uses_real_llm": "optional",
+        "goal": "观察 4 席位分析师并行 + 多空并行辩论 + 风控测算 + 人工交易闸门",
+        "goal_en": "Observe 4-way parallel analysts, Bull/Bear debate, risk sizing, and approval gate",
+        "expected_route": "data → 4并行分析 → 多空辩论 → risk → pm → ⏸审批 → execute/skip",
+    },
+    # Stage 5: OEE 旗舰
+    "oee_investigation": {
+        "stage": 5, "order": 1, "difficulty": "advanced", "uses_real_llm": "no",
+        "goal": "体验完整闭环：3 路并行诊断 → 风险路由 → 停线审批 → Fork 反事实与 Diff/Eval",
+        "goal_en": "Full closed loop: 3-way parallel A/P/Q diagnostics -> triage -> approval -> Fork/Diff/Eval",
+        "expected_route": "ingest → 3并行(A/P/Q) → synthesize → {微调 | ⏸审批→派单/拒单} → END",
+    },
+}
+
+
+def _infer_uses_real_llm(spec: dict[str, Any]) -> str:
+    nodes = spec.get("nodes") or {}
+    has_llm_node = any(isinstance(n, dict) and n.get("type") == "llm" for n in nodes.values())
+    has_inline_mock = isinstance(spec.get("llm"), dict) and bool(
+        spec["llm"].get("replies") or spec["llm"].get("script")
+    )
+    if has_llm_node and not has_inline_mock:
+        return "yes"
+    if has_llm_node or bool(spec.get("real_llm")):
+        return "optional"
+    return "no"
+
+
+def _infer_expected_route(spec: dict[str, Any]) -> str:
+    entry = str(spec.get("entry") or "")
+    edges = spec.get("edges") or {}
+    if not entry:
+        return "—"
+    chain = [entry]
+    cur = entry
+    seen = {entry}
+    for _ in range(5):
+        nxt = edges.get(cur)
+        if isinstance(nxt, str):
+            chain.append("END" if nxt == "__end__" else nxt)
+            if nxt == "__end__" or nxt in seen:
+                break
+            seen.add(nxt)
+            cur = nxt
+        elif isinstance(nxt, list) and nxt:
+            chain.append(f"{len(nxt)}路并行")
+            cur = nxt[0]
+            if cur in seen:
+                break
+            seen.add(cur)
+        elif isinstance(nxt, dict) and isinstance(nxt.get("then"), dict):
+            targets = ["END" if v == "__end__" else str(v) for v in nxt["then"].values()]
+            chain.append("{" + " | ".join(dict.fromkeys(targets)) + "}")
+            break
+        else:
+            break
+    return " → ".join(chain)
+
+
+def template_card_meta(name: str, spec: dict[str, Any]) -> dict[str, Any]:
+    """Compute enriched learning-path & card metadata for any built-in/plugin/saved template."""
+    preset = TEMPLATE_LEARNING_META.get(name) or {}
+    stage_num = int(preset.get("stage") or (4 if spec.get("_plugin") else 1))
+    stage_info = _STAGE_BY_NUM.get(stage_num, LEARNING_PATH[0])
+    nodes = spec.get("nodes") or {}
+    goal = preset.get("goal") or spec.get("goal") or spec.get("desc") or ""
+    goal_en = preset.get("goal_en") or spec.get("goal_en") or spec.get("desc_en") or goal
+    route = preset.get("expected_route") or spec.get("expected_route") or _infer_expected_route(spec)
+    return {
+        "stage": stage_info["stage"],
+        "stage_key": stage_info["key"],
+        "stage_label": stage_info["label"],
+        "stage_label_en": stage_info["label_en"],
+        "stage_order": int(preset.get("order", 99)),
+        "goal": goal,
+        "goal_en": goal_en,
+        "difficulty": preset.get("difficulty") or ("advanced" if len(nodes) >= 6 else ("intermediate" if len(nodes) >= 3 else "beginner")),
+        "node_count": len(nodes),
+        "uses_real_llm": preset.get("uses_real_llm") or _infer_uses_real_llm(spec),
+        "expected_route": route,
+    }

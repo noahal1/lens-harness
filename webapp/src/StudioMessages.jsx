@@ -2,10 +2,12 @@ import React from 'react'
 import { esc, renderMsgText } from './studio-i18n.js'
 import { Ic, PrismMark } from './icons.jsx'
 import { StockDeskCard, StockScreenerCard } from './StockWidgets.jsx'
-import { TPL_ICON } from './studio-protocol.js'
+import { TPL_ICON, diffBadge, llmBadge } from './studio-protocol.js'
 
-/* Welcome canvas shown when the chat is empty: hero copy + featured starters. */
-export function WelcomeCanvas({ t, zh, featuredTpls, curTplName, pickTemplate, openBuilderEdit }) {
+/* Welcome canvas shown when the chat is empty: hero copy + 5-stage learning path + rich starter cards. */
+export function WelcomeCanvas({
+  t, zh, learningPath = [], allTemplates = [], featuredTpls, curTplName, pickTemplate, setActiveStage, openBuilderEdit,
+}) {
   return (
     <div className="welcome-wrap">
       <div className="welcome-head">
@@ -18,26 +20,50 @@ export function WelcomeCanvas({ t, zh, featuredTpls, curTplName, pickTemplate, o
         </p>
       </div>
 
-      <div className="welcome-flow">
-        {t('heroSteps').map((st, i) => (
-          <div className="wf-step" key={i}>
-            <span className="wf-num">{i + 1}</span>
-            <span className="wf-text" dangerouslySetInnerHTML={{ __html: esc(st).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>') }} />
+      {learningPath.length > 0 && (
+        <div className="lp-strip">
+          <div className="lp-strip-head">
+            <span><Ic name="compass" size={12} /> {zh ? '推荐学习路线（按阶段递进）' : 'Recommended Learning Path'}</span>
+            <span className="lp-strip-hint">{zh ? '点击任意阶段载入代表模板' : 'Click any stage to launch its starter'}</span>
           </div>
-        ))}
-      </div>
+          <div className="lp-stages">
+            {learningPath.map((st, idx) => {
+              const recTp = allTemplates.find((x) => x.name === st.recommended)
+              return (
+                <React.Fragment key={st.stage}>
+                  {idx > 0 && <span className="lp-arrow" aria-hidden="true">→</span>}
+                  <button
+                    type="button"
+                    className={'lp-stage' + (curTplName === st.recommended ? ' on' : '')}
+                    onClick={() => {
+                      if (setActiveStage) setActiveStage(st.stage)
+                      if (recTp) pickTemplate(recTp)
+                    }}
+                  >
+                    <span className="lp-num">0{st.stage}</span>
+                    <span className="lp-lbl">{zh ? st.label : st.label_en}</span>
+                    <span className="lp-tpl">{st.recommended}</span>
+                  </button>
+                </React.Fragment>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {featuredTpls.length > 0 && (
         <div className="starter-section">
           <div className="starter-head">
-            <span>{zh ? '推荐起步模板' : 'Featured starter templates'}</span>
+            <span>{zh ? '阶段代表模板' : 'Stage starter templates'}</span>
             <button className="starter-edit" onClick={openBuilderEdit}>
               <Ic name="pencil" size={12} /> {zh ? '从空白画布开始' : 'Start on blank canvas'}
             </button>
           </div>
           <div className="starter-grid">
             {featuredTpls.map((tp) => {
-              const desc = zh ? tp.desc : (tp.desc_en || tp.desc)
+              const goal = (zh ? tp.goal : (tp.goal_en || tp.goal)) || (zh ? tp.desc : (tp.desc_en || tp.desc))
+              const diff = diffBadge(tp.difficulty, zh)
+              const llm = llmBadge(tp.uses_real_llm, zh)
               return (
                 <button
                   key={tp.name}
@@ -47,9 +73,17 @@ export function WelcomeCanvas({ t, zh, featuredTpls, curTplName, pickTemplate, o
                   <div className="sc-top">
                     <span className="sc-ic"><Ic name={TPL_ICON[tp.name] || 'puzzle'} size={15} /></span>
                     <span className="sc-name">{tp.name}</span>
-                    {tp.cat && <span className="sc-cat">{tp.cat}</span>}
+                    <span className={'tpl-diff ' + diff.cls} style={{ marginLeft: 'auto' }}>{diff.label}</span>
                   </div>
-                  <div className="sc-desc">{desc}</div>
+                  <div className="sc-desc">{goal}</div>
+                  <div className="sc-meta">
+                    {tp.stage && <span className="tpl-chip">0{tp.stage} · {zh ? tp.stage_label : tp.stage_label_en}</span>}
+                    {tp.node_count > 0 && <span className="tpl-chip">{tp.node_count} {zh ? '节点' : 'nodes'}</span>}
+                    <span className={'tpl-chip llm-' + llm.cls}>{llm.label}</span>
+                  </div>
+                  {tp.expected_route && (
+                    <div className="sc-route">{tp.expected_route}</div>
+                  )}
                 </button>
               )
             })}

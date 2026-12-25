@@ -22,7 +22,21 @@ export const TPL_ICON = {
   stock_screener: 'compass',
 }
 
-export const FEATURED_TPLS = ['oee_investigation', 'stock_invest_desk', 'llm_tool_loop', 'kb_rag']
+export const FEATURED_TPLS = ['sequential', 'llm_tool_loop', 'approval', 'oee_investigation']
+
+export function diffBadge(difficulty, zh) {
+  const d = String(difficulty || 'beginner').toLowerCase()
+  if (d === 'advanced') return { cls: 'adv', label: zh ? '实战' : 'Advanced' }
+  if (d === 'intermediate') return { cls: 'mid', label: zh ? '进阶' : 'Intermediate' }
+  return { cls: 'beg', label: zh ? '入门' : 'Beginner' }
+}
+
+export function llmBadge(usesRealLlm, zh) {
+  const m = String(usesRealLlm || 'no').toLowerCase()
+  if (m === 'yes') return { cls: 'yes', label: zh ? '调用模型' : 'Real LLM' }
+  if (m === 'optional') return { cls: 'opt', label: zh ? '可接真模型' : 'Mock / LLM' }
+  return { cls: 'no', label: zh ? '纯离线 Mock' : 'Offline Mock' }
+}
 
 export const ADV_CHEATS = [
   ['add_node', '{"cmd":"add_node","name":"n1","node":{"type":"transform","set":{"out":"hi {x}"}}}'],

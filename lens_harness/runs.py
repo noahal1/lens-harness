@@ -54,12 +54,37 @@ def apply_llm_mode(
             spec["nodes"] = dict(spec.get("nodes") or {})
             for _name, _n in list(spec["nodes"].items()):
                 if (isinstance(_n, dict) and _n.get("kind") == "llm"
-                        and _n.get("type") != "llm" and _name in real):
+                        and _name in real
+                        and (_n.get("type") != "llm" or real[_name].get("llm_map"))):
                     _n = dict(_n)
+                    if _n.get("type") == "map" or real[_name].get("llm_map"):
+                        # The map-shaped node (fan-out over items) never
+                        # becomes a plain llm node: keep its map config and
+                        # only swap the per-item body to a model call.
+                        _n.update({
+                            "type": "map",
+                            "llm": True,
+                            "system": real[_name].get("system") or _n.get("desc", ""),
+                            "over": real[_name].get("llm_map_over") or _n.get("over"),
+                            "into": real[_name].get("llm_map_into") or _n.get("into"),
+                        })
+                        for _drop in ("code", "fn", "role", "op"):
+                            _n.pop(_drop, None)
+                        spec["nodes"][_name] = _n
+                        continue
                     _n["type"] = "llm"
                     _n["system"] = real[_name].get("system") or _n.get("desc", "")
                     if real[_name].get("answer_channel"):
                         _n["answer_channel"] = real[_name]["answer_channel"]
+                    if real[_name].get("context"):
+                        _n["context"] = real[_name]["context"]
+                    # Fixed values the python mock used to write alongside the
+                    # model reply (e.g. reflection resets its counters here) and
+                    # counters the mock bumped on every call.
+                    if real[_name].get("extra"):
+                        _n["extra"] = dict(real[_name]["extra"])
+                    if real[_name].get("counters"):
+                        _n["counters"] = list(real[_name]["counters"])
                     for _drop in ("code", "fn", "role", "op"):
                         _n.pop(_drop, None)
                     spec["nodes"][_name] = _n
@@ -68,6 +93,40 @@ def apply_llm_mode(
 
 def _llm_spec(provider: str | None, model: str | None) -> str | None:
     return f"{provider}:{model}" if provider else None
+
+
+def _ensure_llm_channels(spec: dict[str, Any]) -> dict[str, Any]:
+    """Declare the standard LLM channels when the spec's llm nodes write them.
+
+    A template written before llm nodes existed (stock_screener, stock_invest_desk,
+    oee_flow) can still contain llm-labelled python mocks; when ``real_llm``
+    promotes one to a real llm node, or when a user adds a real llm node on the
+    canvas, the node writes ``messages`` / ``steps`` / ``answer`` / ``stop_reason``.
+    ``stop_reason`` is reserved in the kernel, the other three must be declared —
+    declare exactly the ones the spec's llm nodes will write so the run does
+    not fail with "node wrote unknown channel". Idempotent: a spec that already
+    declares them is returned unchanged.
+    """
+    declared = spec.get("state")
+    if not isinstance(declared, dict):
+        return spec
+    llm_nodes = [c for c in (spec.get("nodes") or {}).values()
+                 if isinstance(c, dict) and c.get("type") == "llm"]
+    if not llm_nodes:
+        return spec
+    out = dict(declared)
+    # Any llm node reads the conversation (llm_meta.messages_sent) and writes
+    # its assistant turn into `messages`.
+    out.setdefault("messages", ["list[dict]", "add"])
+    # `steps` is written unconditionally by make_llm_node (tool budget).
+    out.setdefault("steps", "int")
+    # `answer` only matters when a node uses the default answer_channel.
+    if any(not c.get("answer_channel") for c in llm_nodes):
+        out.setdefault("answer", "str")
+    if out != declared:
+        spec = dict(spec)
+        spec["state"] = out
+    return spec
 
 
 def run_spec(
@@ -89,6 +148,7 @@ def run_spec(
     ``<trace_dir>/<run_id>.jsonl``; sub-graph traces share the directory.
     """
     spec = apply_llm_mode(spec, provider=provider, key=key, real_llm=real_llm)
+    spec = _ensure_llm_channels(spec)
     inputs = plugin_registry().dispatch_hook("pre_run", dict(inputs))
     graph = dsl.build_graph(spec, llm_spec=_llm_spec(provider, model),
                             spec_dir=spec_dir_override or SPEC_DIR,
@@ -122,6 +182,7 @@ def resume_spec(
     spec_dir_override: str | None = None,
 ) -> tuple[RunResult, str, dict[str, Any]]:
     """Resume an interrupted run from a checkpoint. Same returns as run_spec."""
+    spec = _ensure_llm_channels(spec)
     store = CheckpointStore(os.path.join(trace_dir, "checkpoints"))
     ckpt = store.load(checkpoint_id)
     if ckpt is None:
@@ -161,6 +222,7 @@ def fork_spec(
 ) -> tuple[RunResult, str, dict[str, Any]]:
     """Time-travel fork from any historical checkpoint into a new branch trace."""
     spec = apply_llm_mode(spec, provider=provider, key=key, real_llm=real_llm)
+    spec = _ensure_llm_channels(spec)
     store = CheckpointStore(os.path.join(trace_dir, "checkpoints"))
     ckpt = store.load(checkpoint_id)
     if ckpt is None:

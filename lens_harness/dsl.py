@@ -532,7 +532,8 @@ def _no_progress_stop(messages: list[dict[str, Any]], *,
 
 
 def _stop_patch(reason: str, state: dict[str, Any], steps: int,
-                answer_channel: str) -> dict[str, Any]:
+                answer_channel: str, *, node: str = "",
+                speaker: str | None = None) -> dict[str, Any]:
     """Patch for a forced stop: a FINAL message, the reason, and the step count."""
     current = state.get(answer_channel) or ""
     if reason == STOP_REPEATED_TOOL_CALL and current:
@@ -540,8 +541,13 @@ def _stop_patch(reason: str, state: dict[str, Any], steps: int,
         # stand in as the answer; keep the results that did run, drop the rest.
         current = strip_tool_lines(current)
     final = current or _STOP_DEFAULTS.get(reason, reason)
+    final_msg: dict[str, Any] = {"role": "assistant", "content": f"FINAL: {final}"}
+    if node:
+        final_msg["node"] = node
+    if speaker:
+        final_msg["speaker"] = speaker
     patch: dict[str, Any] = {
-        "messages": [{"role": "assistant", "content": f"FINAL: {final}"}],
+        "messages": [final_msg],
         "steps": steps + 1,
         "stop_reason": reason,
     }
@@ -581,7 +587,12 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                   answer_channel: str = "answer",
                   tool_mode: str = "text",
                   tool_schemas: list[dict[str, Any]] | None = None,
-                  failure_budget: int | None = None) -> Callable:
+                  failure_budget: int | None = None,
+                  single_turn: bool = False,
+                  speaker: str | None = None,
+                  context: str = "",
+                  extra: dict[str, Any] | None = None,
+                  counters: list[str] | None = None) -> Callable:
     """One LLM turn: render system + history, complete, append the reply.
 
     Supports ``tool_mode='text'`` (default ``TOOL: name | arg`` protocol) and
@@ -589,6 +600,18 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
     Before calling the model it checks the tool history for no progress
     (repeated call cycle, consecutive failures over ``failure_budget``) and
     the ``max_steps`` cap, writing the reason to ``stop_reason``.
+
+    ``single_turn=True`` is a plain conversational LLM node (no tool loop):
+    ``max_steps`` and the no-progress checks belong to tool loops only, so
+    this node always makes exactly one model call per visit, always writes
+    its reply to ``answer_channel`` (a later turn must replace an earlier
+    one), and never writes a terminal ``stop_reason``.
+
+    ``speaker`` tags the assistant message (``speaker`` field, also sent as
+    the OpenAI ``name``) so a multi-agent conversation can tell who said what.
+    ``context`` is a ``{channel}`` template rendered from the current state
+    and appended as a user turn before the call — how a node that is not the
+    first turn (a rewrite, a summarizer) gets the channels it must read.
     """
     import inspect as _inspect
 
@@ -600,27 +623,41 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
     def llm_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
         steps = state.get("steps", 0)
         messages_state = state.get("messages", [])
-        if state.get("stop_reason") in TERMINAL_STOP_REASONS:
-            # The loop already recorded why it ended. Do not call the model
-            # again, but keep emitting the FINAL message: a graph with a
-            # custom edge (e.g. the debate template, which counts assistant
-            # turns instead of using cond_tool_call) must still make progress
-            # on every visit or it would spin until max_supersteps.
-            return _stop_patch(state["stop_reason"], state, steps, answer_channel)
-        budget = (failure_budget if failure_budget is not None
-                  else default_failure_budget(max_steps))
-        stop = _no_progress_stop(messages_state, failure_budget=budget)
-        if stop is not None:
-            return _stop_patch(stop, state, steps, answer_channel)
-        if steps >= max_steps:
-            return _stop_patch(STOP_MAX_STEPS, state, steps, answer_channel)
+        node_name = str(getattr(ctx, "node", "") or "llm_node")
+        # Tool-loop budget is per NODE: count only the assistant turns this
+        # node produced, so two plain agents sharing `messages` (a debate)
+        # never exhaust each other's max_steps. Messages written before this
+        # tagging existed carry no "node" key and fall back to the old global
+        # count so an old checkpoint keeps its semantics.
+        asst = [m for m in messages_state if m.get("role") == "assistant"]
+        if any("node" in m for m in asst):
+            local_steps = sum(1 for m in asst if m.get("node") == node_name)
+        else:
+            local_steps = len(asst)
+        if not single_turn:
+            if state.get("stop_reason") in TERMINAL_STOP_REASONS:
+                # The loop already recorded why it ended. Do not call the model
+                # again, but keep emitting the FINAL message: a graph with a
+                # custom edge must still make progress on every visit or it
+                # would spin until max_supersteps.
+                return _stop_patch(state["stop_reason"], state, steps,
+                                   answer_channel, node=node_name, speaker=speaker)
+            budget = (failure_budget if failure_budget is not None
+                      else default_failure_budget(max_steps))
+            stop = _no_progress_stop(messages_state, failure_budget=budget)
+            if stop is not None:
+                return _stop_patch(stop, state, steps, answer_channel,
+                                   node=node_name, speaker=speaker)
+            if local_steps >= max_steps:
+                return _stop_patch(STOP_MAX_STEPS, state, steps, answer_channel,
+                                   node=node_name, speaker=speaker)
         history = [
             Message(
                 m.get("role", "user"),
                 m.get("content", ""),
                 tool_calls=m.get("tool_calls"),
                 tool_call_id=m.get("tool_call_id"),
-                name=m.get("name"),
+                name=m.get("speaker") or m.get("name"),
             )
             for m in messages_state
         ]
@@ -628,12 +665,25 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             # The user's question lives in its own channel; surface it as the
             # first user turn, or the model sees an empty conversation and
             # answers "please provide a question".
-            q = state.get("question") or state.get("input") or state.get("x")
+            q = (state.get("question") or state.get("input")
+                 or state.get("goal") or state.get("x"))
             if q:
-                history.append(Message("user", str(q)))
+                history.insert(0, Message("user", str(q)))
+        if context:
+            def _sub_ctx(m: "re.Match[str]") -> str:
+                name = m.group(1)
+                if name not in state:
+                    raise SpecError(
+                        f"llm node {node_name!r}: context template references "
+                        f"{{{name}}}, which is not a declared channel")
+                return str(state[name])
+            rendered_ctx = _TEMPLATE_RE.sub(_sub_ctx, context).strip()
+            if rendered_ctx:
+                history.append(Message("user", rendered_ctx))
         if system:
             history.insert(0, Message("system", system))
-        if tool_mode == "native" and tool_schemas and _accepts_tools:
+        if (not single_turn and tool_mode == "native" and tool_schemas
+                and _accepts_tools):
             response = llm.complete(history, on_token=ctx.emit_token, tools=tool_schemas)
         else:
             response = llm.complete(history, on_token=ctx.emit_token)
@@ -655,13 +705,32 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             if tcalls:
                 llm_info["tool_calls"] = tcalls
             ctx.meta["llm"] = llm_info
-        asst_msg: dict[str, Any] = {"role": "assistant", "content": response.text}
+        asst_msg: dict[str, Any] = {"role": "assistant", "content": response.text,
+                                    "node": node_name}
+        if speaker:
+            asst_msg["speaker"] = speaker
         if tcalls:
             asst_msg["tool_calls"] = tcalls
         patch: dict[str, Any] = {
             "messages": [asst_msg],
             "steps": steps + 1,
         }
+        if single_turn:
+            # A plain LLM node is ONE turn per visit: no tool loop, so no
+            # max_steps/no-progress stop_reason. Its reply is the node's
+            # answer and always overwrites its answer_channel — a debate
+            # speaker must keep its latest argument, not the first one.
+            final_text = parse_final(response.text)
+            patch[answer_channel] = (final_text if final_text is not None
+                                     else response.text)
+            if extra:
+                # Fixed values a template node wrote alongside its mock reply
+                # (reflection's first draft resets its counters here).
+                for _k, _v in extra.items():
+                    patch[_k] = dict(_v) if isinstance(_v, (dict, list)) else _v
+            for _c in counters or ():
+                patch[_c] = (state.get(_c, 0) if isinstance(state.get(_c, 0), int) else 0) + 1
+            return patch
         has_tool_call = bool(tcalls) or bool(parse_tool_calls(response.text))
         if not has_tool_call:
             # The model answered directly. A FINAL: line is the explicit answer
@@ -950,6 +1019,54 @@ def make_map_node(path: str, fn: Callable, *, over: str, into: str) -> Callable:
     return map_node
 
 
+def make_llm_map_node(path: str, llm: Any, *, system: str,
+                      over: str, into: str) -> Callable:
+    """Fan-out that calls the model once per item (``map`` + LLM).
+
+    The deterministic ``map`` node applies a pure Python function to each item;
+    this is the same fan-out shape where the per-item work is a model call —
+    a real-model map-reduce template must not pretend ``item.upper()`` is
+    analysis. Each item gets its own fresh conversation (system + the item),
+    so items cannot leak context into each other; the collected replies land
+    in ``into`` exactly like the plain map node.
+    """
+
+    def llm_map_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
+        items = state.get(over)
+        if items is None:
+            raise SpecError(f"{path}: channel {over!r} has no value yet")
+        if not isinstance(items, list):
+            raise SpecError(f"{path}: channel {over!r} must be a list, "
+                            f"got {type(items).__name__}")
+        replies: list[str] = []
+        calls: list[dict[str, Any]] = []
+        for item in items:
+            history = [Message("system", system),
+                       Message("user", str(item))]
+            response = llm.complete(history, on_token=ctx.emit_token)
+            text = str(getattr(response, "text", "") or "").strip()
+            replies.append(text)
+            calls.append({
+                "item": str(item),
+                "reply": text[:300],
+                "model": str(getattr(response, "model", "") or ""),
+            })
+        if hasattr(ctx, "meta") and isinstance(ctx.meta, dict):
+            last = calls[-1] if calls else {}
+            ctx.meta["llm"] = {
+                "model": last.get("model") or "unknown",
+                "source": "real",
+                "tool_mode": "map",
+                "usage": {},
+                "item_count": len(items),
+                "calls": calls,
+            }
+        return {into: replies}
+
+    llm_map_node.__name__ = "llm_map_node"
+    return llm_map_node
+
+
 def make_subgraph_node(path: str, sub_graph: Any, *, inputs: dict[str, str],
                        outputs: dict[str, str],
                        record_run_channel: str | None = None,
@@ -1078,13 +1195,16 @@ def _parse_layout(raw: Any, nodes: dict[str, Any]) -> dict[str, list[float]]:
 
 def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 spec_dir: str | None = None,
-                trace_dir: str = "traces") -> StateGraph:
+                trace_dir: str = "traces",
+                llm: Any = None) -> StateGraph:
     """Compile a spec dict into a ``StateGraph`` — ordinary kernel path after.
 
     ``spec_dir`` resolves subgraph spec paths (relative to the parent spec's
     directory); ``run_spec`` sets it automatically. ``trace_dir`` is where
     sub-graph traces and checkpoints land; runners pass their trace directory
     so sub-graph traces sit beside the parent's without touching module state.
+    ``llm`` injects a ready LLM instance (tests pass a counting fake here);
+    when omitted the spec's ``llm`` section / ``llm_spec`` builds one as usual.
     """
     if not isinstance(spec, dict):
         raise SpecError("spec must be a JSON object")
@@ -1096,7 +1216,9 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
 
     tools = _tool_table(spec)
     llm_cfg = spec.get("llm") or {}
-    if llm_spec:
+    if llm is not None:
+        pass
+    elif llm_spec:
         llm = load_llm(llm_spec)
     elif llm_cfg.get("replies") or llm_cfg.get("script") or "default" in llm_cfg:
         # An inline mock script: deterministic, offline, trace-reproducible —
@@ -1136,7 +1258,30 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 raise _err(f"{path}.tool_mode",
                            f"unknown tool_mode {tool_mode!r}; have 'text' or 'native'")
             system = str(cfg.get("system", ""))
-            if tools and tool_mode == "text":
+            context = str(cfg.get("context", ""))
+            if context:
+                # Compile-time check: every {channel} a node injects must be
+                # declared, so a typo fails at validate_spec instead of as a
+                # node_error after the model was already called.
+                declared = spec.get("state") or {}
+                for _ref in _TEMPLATE_RE.findall(context):
+                    if _ref not in declared:
+                        raise _err(f"{path}.context",
+                                   f"context template references {{{_ref}}}, "
+                                   f"which is not a declared channel")
+            # A node that declares NO tool_loop consumer is a plain
+            # conversational turn (debate speaker, rewrite, summarizer): it
+            # never runs a tool loop, so max_steps / no-progress semantics do
+            # not apply and it must not accumulate a tool-loop budget.
+            tool_loop_nodes = [
+                n for n, c in nodes.items()
+                if isinstance(c, dict) and c.get("type") == "tool_loop"
+            ]
+            single_turn = bool(cfg.get("single_turn", not tool_loop_nodes))
+            speaker = cfg.get("speaker")
+            if speaker is not None:
+                speaker = str(speaker)
+            if tools and tool_mode == "text" and not single_turn:
                 # tell the model which tools exist and how to call them, or it
                 # guesses "tools are not available in this environment"
                 listing = "; ".join(sorted(tools))
@@ -1153,11 +1298,21 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                                "failure_budget must be a positive integer")
             answer_channel = str(cfg.get("answer_channel", "answer"))
             schemas = _openai_tool_schemas(tools) if (tools and tool_mode == "native") else None
+            extra = cfg.get("extra")
+            if extra is not None and not isinstance(extra, dict):
+                raise _err(f"{path}.extra", "extra must be a mapping of channel -> value")
+            counters = cfg.get("counters")
+            if counters is not None:
+                if not isinstance(counters, list) or not all(
+                        isinstance(c, str) and c for c in counters):
+                    raise _err(f"{path}.counters", "counters must be a list of channel names")
             graph.add_node(node_name, make_llm_node(
                 llm, system=system, max_steps=max_steps,
                 answer_channel=answer_channel,
                 tool_mode=tool_mode, tool_schemas=schemas,
                 failure_budget=failure_budget,
+                single_turn=single_turn, speaker=speaker, context=context,
+                extra=extra, counters=counters,
             ), **_kw)
         elif ntype == "tool_loop":
             graph.add_node(
@@ -1199,23 +1354,34 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
         elif ntype == "map":
             ref, map_code = cfg.get("fn"), cfg.get("code")
             over, into = cfg.get("over"), cfg.get("into")
-            if not ref and map_code is None:
+            llm_map = bool(cfg.get("llm"))
+            if not ref and map_code is None and not llm_map:
                 raise _err(f"{path}.fn",
-                           "map needs fn: 'module:func(item) -> item' or code: 'return ...'")
+                           "map needs fn: 'module:func(item) -> item', code: 'return ...', "
+                           "or llm: true with system")
             if ref and map_code is not None:
                 raise _err(f"{path}.fn", "map node takes fn OR code, not both")
             if not over or not into:
                 raise _err(f"{path}.over/.into", "map needs over (list channel) and into (result channel)")
             if over not in spec.get("state", {}) or into not in spec.get("state", {}):
                 raise _err(path, "over and into must be declared channels")
-            if map_code is not None:
+            if llm_map:
+                if not str(cfg.get("system", "")).strip():
+                    raise _err(f"{path}.system",
+                               "an llm map node needs a system prompt")
+                graph.add_node(node_name, make_llm_map_node(
+                    path, llm, system=str(cfg["system"]),
+                    over=str(over), into=str(into)), **_kw)
+            elif map_code is not None:
                 # inline map code runs per item: compile a one-arg function
                 src = str(map_code).strip()
                 fn = _compile_map_item_code(f"{path}.code", src)
+                graph.add_node(node_name, make_map_node(
+                    path, fn, over=str(over), into=str(into)), **_kw)
             else:
                 fn = _resolve_ref(str(ref), f"{path}.fn")
-            graph.add_node(node_name, make_map_node(
-                path, fn, over=str(over), into=str(into)), **_kw)
+                graph.add_node(node_name, make_map_node(
+                    path, fn, over=str(over), into=str(into)), **_kw)
         elif ntype == "memory":
             read = cfg.get("read") or None
             write = cfg.get("write") or None

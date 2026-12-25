@@ -584,6 +584,31 @@ class StudioTestCase(unittest.TestCase):
         self.assertEqual(main(["eval", spec_p, pass_p, "--trace-dir", self.s.trace_dir]), 0)
         self.assertEqual(main(["eval", spec_p, fail_p, "--trace-dir", self.s.trace_dir]), 1)
 
+    def test_templates_include_learning_path_and_card_metadata(self):
+        out = self.run_cmd(cmd="templates")
+        self.assertTrue(out["ok"])
+        lp = out.get("learning_path") or []
+        self.assertEqual([s["key"] for s in lp], ["basics", "tools", "approval", "multi_agent", "flagship"])
+        tpls = out["templates"]
+        for name, tp in tpls.items():
+            self.assertIn(tp["stage"], (1, 2, 3, 4, 5), f"{name} has valid stage")
+            self.assertTrue(tp.get("goal"), f"{name} has learning goal")
+            self.assertIn(tp.get("difficulty"), ("beginner", "intermediate", "advanced"), name)
+            self.assertGreater(tp.get("node_count", 0), 0, name)
+            self.assertIn(tp.get("uses_real_llm"), ("no", "optional", "yes"), name)
+            self.assertTrue(tp.get("expected_route"), f"{name} has expected_route")
+        # Specific stage checks matching the 5-stage path
+        self.assertEqual(tpls["sequential"]["stage"], 1)
+        self.assertEqual(tpls["llm_tool_loop"]["stage"], 2)
+        self.assertEqual(tpls["approval"]["stage"], 3)
+        self.assertEqual(tpls["supervisor"]["stage"], 4)
+        self.assertEqual(tpls["oee_investigation"]["stage"], 5)
+        self.assertEqual(tpls["oee_investigation"]["node_count"], 10)
+        # Studio init still strips learning metadata cleanly from self.spec
+        self.assertTrue(self.run_cmd(cmd="init", template="oee_investigation")["ok"])
+        for meta_k in ("goal", "difficulty", "expected_route", "uses_real_llm", "stage"):
+            self.assertNotIn(meta_k, self.s.spec)
+
 
 if __name__ == "__main__":
     import os as _os

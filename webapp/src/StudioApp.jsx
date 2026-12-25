@@ -33,6 +33,8 @@ export default function StudioApp() {
   const [messages, setMessages] = useState([])
   const [decision, setDecision] = useState(null)
   const [tpls, setTpls] = useState([])
+  const [learningPath, setLearningPath] = useState([])
+  const [activeStage, setActiveStage] = useState(0)
   const [tplQuery, setTplQuery] = useState('')
   const [curTplName, setCurTplName] = useState(null)
   const [curSpec, setCurSpec] = useState(null)
@@ -135,6 +137,7 @@ export default function StudioApp() {
     try {
       const res = await api({ cmd: 'templates' })
       setTpls(Object.entries(res.templates || {}).map(([name, tp]) => ({ name, ...tp })))
+      if (Array.isArray(res.learning_path)) setLearningPath(res.learning_path)
     } catch (e) { /* templates listing failed: sidebar stays empty */ }
   }, [])
 
@@ -361,13 +364,25 @@ export default function StudioApp() {
   }
 
   const savedOrchs = tpls.filter((tp) => tp.saved)
+  const builtinOrchs = tpls.filter((tp) => !tp.saved)
   const qLower = tplQuery.trim().toLowerCase()
-  const filteredBuiltin = tpls.filter((tp) => {
-    if (tp.saved) return false
-    if (!qLower) return true
-    const hay = [tp.name, tp.cat, tp.desc, tp.desc_en].filter(Boolean).join(' ').toLowerCase()
-    return hay.includes(qLower)
-  })
+  const filteredBuiltin = builtinOrchs
+    .filter((tp) => {
+      if (activeStage > 0 && Number(tp.stage || 0) !== activeStage) return false
+      if (!qLower) return true
+      const hay = [
+        tp.name, tp.cat, tp.stage_label, tp.stage_label_en,
+        tp.goal, tp.goal_en, tp.desc, tp.desc_en, tp.expected_route, tp.difficulty,
+      ].filter(Boolean).join(' ').toLowerCase()
+      return hay.includes(qLower)
+    })
+    .sort((a, b) => {
+      const sa = Number(a.stage || 99), sb = Number(b.stage || 99)
+      if (sa !== sb) return sa - sb
+      const oa = Number(a.stage_order || 99), ob = Number(b.stage_order || 99)
+      if (oa !== ob) return oa - ob
+      return String(a.name).localeCompare(String(b.name))
+    })
   const featuredTpls = FEATURED_TPLS
     .map((nm) => tpls.find((tp) => tp.name === nm))
     .filter(Boolean)
@@ -623,6 +638,10 @@ export default function StudioApp() {
           zh={zh}
           tplQuery={tplQuery}
           setTplQuery={setTplQuery}
+          learningPath={learningPath}
+          activeStage={activeStage}
+          setActiveStage={setActiveStage}
+          totalBuiltinCount={builtinOrchs.length}
           filteredBuiltin={filteredBuiltin}
           savedOrchs={savedOrchs}
           curTplName={curTplName}
@@ -646,7 +665,19 @@ export default function StudioApp() {
           >
             <div id="chat" ref={chatRef} className={messages.length === 0 ? 'is-empty' : ''}>
               {messages.length === 0
-                ? <WelcomeCanvas t={t} zh={zh} featuredTpls={featuredTpls} curTplName={curTplName} pickTemplate={pickTemplate} openBuilderEdit={openBuilderEdit} />
+                ? (
+                  <WelcomeCanvas
+                    t={t}
+                    zh={zh}
+                    learningPath={learningPath}
+                    allTemplates={builtinOrchs}
+                    featuredTpls={featuredTpls}
+                    curTplName={curTplName}
+                    pickTemplate={pickTemplate}
+                    setActiveStage={setActiveStage}
+                    openBuilderEdit={openBuilderEdit}
+                  />
+                )
                 : messages.map((m) => (
                   <Msg key={m.id} m={m} zh={zh} api={api} analyzeStockInDesk={analyzeStockInDesk} maybeLoadLens={maybeLoadLens} setLastTrace={setLastTrace} />
                 ))}

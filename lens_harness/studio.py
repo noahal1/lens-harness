@@ -41,7 +41,11 @@ NODE_TYPES = ("llm", "tool_loop", "interrupt", "python",
               "transform", "map", "subgraph")
 
 from .studio_plugins import PluginCommandsMixin
-from .studio_templates import TEMPLATES as _TEMPLATES
+from .studio_templates import (
+    LEARNING_PATH as _LEARNING_PATH,
+    TEMPLATES as _TEMPLATES,
+    template_card_meta as _template_card_meta,
+)
 
 
 class StudioSession(PluginCommandsMixin):
@@ -209,14 +213,21 @@ class StudioSession(PluginCommandsMixin):
         return self._ok(note)
 
     def _cmd_templates(self, payload: dict) -> dict:
-        """List built-in + active plugin + saved templates for the UI sidebar."""
+        """List built-in + active plugin + saved templates with learning-path metadata."""
         ov = self._load_overrides()
         all_tpls = self._all_templates()
-        listing = {name: {"desc": t.get("desc", ""), "desc_en": t.get("desc_en", ""),
-                          "cat": t.get("cat", ""), "input": t.get("input", {}),
-                          "plugin": t.get("_plugin"), "saved": False}
-                   for name, t in all_tpls.items()}
-        renamed_from = {o.get("name"): k for k, o in ov.items() if o.get("name")}
+        listing = {}
+        for name, t in all_tpls.items():
+            meta = _template_card_meta(name, t)
+            listing[name] = {
+                "desc": t.get("desc", ""),
+                "desc_en": t.get("desc_en", ""),
+                "cat": t.get("cat", ""),
+                "input": t.get("input", {}),
+                "plugin": t.get("_plugin"),
+                "saved": False,
+                **meta,
+            }
         for name, o in ov.items():
             if name in listing:
                 disp = {k: v for k, v in o.items() if v}
@@ -230,13 +241,25 @@ class StudioSession(PluginCommandsMixin):
                 try:
                     with open(os.path.join(d, fn), encoding="utf-8") as fh:
                         r = json.load(fh)
-                    listing[r["name"]] = {"desc": r.get("desc", ""),
-                                          "desc_en": r.get("desc", ""),
-                                          "input": r.get("input", {}), "saved": True}
+                    sp = r.get("spec") or {}
+                    meta = _template_card_meta(r["name"], sp)
+                    listing[r["name"]] = {
+                        "desc": r.get("desc", ""),
+                        "desc_en": r.get("desc", ""),
+                        "input": r.get("input", {}),
+                        "saved": True,
+                        **meta,
+                    }
                 except Exception:  # noqa: BLE001
                     continue
-        return {"ok": True, "templates": listing, "spec": self.spec,
-                "runs": self.runs, "cur": getattr(self, "cur_template", None)}
+        return {
+            "ok": True,
+            "templates": listing,
+            "learning_path": _LEARNING_PATH,
+            "spec": self.spec,
+            "runs": self.runs,
+            "cur": getattr(self, "cur_template", None),
+        }
 
     def _cmd_edit_template(self, payload: dict) -> dict:
         """Rename/relabel a BUILT-IN template's display fields: {name, set_name?,
@@ -546,6 +569,25 @@ class StudioSession(PluginCommandsMixin):
             written = set()
             for cfg in (spec.get("nodes") or {}).values():
                 written |= set(cfg.get("set") or {})
+            # An llm ``python`` mock (kind=llm) is replaced by a real llm node
+            # in real_llm mode, which always writes `messages`/`steps`/`answer`.
+            # A template whose only str input is a python mock (reflection's
+            # `write -> draft`) therefore declares no usable input channel for
+            # a bare chat string; map the text to the mock's own answer channel
+            # (the real_llm entry's answer_channel) when one exists.
+            mocks = {}
+            for name, cfg in (spec.get("nodes") or {}).items():
+                if isinstance(cfg, dict) and cfg.get("kind") == "llm":
+                    mocks[name] = cfg
+            real = spec.get("real_llm") or {}
+            for name in mocks:
+                ch = (real.get(name) or {}).get("answer_channel")
+                if ch and ch in declared:
+                    return {ch: inputs["question"]}
+            for name, cfg in mocks.items():
+                ch = cfg.get("answer_channel")
+                if ch and ch in declared:
+                    return {ch: inputs["question"]}
             def is_text_channel(c: str) -> bool:
                 # a str channel accepts chat text; list/add reducers would try
                 # to concatenate a string onto a list and crash the run
