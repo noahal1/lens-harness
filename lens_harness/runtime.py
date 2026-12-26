@@ -408,7 +408,13 @@ class Runtime:
         if status == STATUS_COMPLETE and state.values.get(INDETERMINATE_FLAG):
             status = STATUS_INCOMPLETE
             if not error:
-                error = "incomplete: a model turn produced an empty or near-empty reply"
+                _stop = str(state.values.get("stop_reason") or "")
+                if _stop in ("empty_reply", "near_empty_reply"):
+                    error = "incomplete: a model turn produced an empty or near-empty reply"
+                elif _stop:
+                    error = f"incomplete: forced stop ({_stop}) — the loop ended without an answer"
+                else:
+                    error = "incomplete: the run ended without a usable answer"
             if parent is not None and parent.status != status:
                 parent.status = status
                 self.store.put(parent)

@@ -734,6 +734,11 @@
   .mgrp.role-system .mgrp-role { color: var(--ink-3); background: rgba(233, 237, 243, 0.07); border: 1px solid var(--line); }
   .mgrp-spk { color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mgrp-cnt { font-family: var(--mono); font-size: 10px; color: var(--ink-3); }
+  .mgrp-seq {
+    font-family: var(--mono); font-size: 9.5px; font-weight: 600;
+    padding: 0 5px; border-radius: 3px; white-space: nowrap;
+    color: var(--accent); background: var(--accent-bg); border: 1px solid var(--accent-2);
+  }
   .mgrp-new {
     margin-left: auto; font-family: var(--mono); font-size: 9.5px; font-weight: 700;
     padding: 1px 6px; border-radius: 3px;
@@ -4006,11 +4011,18 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var label = base;
     if (role === "tool" && m.name) {
       label = base + " · " + m.name;
+    } else if (m && typeof m.speaker === "string" && m.speaker) {
+      // A speaker-tagged message (debate 正方 / 反方): the readable role label
+      // the llm node wrote on the message IS the speaker, not plain "assistant".
+      label = m.speaker;
     } else if (m && typeof m.content === "string") {
       var br = m.content.match(/^\[([^\]]{2,26})\]/);
       if (br) label = br[1];
     }
-    return { role: role, roleBadge: base, label: label, key: role + "::" + label };
+    var spk = { role: role, roleBadge: base, label: label,
+                speaker: (m && typeof m.speaker === "string" && m.speaker) || "",
+                key: role + "::" + label };
+    return spk;
   }
 
   function renderMsgBody(m) {
@@ -4050,10 +4062,17 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var newFromIdx = typeof opts.newFromIdx === "number" ? opts.newFromIdx : Infinity;
     var truncNotes = [];
     var items = [];
+    // speechOffset: how many speaker-tagged messages came before this slice
+    // (the diff pane only receives the newly added messages; the 发言序号 must
+    // still count from the start of the whole transcript).
+    var speechNo = typeof opts.speechOffset === "number" ? opts.speechOffset : 0;
     (arr || []).forEach(function (m, idx) {
       if (typeof m === "string") { truncNotes.push(m); return; }
       if (!m || typeof m !== "object") return;
-      items.push({ msg: m, idx: idx, isNew: allNew || idx >= newFromIdx });
+      // A speaker-tagged message (debate) gets a 1-based 发言序号 over the
+      // whole list, so "第 N 次发言" counts speeches, not rounds: 4 轮 = 8 次发言.
+      var sn = (typeof m.speaker === "string" && m.speaker) ? ++speechNo : 0;
+      items.push({ msg: m, idx: idx, isNew: allNew || idx >= newFromIdx, seqNo: sn });
     });
     if (!items.length) return "";
 
@@ -4073,12 +4092,19 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         var cnt = g.entries.length > 1 ? '<span class="mgrp-cnt">×' + g.entries.length + '</span>' : "";
         var newTag = g.hasNew ? '<span class="mgrp-new">' + (zh ? "+新增" : "+NEW") + '</span>' : "";
         var spkName = g.spk.label !== g.spk.roleBadge ? '<span class="mgrp-spk">' + esc(g.spk.label) + '</span>' : "";
+        var seqTag = "";
+        if (g.entries.length === 1 && g.entries[0].seqNo) {
+          // 发言序号: the reader sees "#1 正方 · #2 反方 ..." instead of
+          // counting rounds by hand.
+          seqTag = '<span class="mgrp-seq">' + (zh ? "第 " : "#") + g.entries[0].seqNo +
+                   (zh ? " 次发言" : "") + '</span>';
+        }
         var rows = g.entries.map(function (it) {
           return '<div class="mgrp-item' + (it.isNew ? " is-new" : "") + '">' + renderMsgBody(it.msg) + '</div>';
         }).join("");
         return '<div class="mgrp role-' + esc(g.spk.role) + (g.hasNew ? " has-new" : "") + '">' +
           '<div class="mgrp-h"><span class="mgrp-role">' + esc(g.spk.roleBadge) + '</span>' +
-          spkName + cnt + newTag + '</div>' +
+          spkName + seqTag + cnt + newTag + '</div>' +
           '<div class="mgrp-items">' + rows + '</div></div>';
       }).join("");
     }
@@ -4443,7 +4469,15 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         }
         var cleanAdded = addedMsgs.filter(function (m) { return m && typeof m === "object"; });
         deltaStat = "+" + cleanAdded.length + (zh ? " 条新消息" : " msg(s)");
-        bodyHtml = renderGroupedMessages(cleanAdded, { allNew: true });
+        // 发言序号 continues from the whole transcript: count the speaker-
+        // tagged messages that were already there (d.before) as the offset.
+        var spkBefore = 0;
+        if (Array.isArray(d.before)) {
+          d.before.forEach(function (m) {
+            if (m && typeof m === "object" && typeof m.speaker === "string" && m.speaker) spkBefore++;
+          });
+        }
+        bodyHtml = renderGroupedMessages(cleanAdded, { allNew: true, speechOffset: spkBefore });
 
       /* 2) Other array channels (log, results, tools_used, ...): ONLY newly added items */
       } else if (Array.isArray(d.after) && (red === "add" || red === "add_unique" ||
@@ -4550,6 +4584,10 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
           '<span class="llm-src ' + esc(lm.source || "mock") + '">' + esc(lm.source || "mock") + '</span>' +
           (lm.tool_mode === "native" ? '<span class="llm-src cached">native tools</span>' : '') +
           '<span class="llm-model">' + esc(lm.model || "mock") + '</span>' +
+          (lm.max_tokens !== undefined && lm.max_tokens !== null
+            ? '<span class="llm-src cached" title="' +
+              (tLang() === "zh" ? "本次调用的输出硬上限（max_tokens）" : "hard output cap for this call (max_tokens)") +
+              '">max_tokens ' + esc(lm.max_tokens) + '</span>' : '') +
           (tokParts.length ? '<span class="llm-tok">' + esc(tokParts.join(" · ")) + '</span>' : '') +
           '</div>';
         if (lm.tool_calls && lm.tool_calls.length) {

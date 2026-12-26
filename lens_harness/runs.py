@@ -68,7 +68,8 @@ def apply_llm_mode(
                 _needs_apply = bool(
                     real[_name].get("speaker_labels")
                     or real[_name].get("role_prompt")
-                    or real[_name].get("min_reply_chars") is not None)
+                    or real[_name].get("min_reply_chars") is not None
+                    or real[_name].get("max_tokens") is not None)
                 if _is_llm and (_n.get("type") != "llm"
                                 or real[_name].get("llm_map") or _needs_apply):
                     _n = dict(_n)
@@ -127,6 +128,8 @@ def apply_llm_mode(
                     # Near-empty replies ("#辩论#", "...") count as invalid.
                     if real[_name].get("min_reply_chars") is not None:
                         _n["min_reply_chars"] = int(real[_name]["min_reply_chars"])
+                    if real[_name].get("max_tokens") is not None:
+                        _n["max_tokens"] = int(real[_name]["max_tokens"])
                     for _drop in ("code", "fn", "role", "op"):
                         _n.pop(_drop, None)
                     spec["nodes"][_name] = _n
@@ -177,6 +180,27 @@ def _postprocess_json(spec: dict[str, Any]) -> dict[str, Any]:
             }
         nodes[name] = cfg
     out["nodes"] = nodes
+    return out
+
+
+def _fast_forward_inline_mock(spec: dict[str, Any], steps: int) -> dict[str, Any]:
+    """Advance an inline mock's FIFO ``replies`` cursor by *steps* llm visits.
+
+    A fork resumes the graph from a checkpoint's state, but ``build_graph``
+    builds a brand-new ``MockLLM`` whose ``replies`` list starts at index 0.
+    Replaying the already-consumed replies would re-ask the same question
+    (e.g. the same TOOL call) and trip the repeated-tool-round guard. Since
+    ``steps`` counts the llm visits already made, dropping the first *steps*
+    replies lets the branch continue exactly where the checkpoint left off.
+    """
+    if steps <= 0:
+        return spec
+    llm_cfg = spec.get("llm")
+    if not isinstance(llm_cfg, dict) or not llm_cfg.get("replies"):
+        return spec
+    replies = list(llm_cfg.get("replies") or [])
+    out = dict(spec)
+    out["llm"] = {**llm_cfg, "replies": replies[steps:]}
     return out
 
 
@@ -330,6 +354,9 @@ def fork_spec(
     ckpt = store.load(checkpoint_id)
     if ckpt is None:
         raise FileNotFoundError(f"找不到检查点 {checkpoint_id}")
+    _steps = ckpt.state.get("steps") if isinstance(ckpt.state, dict) else None
+    if isinstance(_steps, int) and not isinstance(_steps, bool):
+        spec = _fast_forward_inline_mock(spec, _steps)
     graph = dsl.build_graph(spec, llm_spec=_llm_spec(provider, model),
                             spec_dir=spec_dir_override or SPEC_DIR,
                             trace_dir=trace_dir)

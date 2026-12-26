@@ -861,6 +861,26 @@ def test_page_handles_every_event_kind_the_kernel_can_emit():
         assert_true(f'"{kind}"' in html, f"page handles {kind}")
 
 
+@test
+def test_page_groups_debate_speeches_by_speaker_with_ordinal():
+    """A speaker-tagged message renders under its speaker, numbered.
+
+    The debate template writes ``speaker`` (正方 / 反方) on every assistant
+    message; before this the page read only role + "[prefix]" content, so all
+    8 speeches collapsed into one "assistant" group and you could not tell
+    who said what or count rounds from it. The page now reads ``m.speaker``
+    and shows a 1-based 发言序号 that continues across the diff slice.
+    """
+    html = open(PAGE, encoding="utf-8").read()
+    assert_true("m.speaker" in html, "extractSpeaker reads the speaker field")
+    assert_true("mgrp-seq" in html, "speech ordinal badge exists")
+    assert_true("speechOffset" in html, "diff slice continues the 发言序号")
+    assert_true("次发言" in html, "the ordinal is labelled as 发言, not 轮")
+    # The hard output cap on an LLM node must be visible on the llm_meta card:
+    # "why did this reply stop at 200 tokens" should be answerable from the page.
+    assert_true("lm.max_tokens" in html, "llm_meta card shows the max_tokens cap")
+
+
 # --------------------------------------------------------------------------
 # CLI
 # --------------------------------------------------------------------------

@@ -586,6 +586,12 @@ def _stop_patch(reason: str, state: dict[str, Any], steps: int,
         "steps": steps + 1,
         "stop_reason": reason,
     }
+    # A forced stop (max_steps / repeated_tool_call / tool_failure_budget /
+    # tool_call_cycle / no_progress) means the loop gave up without an answer:
+    # the graph reaches END, but the run must not be shown as ``complete``.
+    # Sets the same flag the empty-reply path sets, so Runtime reports
+    # ``incomplete`` (with the stop_reason explained) instead of a fake success.
+    patch[INDETERMINATE_FLAG] = True
     if not state.get(answer_channel):
         patch[answer_channel] = final
     return patch
@@ -637,7 +643,8 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                   stop_reason: str | None = None,
                   speaker_labels: dict[str, str] | None = None,
                   min_reply_chars: int = 0,
-                  role_prompt: str = "") -> Callable:
+                  role_prompt: str = "",
+                  max_tokens: int | None = None) -> Callable:
     """One LLM turn: render system + history, complete, append the reply.
 
     Supports ``tool_mode='text'`` (default ``TOOL: name | arg`` protocol) and
@@ -657,6 +664,11 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
     ``context`` is a ``{channel}`` template rendered from the current state
     and appended as a user turn before the call — how a node that is not the
     first turn (a rewrite, a summarizer) gets the channels it must read.
+
+    ``max_tokens`` is the hard output cap sent to the model (``None`` = the
+    provider's own default). A prompt saying "80 字以内" is advice, not a
+    guarantee: a chatty model ignores it, so a short-turn node (debate
+    speaker, critic verdict, summary) needs this real limit too.
     """
     import inspect as _inspect
 
@@ -664,6 +676,24 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
         _accepts_tools = "tools" in _inspect.signature(llm.complete).parameters
     except (TypeError, ValueError):
         _accepts_tools = False
+    try:
+        _accepts_max_tokens = "max_tokens" in _inspect.signature(llm.complete).parameters
+    except (TypeError, ValueError):
+        _accepts_max_tokens = False
+
+    def _complete(request, stream, *, tools=None):
+        """Call llm.complete, passing only the kwargs the llm accepts.
+
+        A test stand-in (CountingLLM / SpyLLM) has ``complete(messages, *,
+        on_token=None, tools=None)``; sending it ``max_tokens`` would raise
+        TypeError, so the kwarg is gated on the signature like ``tools``.
+        """
+        _kw: dict[str, Any] = {"on_token": stream.feed}
+        if tools:
+            _kw["tools"] = tools
+        if max_tokens is not None and _accepts_max_tokens:
+            _kw["max_tokens"] = max_tokens
+        return llm.complete(request, **_kw)
 
     def llm_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
         steps = state.get("steps", 0)
@@ -802,9 +832,9 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
         stream = _CleanStream(ctx.emit_token)
         if (not single_turn and tool_mode == "native" and tool_schemas
                 and _accepts_tools):
-            response = llm.complete(request, on_token=stream.feed, tools=tool_schemas)
+            response = _complete(request, stream, tools=tool_schemas)
         else:
-            response = llm.complete(request, on_token=stream.feed)
+            response = _complete(request, stream)
         stream.flush()
         reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
         if retry_empty and not reply and not getattr(response, "tool_calls", None):
@@ -812,7 +842,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             # before giving up (the first attempt is still visible in the
             # trace and in the `attempt` count below).
             stream = _CleanStream(ctx.emit_token)
-            response = llm.complete(request, on_token=stream.feed)
+            response = _complete(request, stream)
             stream.flush()
             reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
         tcalls = list(getattr(response, "tool_calls", None) or [])
@@ -824,7 +854,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                           and not is_meaningful_text(reply))
         if retry_empty and near_empty:
             stream = _CleanStream(ctx.emit_token)
-            response = llm.complete(request, on_token=stream.feed)
+            response = _complete(request, stream)
             stream.flush()
             reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
             near_empty = bool(reply and not is_meaningful_text(reply))
@@ -843,6 +873,10 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                     for m in request[-20:]
                 ],
             }
+            if max_tokens is not None:
+                # The output cap actually sent to the model — the Lens shows
+                # it so "why did this reply stop at 200 tokens" is visible.
+                llm_info["max_tokens"] = int(max_tokens)
             if tcalls:
                 llm_info["tool_calls"] = tcalls
             ctx.meta["llm"] = llm_info
@@ -930,6 +964,10 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 patch["stop_reason"] = STOP_FINAL_ANSWER
             else:
                 patch["stop_reason"] = STOP_REPEATED_TOOL_CALL
+                # A repeat round without a usable FINAL is a forced stop: the
+                # loop gave up without an answer, so report incomplete (same
+                # rule as the other forced stops in _stop_patch).
+                patch[INDETERMINATE_FLAG] = True
         elif state.get("stop_reason") is not None:
             # A tool round means the loop continues: clear a stale reason (e.g.
             # an earlier ``final_answer``) so the run does not report it if a
@@ -1575,6 +1613,12 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                     or min_reply_chars < 0:
                 raise _err(f"{path}.min_reply_chars",
                            "min_reply_chars must be a non-negative integer")
+            max_tokens = cfg.get("max_tokens")
+            if max_tokens is not None:
+                if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) \
+                        or max_tokens < 1:
+                    raise _err(f"{path}.max_tokens",
+                               "max_tokens must be a positive integer")
             stop_on_unchanged = str(cfg.get("stop_on_unchanged", ""))
             if stop_on_unchanged and stop_on_unchanged not in declared:
                 raise _err(f"{path}.stop_on_unchanged",
@@ -1599,6 +1643,7 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
                 speaker_labels=speaker_labels,
                 role_prompt=role_prompt,
                 min_reply_chars=int(min_reply_chars),
+                max_tokens=int(max_tokens) if max_tokens is not None else None,
                 stop_reason=str(cfg.get("stop_reason") or "") or None,
             ), **_kw)
         elif ntype == "tool_loop":

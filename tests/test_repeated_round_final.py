@@ -101,7 +101,7 @@ class TestRepeatedRoundWithFinal(unittest.TestCase):
 
     def test_repeated_round_without_final_still_ends_repeated_tool_call(self):
         res, sink = _run([BOTH_TOOLS, BOTH_TOOLS])
-        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.status, "incomplete")
         self.assertEqual(res.state["stop_reason"], "repeated_tool_call")
         ends = [e for e in sink.events if e.kind == "run_end"]
         self.assertEqual(ends[0].data["stop_reason"], "repeated_tool_call")

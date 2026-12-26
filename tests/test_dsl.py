@@ -649,7 +649,7 @@ class TestToolProtocol(unittest.TestCase):
             max_steps=10,
         )
         # first round executes, second identical round ends the loop
-        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.status, "incomplete")
         self.assertLess(res.state["steps"], 10)
         self.assertEqual(res.supersteps, 3)  # agent, tools, agent(end)
         self.assertEqual(res.state["stop_reason"], "repeated_tool_call")
@@ -668,7 +668,7 @@ class TestToolProtocol(unittest.TestCase):
             {"calculator": "builtin:calculator"},
             max_steps=10,
         )
-        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.status, "incomplete")
         self.assertLess(res.supersteps, 10)
         self.assertEqual(res.state["stop_reason"], "repeated_tool_call")
         self.assertEqual(self._stop_reason_in_trace(sink), "repeated_tool_call")
@@ -684,7 +684,7 @@ class TestToolProtocol(unittest.TestCase):
             {"calculator": "builtin:calculator"},
             max_steps=10,
         )
-        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.status, "incomplete")
         self.assertLess(res.state["steps"], 10)
         # default budget for max_steps=10 is max(2, 10 // 2) = 5: the first 5
         # failing rounds run, the next visit stops before calling the model.
@@ -718,7 +718,8 @@ class TestToolProtocol(unittest.TestCase):
             {"calculator": "builtin:calculator"},
             max_steps=10, failure_budget=2,
         )
-        self.assertEqual(res.status, "complete")
+        # A forced stop is not a success: the run reports incomplete.
+        self.assertEqual(res.status, "incomplete")
         self.assertEqual(res.state["stop_reason"], "tool_failure_budget")
         self.assertEqual(res.state["steps"], 5)  # 4 tool rounds + stop turn
         results = [m["result"] for m in res.state["messages"] if m.get("role") == "tool"]
@@ -751,7 +752,7 @@ class TestToolProtocol(unittest.TestCase):
             {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
             max_steps=10,
         )
-        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.status, "incomplete")
         self.assertEqual(res.state["stop_reason"], "tool_call_cycle")
         self.assertLess(res.supersteps, 10)
         self.assertEqual(self._stop_reason_in_trace(sink), "tool_call_cycle")
@@ -766,7 +767,7 @@ class TestToolProtocol(unittest.TestCase):
             {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
             max_steps=10,
         )
-        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.status, "incomplete")
         self.assertEqual(res.state["stop_reason"], "tool_call_cycle")
         self.assertLess(res.supersteps, 10)
         self.assertEqual(self._stop_reason_in_trace(sink), "tool_call_cycle")
@@ -797,7 +798,7 @@ class TestToolProtocol(unittest.TestCase):
             {"calculator": "builtin:calculator"},
             max_steps=3,
         )
-        self.assertEqual(res.status, "complete")
+        self.assertEqual(res.status, "incomplete")
         self.assertEqual(res.state["stop_reason"], "max_steps")
         self.assertEqual(res.state["steps"], 4)
 
@@ -975,6 +976,127 @@ class TestLlmNodeIsolation(unittest.TestCase):
         self.assertEqual(roles[0], "system")
         self.assertIn("上一轮发言", " ".join(c for _, c in seen[0]))
         self.assertIn("远程办公", seen[0][-1][1])
+class TestLlmNodeMaxTokens(unittest.TestCase):
+    """max_tokens: a HARD output cap on an llm node.
+
+    A prompt saying "80 字以内" is advice a chatty model ignores (a debate
+    round really produced 1700-4500 completion tokens). The node config must
+    carry a real cap that is passed to llm.complete and recorded in
+    llm_meta — and it must not crash a test stand-in whose complete() has no
+    max_tokens kwarg.
+    """
+
+    def _spec(self, **node_over):
+        node = {"type": "llm", "single_turn": True}
+        node.update(node_over)
+        return {
+            "name": "cap",
+            "state": {"messages": ["list[dict]", "add"], "steps": "int",
+                      "answer": "str"},
+            "nodes": {"a": node},
+            "entry": "a",
+            "edges": {"a": "__end__"},
+        }
+
+    def _run(self, spec, llm):
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+        from lens_harness.runtime import RunConfig, Runtime
+
+        with TemporaryDirectory() as tmp:
+            sink = ListSink()
+            rt = Runtime(build_graph(spec, llm=llm).compile(),
+                         CheckpointStore(tmp), sink)
+            res = rt.invoke({"messages": [], "steps": 0, "answer": ""},
+                            RunConfig(thread_id="t"))
+        return res, sink
+
+    def test_max_tokens_is_passed_to_complete_and_recorded(self):
+        from lens_harness.llm import LLMResponse
+
+        got = {}
+
+        class SpyLLM:
+            def complete(self, messages, *, on_token=None, tools=None,
+                         max_tokens=None):
+                got["max_tokens"] = max_tokens
+                return LLMResponse(text="ok", model="mock", mocked=True)
+
+        res, sink = self._run(self._spec(max_tokens=200), SpyLLM())
+        self.assertEqual(res.status, "complete", res.error)
+        self.assertEqual(got.get("max_tokens"), 200)
+        llm_ends = [e.data["llm_meta"] for e in sink.events
+                    if e.kind == "node_end" and "llm_meta" in e.data]
+        self.assertEqual(llm_ends[0].get("max_tokens"), 200)
+
+    def test_no_max_tokens_means_no_kwarg(self):
+        """None = the provider default: an uncapped node sends no cap."""
+        from lens_harness.llm import LLMResponse
+
+        got = {}
+
+        class SpyLLM:
+            def complete(self, messages, *, on_token=None, tools=None,
+                         max_tokens=None):
+                got["max_tokens"] = max_tokens
+                return LLMResponse(text="ok", model="mock", mocked=True)
+
+        res, sink = self._run(self._spec(), SpyLLM())
+        self.assertEqual(res.status, "complete", res.error)
+        self.assertIsNone(got.get("max_tokens"))
+        llm_ends = [e.data["llm_meta"] for e in sink.events
+                    if e.kind == "node_end" and "llm_meta" in e.data]
+        self.assertNotIn("max_tokens", llm_ends[0])
+
+    def test_a_stand_in_without_the_kwarg_still_works(self):
+        """CountingLLM-shaped double: complete(...) without max_tokens must
+        not TypeError when the node sets a cap (signature-gated like tools)."""
+        from lens_harness.llm import LLMResponse
+
+        class NoKwargLLM:
+            def complete(self, messages, *, on_token=None, tools=None):
+                return LLMResponse(text="ok", model="mock", mocked=True)
+
+        res, _ = self._run(self._spec(max_tokens=50), NoKwargLLM())
+        self.assertEqual(res.status, "complete", res.error)
+        self.assertEqual(res.state["answer"], "ok")
+
+    def test_invalid_max_tokens_is_a_spec_error(self):
+        for bad in (0, -1, 1.5, "200", True):
+            with self.assertRaises(SpecError) as cm:
+                build_graph(self._spec(max_tokens=bad))
+            self.assertIn("max_tokens", str(cm.exception))
+            self.assertIn("positive integer", str(cm.exception))
+
+    def test_debate_template_speaker_carries_a_hard_cap(self):
+        from lens_harness.llm import LLMResponse
+        from lens_harness.runs import apply_llm_mode
+        from lens_harness.studio_templates import TEMPLATES
+
+        spec = apply_llm_mode(dict(TEMPLATES["debate"]), provider="openai",
+                              key=None, real_llm=True)
+        self.assertEqual(spec["nodes"]["speaker"].get("max_tokens"), 200)
+
+        seen_caps = []
+
+        class CapSpyLLM:
+            def complete(self, messages, *, on_token=None, tools=None,
+                         max_tokens=None):
+                seen_caps.append(max_tokens)
+                return LLMResponse(text="reply", model="mock", mocked=True)
+
+        from lens_harness.checkpoint import CheckpointStore
+        from lens_harness.events import ListSink
+        from lens_harness.runtime import RunConfig, Runtime
+
+        with TemporaryDirectory() as tmp:
+            rt = Runtime(build_graph(spec, llm=CapSpyLLM()).compile(),
+                         CheckpointStore(tmp), ListSink())
+            res = rt.invoke({"question": "远程办公", "messages": [],
+                             "steps": 0}, RunConfig(thread_id="t"))
+        self.assertEqual(res.status, "complete", res.error)
+        # 8 speeches + 1 summary; every speaker call is capped.
+        self.assertEqual(seen_caps[:8], [200] * 8)
 
 
 if __name__ == "__main__":

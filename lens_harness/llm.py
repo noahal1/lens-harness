@@ -139,6 +139,7 @@ class LLM(Protocol):
         *,
         on_token: Callable[[str], None] | None = None,
         tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> LLMResponse: ...
 
 
@@ -196,6 +197,7 @@ class MockLLM:
         *,
         on_token: Callable[[str], None] | None = None,
         tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> LLMResponse:
         self.calls.append(list(messages))
         prompt = "\n".join(m.content for m in messages)
@@ -233,10 +235,16 @@ class RecordingLLM:
         os.makedirs(cache_dir, exist_ok=True)
 
     @staticmethod
-    def _key(messages: list[Message], model: str, tools: list[dict[str, Any]] | None = None) -> str:
+    def _key(messages: list[Message], model: str,
+             tools: list[dict[str, Any]] | None = None,
+             max_tokens: int | None = None) -> str:
         body: dict[str, Any] = {"model": model, "messages": [m.to_dict() for m in messages]}
         if tools:
             body["tools"] = tools
+        if max_tokens is not None:
+            # A capped request is a different request: the replay cache must
+            # not return an uncapped (long) reply for it.
+            body["max_tokens"] = int(max_tokens)
         payload = json.dumps(body, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:24]
 
@@ -246,8 +254,9 @@ class RecordingLLM:
         *,
         on_token: Callable[[str], None] | None = None,
         tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> LLMResponse:
-        key = self._key(messages, self.name, tools=tools)
+        key = self._key(messages, self.name, tools=tools, max_tokens=max_tokens)
         path = os.path.join(self.cache_dir, f"{key}.json")
         if os.path.exists(path):
             with open(path, "r", encoding="utf-8") as fh:
@@ -272,6 +281,8 @@ class RecordingLLM:
         kwargs: dict[str, Any] = {"on_token": on_token}
         if tools:
             kwargs["tools"] = tools
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
         response = self.inner.complete(messages, **kwargs)
         with open(path, "w", encoding="utf-8") as fh:
             out: dict[str, Any] = {"text": response.text, "model": response.model}
@@ -316,6 +327,7 @@ class OpenAICompatibleLLM:
         *,
         on_token: Callable[[str], None] | None = None,
         tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
     ) -> LLMResponse:
         import urllib.request
 
@@ -324,6 +336,10 @@ class OpenAICompatibleLLM:
             "messages": [m.to_dict() for m in messages],
             "temperature": self.temperature,
         }
+        if max_tokens is not None:
+            # Hard output cap: a prompt-only "80 字以内" is advice a chatty
+            # model ignores; the API's max_tokens is the actual guarantee.
+            req_payload["max_tokens"] = int(max_tokens)
         if tools:
             req_payload["tools"] = tools
             req_payload["tool_choice"] = "auto"
