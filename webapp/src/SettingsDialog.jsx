@@ -33,7 +33,7 @@ export default function SettingsDialog({
   setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm, setCv, setCvForm, setPortfolio, setPortForm,
   setProvider, setModel, setLlmProvider, setLlmModel, setLlmKey, setLlmBaseUrl, setLlmStatus, setRealLlm,
   setToolName, setToolDesc, setToolCode, setToolStatus, setToolLibState, setSpecTools,
-  api, sendRaw, add, openPlugins, refreshTools, refreshTemplates, setSettingsOpen,
+  api, sendRaw, add, openPlugins, refreshTools, refreshTemplates, refreshChips, setSettingsOpen,
 }) {
   const mpShown = (mp.models || []).filter((m) => {
     if (mp.filter === 'free' && !mpIsFree(m)) return false
@@ -70,6 +70,7 @@ export default function SettingsDialog({
   const toggleRealLlm = async () => {
     const on = !realLlm
     const res = await api({ cmd: 'real_llm', on })
+    refreshChips(res)
     const msg = (res.messages || []).slice(-1)[0]
     if (res.ok !== false) setRealLlm(on)
     setLlmStatus({ text: (msg && msg.text) || (on ? 'real llm on' : 'mock'), ok: res.ok !== false })

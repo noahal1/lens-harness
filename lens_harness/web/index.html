@@ -799,6 +799,12 @@
     font-family: var(--mono); font-size: 11px; line-height: 1.5; word-break: break-word;
   }
   .diff-kv-row.mod { background: rgba(90, 185, 252, 0.08); border-left-color: #5ab9fc; }
+  .diff-kv-row.del, .diff-add-item.del { background: var(--bad-bg); border-left-color: var(--bad); }
+  .diff-kv-row.del .diff-kv-op, .diff-add-item.del .diff-add-plus { color: var(--bad); }
+  .diff-note { margin: 6px 0; font-size: 12px; color: var(--ink-2); }
+  .diff-kv-v, .diff-new-val { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .drow .dh { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .diff-kv-k { max-width: 42%; overflow-wrap: anywhere; }
   .diff-kv-op { font-weight: 700; flex: none; color: #34d399; }
   .diff-kv-row.mod .diff-kv-op { color: #5ab9fc; }
   .diff-kv-k { color: var(--accent-dark, #93d1ff); font-weight: 600; flex: none; }
@@ -2043,7 +2049,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       steps: {}, stepOrder: [], currentSuperstep: -1,
       nodeStatus: {}, visits: {}, running: {}, errored: {},
       tokens: {}, tokenDropped: {}, writes: {}, durations: {}, llmMeta: {}, nodeRuns: [],
-      state: null, diff: null, patches: null, changed: [], lastMerge: null,
+      state: null, diff: null, diffPresence: {}, patches: null, changed: [], lastMerge: null,
       edgeUse: {}, lastEdges: [],
       routes: [], cpById: {}, cpOrder: [], interrupts: [], errors: [], latestCp: null,
       lay: null, lastSeq: -1, nApplied: 0,
@@ -2120,6 +2126,13 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         break;
 
       case "state_merge":
+        vm.diffPresence = {};
+        Object.keys(d.diff || {}).forEach(function (channel) {
+          vm.diffPresence[channel] = {
+            before: vm.state ? Object.prototype.hasOwnProperty.call(vm.state, channel) : undefined,
+            after: d.state ? Object.prototype.hasOwnProperty.call(d.state, channel) : undefined
+          };
+        });
         vm.state = d.state || vm.state;
         vm.diff = d.diff || null;
         vm.patches = d.patches || {};
@@ -4015,6 +4028,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       // A speaker-tagged message (debate 正方 / 反方): the readable role label
       // the llm node wrote on the message IS the speaker, not plain "assistant".
       label = m.speaker;
+    } else if (m && typeof m.name === "string" && m.name) {
+      label = m.name;
     } else if (m && typeof m.content === "string") {
       var br = m.content.match(/^\[([^\]]{2,26})\]/);
       if (br) label = br[1];
@@ -4026,17 +4041,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   }
 
   function renderMsgBody(m) {
-    var zh = tLang() === "zh";
-    var raw = String((m && m.content) || "");
-    var bodyHtml = "";
-    if (raw.length > 260) {
-      bodyHtml = esc(raw.slice(0, 220)) + "…" +
-        '<details class="mgrp-more"><summary>' +
-        (zh ? "展开全文（" + raw.length + " 字）" : "Show full (" + raw.length + " chars)") +
-        '</summary><div class="mgrp-more-body">' + esc(raw) + '</div></details>';
-    } else if (raw) {
-      bodyHtml = esc(raw);
-    }
+    var content = m && m.content;
+    var raw = content === undefined || content === null ? "" : (typeof content === "string" ? content : pretty(content));
+    var bodyHtml = esc(raw);
     var tcHtml = "";
     if (m && m.tool_calls && m.tool_calls.length) {
       tcHtml = '<div class="tc-list">' + m.tool_calls.map(function (tc) {
@@ -4090,7 +4097,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       });
       return grps.map(function (g) {
         var cnt = g.entries.length > 1 ? '<span class="mgrp-cnt">×' + g.entries.length + '</span>' : "";
-        var newTag = g.hasNew ? '<span class="mgrp-new">' + (zh ? "+新增" : "+NEW") + '</span>' : "";
+        var newTag = opts.deltaOp ? '<span class="mgrp-new">' + esc(deltaLabel(opts.deltaOp)) + '</span>' : (g.hasNew ? '<span class="mgrp-new">' + (zh ? "+新增" : "+NEW") + '</span>' : "");
         var spkName = g.spk.label !== g.spk.roleBadge ? '<span class="mgrp-spk">' + esc(g.spk.label) + '</span>' : "";
         var seqTag = "";
         if (g.entries.length === 1 && g.entries[0].seqNo) {
@@ -4175,7 +4182,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         if (conds[ci].source === r.src && conds[ci].router === r.cond) { ce = conds[ci]; break; }
       }
       var selTxt = selArr.join(", ");
-      out.push('<div class="route-why' + (isCond ? " is-cond" : "") + '">');
+      out.push('<section class="route-why' + (isCond ? " is-cond" : "") + '" aria-label="' + (zh ? "路由决策" : "Route decision") + '">');
       out.push('<div class="rw-head">' +
         '<span class="rw-tag">' + (isCond ? (zh ? "为什么走这条边" : "Why this edge") : (zh ? "静态路由" : "Static edge")) + '</span>' +
         '<span class="rw-edge">' + esc(r.src) + ' → ' + esc(selTxt) + '</span>' +
@@ -4206,7 +4213,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
             }
           });
           if (ctxChips.length) {
-            out.push('<div class="rw-ctx"><span>' + (zh ? "本步触发状态：" : "Step state:") + '</span>' + ctxChips.slice(0, 5).join("") + '</div>');
+            out.push('<div class="rw-ctx"><span>' + (zh ? "本步状态（上下文，非因果证明）：" : "Step state (context, not causal evidence):") + '</span>' + ctxChips.join("") + '</div>');
           }
         }
 
@@ -4221,7 +4228,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
             var cProse = r.desc && r.desc[c] && r.desc[c] !== c && r.desc[c] !== tgtDisp ? String(r.desc[c]) : "";
             out.push('<span class="rw-cand ' + (picked ? "picked" : "missed") + '" title="' + esc(cProse || label) + '">' +
               (picked ? "✓ " : "✕ ") + esc(label) +
-              (cProse ? ' <span class="rw-cand-desc">· ' + esc(cProse.slice(0, 26)) + '</span>' : '') +
+              (cProse ? ' <span class="rw-cand-desc">· ' + esc(cProse) + '</span>' : '') +
               '</span>');
           });
           out.push('</div>');
@@ -4229,7 +4236,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       } else {
         out.push('<div class="rmeta">' + (zh ? "无条件分支，顺序流转至 " : "Unconditional transition to ") + '<b>' + esc(selTxt) + '</b></div>');
       }
-      out.push('</div>');
+      out.push('<details class="diff-raw"><summary>' + (zh ? "展开路由事件 JSON · seq " : "Expand route event JSON · seq ") + r.seq + '</summary><pre class="blk">' + colorize(pretty({ source: r.src, condition: r.cond, returned: r.ret, candidates: r.cands, selected: r.sel, descriptions: r.desc })) + '</pre></details>');
+      out.push('</section>');
     });
     return out.join("");
   }
@@ -4371,6 +4379,59 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     };
   }
 
+  /* Delta classification uses recorded snapshots, never reducer guesses or attempted
+     writes. Common-prefix/suffix comparison preserves array order and duplicates. */
+  function traceSummary(value) {
+    if (typeof value === "string") return /…\((?:\+\d+ more|\d+ chars)\)$/.test(value);
+    if (Array.isArray(value)) return value.some(traceSummary);
+    return false;
+  }
+  function deltaLabel(op) {
+    var zh = tLang() === "zh";
+    return { add: zh ? "+ 新增" : "+ Added", mod: zh ? "~ 修改" : "~ Modified",
+      del: zh ? "− 删除" : "− Removed", write: zh ? "本步写入" : "Step write" }[op];
+  }
+  function stateDelta(d, presence) {
+    /* The kernel serializes its missing sentinel as the string "MISSING".
+       Use event-state key presence, not that spelling (which may be real data). */
+    if (presence) {
+      d = Object.assign({}, d);
+      if (presence.before === false) delete d.before;
+      if (presence.after === false) delete d.after;
+    }
+    var own = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+    var equal = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
+    var before = d.before, after = d.after, entries = [];
+    if (traceSummary(before) || traceSummary(after)) return { incomplete: true, entries: [] };
+    if (Array.isArray(after) && !own(d, "before")) {
+      after.forEach(function (value, i) { entries.push({ key: "[" + i + "]", op: "add", value: value, index: i }); });
+    } else if (Array.isArray(before) && !own(d, "after")) {
+      before.forEach(function (value, i) { entries.push({ key: "[" + i + "]", op: "del", value: value, index: i }); });
+    } else if (Array.isArray(before) && Array.isArray(after)) {
+      var start = 0, endB = before.length, endA = after.length;
+      while (start < endB && start < endA && equal(before[start], after[start])) start++;
+      while (endB > start && endA > start && equal(before[endB - 1], after[endA - 1])) { endB--; endA--; }
+      for (var i = start; i < Math.max(endB, endA); i++) {
+        entries.push({ key: "[" + i + "]", op: i >= endB ? "add" : i >= endA ? "del" : "mod",
+          before: before[i], value: i >= endA ? before[i] : after[i], index: i });
+      }
+    } else if (after && typeof after === "object" && !Array.isArray(after) &&
+               (!before || (typeof before === "object" && !Array.isArray(before)))) {
+      var b = before || {};
+      Object.keys(after).concat(Object.keys(b).filter(function (k) { return !own(after, k); })).forEach(function (k) {
+        var op = !own(after, k) ? "del" : !own(b, k) ? "add" : !equal(b[k], after[k]) ? "mod" : null;
+        if (op) entries.push({ key: k, op: op, before: b[k], value: op === "del" ? b[k] : after[k] });
+      });
+    } else if (!equal(before, after) || own(d, "before") !== own(d, "after")) {
+      var op = !own(d, "after") ? "del" : !own(d, "before") ? "add" : "mod";
+      entries.push({ key: "", op: op, before: before, value: op === "del" ? before : after });
+    }
+    return { incomplete: false, entries: entries };
+  }
+  function deltaValue(value) {
+    return typeof value === "string" ? esc(value) : colorize(pretty(value));
+  }
+
   function paneDiff(vm) {
     var host = document.querySelector('[data-pane="diff"]');
     var zh = tLang() === "zh";
@@ -4417,7 +4478,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
                    '<div class="diff-body"><div class="diff-kv-list">' +
                    patchKeys.map(function (pk) {
                      return '<div class="diff-kv-row mod"><span class="diff-kv-op">~</span><span class="diff-kv-k">' +
-                       esc(pk) + '</span><span class="diff-kv-v">' + colorize(compact(vm.patches[pk], 180)) + '</span></div>';
+                       esc(pk) + '</span><span class="diff-kv-v">' + deltaValue(vm.patches[pk]) + '</span></div>';
                    }).join("") +
                    '</div></div>' +
                    '<details class="diff-raw"><summary>' + (zh ? "展开完整 JSON" : "Expand full JSON") + '</summary>' +
@@ -4434,7 +4495,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     var chans = Object.keys(vm.diff);
     var html = [routeHtml];
     html.push("<h4>superstep " + (vm.lastMerge ? vm.lastMerge.superstep : "?") + " · " +
-              (zh ? "状态增量（仅显示变更字段与新增内容）" : "state delta (changed fields & additions only)") + "</h4>");
+              (zh ? "状态增量（变更字段与新增内容）" : "state delta (changed fields & new content)") + "</h4>");
     if (!chans.length) {
       html.push('<div class="empty">' + (zh ? "本步没有通道发生变化" : "No channels changed in this step") + "</div>");
       host.innerHTML = html.join("");
@@ -4455,90 +4516,45 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var deltaStat = "";
       var bodyHtml = "";
 
-      /* 1) Message lists: extract ONLY newly added messages and group by speaker */
-      var addedMsgs = [];
-      if (isMsgList(d.after) || isMsgList(vm.patches && vm.patches[c]) ||
-          (nodeWrites.length && isMsgList(nodeWrites[0].val))) {
-        nodeWrites.forEach(function (w) {
-          if (Array.isArray(w.val)) addedMsgs = addedMsgs.concat(w.val);
-          else if (w.val && typeof w.val === "object") addedMsgs.push(w.val);
+      var delta = stateDelta(d, vm.diffPresence && vm.diffPresence[c]);
+      var entries = delta.entries;
+      if (delta.incomplete) {
+        deltaStat = zh ? "事件摘要 · 增量未确认" : "Event summary · delta unconfirmed";
+        bodyHtml = '<p class="diff-note">' + (zh
+          ? "事件已截断 Before / After，无法确认全部新增、修改或删除；下方 JSON 仅包含事件记录值。"
+          : "Before / After was summarized in the event; additions, edits and removals cannot be fully confirmed. JSON below contains recorded values only.") + '</p>';
+        var writes = nodeWrites.map(function (w) { return w.val; });
+        if (!writes.length && vm.patches && Object.prototype.hasOwnProperty.call(vm.patches, c)) writes = [vm.patches[c]];
+        writes.forEach(function (value) {
+          bodyHtml += '<p class="diff-note">' + deltaLabel("write") + '</p>';
+          bodyHtml += isMsgList(value) ? renderGroupedMessages(value, { deltaOp: "write" })
+            : '<div class="diff-str-preview">' + deltaValue(value) + '</div>';
         });
-        if (!addedMsgs.length && Array.isArray(d.after)) {
-          var prevLen = Array.isArray(d.before) ? d.before.length : 0;
-          addedMsgs = d.after.length > prevLen ? d.after.slice(prevLen) : d.after.slice(-1);
-        }
-        var cleanAdded = addedMsgs.filter(function (m) { return m && typeof m === "object"; });
-        deltaStat = "+" + cleanAdded.length + (zh ? " 条新消息" : " msg(s)");
-        // 发言序号 continues from the whole transcript: count the speaker-
-        // tagged messages that were already there (d.before) as the offset.
-        var spkBefore = 0;
-        if (Array.isArray(d.before)) {
-          d.before.forEach(function (m) {
-            if (m && typeof m === "object" && typeof m.speaker === "string" && m.speaker) spkBefore++;
-          });
-        }
-        bodyHtml = renderGroupedMessages(cleanAdded, { allNew: true, speechOffset: spkBefore });
-
-      /* 2) Other array channels (log, results, tools_used, ...): ONLY newly added items */
-      } else if (Array.isArray(d.after) && (red === "add" || red === "add_unique" ||
-                 (Array.isArray(d.before) && d.after.length > d.before.length))) {
-        var addedArr = [];
-        nodeWrites.forEach(function (w) {
-          if (Array.isArray(w.val)) addedArr = addedArr.concat(w.val);
-          else if (w.val !== undefined) addedArr.push(w.val);
-        });
-        if (!addedArr.length) {
-          var blen = Array.isArray(d.before) ? d.before.length : 0;
-          addedArr = d.after.length > blen ? d.after.slice(blen) : d.after;
-        }
-        deltaStat = "+" + addedArr.length + (zh ? " 项" : " item(s)");
-        bodyHtml = '<div class="diff-list-adds">' + addedArr.map(function (it) {
-          var txt = typeof it === "string" ? it : compact(it, 220);
-          return '<div class="diff-add-item"><span class="diff-add-plus">+</span><span>' + esc(txt) + '</span></div>';
-        }).join("") + '</div>';
-
-      /* 3) Dict channels (merge_dict / structured dicts): ONLY added or modified keys */
-      } else if (d.after && typeof d.after === "object" && !Array.isArray(d.after)) {
-        var bObj = (d.before && typeof d.before === "object" && !Array.isArray(d.before)) ? d.before : {};
-        var aObj = d.after;
-        var kvRows = [];
-        Object.keys(aObj).forEach(function (k) {
-          var hasB = Object.prototype.hasOwnProperty.call(bObj, k);
-          if (!hasB) {
-            kvRows.push('<div class="diff-kv-row"><span class="diff-kv-op">+</span>' +
-              '<span class="diff-kv-k">' + esc(k) + '</span>' +
-              '<span class="diff-kv-v">' + colorize(compact(aObj[k], 160)) + '</span></div>');
-          } else if (JSON.stringify(bObj[k]) !== JSON.stringify(aObj[k])) {
-            kvRows.push('<div class="diff-kv-row mod"><span class="diff-kv-op">~</span>' +
-              '<span class="diff-kv-k">' + esc(k) + '</span>' +
-              '<span class="diff-kv-v">' + colorize(compact(aObj[k], 160)) + '</span></div>');
-          }
-        });
-        deltaStat = kvRows.length + (zh ? " 个键变更" : " key(s)");
-        bodyHtml = kvRows.length
-          ? '<div class="diff-kv-list">' + kvRows.join("") + '</div>'
-          : '<div class="diff-str-preview">' + colorize(compact(aObj, 200)) + '</div>';
-
-      /* 4) Long string overwrite: show concise new preview instead of noisy twin truncated blocks */
-      } else if (typeof d.after === "string" && d.after.length > 96) {
-        deltaStat = zh ? ("更新 · " + d.after.length + " 字") : ("updated · " + d.after.length + " chars");
-        bodyHtml = '<div class="diff-str-preview">' + esc(d.after.slice(0, 220)) +
-          (d.after.length > 220 ? "…" : "") + '</div>';
-
-      /* 5) Compact scalar / short value: crisp single-line old -> new */
       } else {
-        deltaStat = zh ? "已变更" : "changed";
-        var bTxt = ("before" in d && d.before !== undefined) ? compact(d.before, 90) : (zh ? "无" : "none");
-        var aTxt = ("after" in d && d.after !== undefined) ? compact(d.after, 140) : (zh ? "无" : "none");
-        bodyHtml = '<div class="diff-inline">' +
-          '<span class="diff-old-val">' + esc(bTxt) + '</span>' +
-          '<span class="diff-arr">→</span>' +
-          '<span class="diff-new-val">' + esc(aTxt) + '</span></div>';
+        var counts = { add: 0, mod: 0, del: 0 };
+        entries.forEach(function (entry) { counts[entry.op]++; });
+        deltaStat = ["add", "mod", "del"].filter(function (op) { return counts[op]; })
+          .map(function (op) { return deltaLabel(op) + " " + counts[op]; }).join(" · ") || (zh ? "无内容变化" : "No content change");
+        var messages = isMsgList(d.before) || isMsgList(d.after);
+        if (messages && entries.length && entries.every(function (e) { return e.op === "add"; })) {
+          var spkBefore = Array.isArray(d.before) ? d.before.slice(0, entries[0].index).filter(function (m) { return m && typeof m.speaker === "string" && m.speaker; }).length : 0;
+          bodyHtml = renderGroupedMessages(entries.map(function (e) { return e.value; }), { allNew: true, speechOffset: spkBefore });
+        } else {
+          bodyHtml = '<div class="diff-kv-list">' + entries.map(function (entry) {
+            var transcript = entry.op === "del" ? d.before : d.after;
+            var offset = Array.isArray(transcript) && typeof entry.index === "number"
+              ? transcript.slice(0, entry.index).filter(function (m) { return m && typeof m.speaker === "string" && m.speaker; }).length : 0;
+            var value = messages && entry.value && typeof entry.value === "object"
+              ? renderGroupedMessages(Array.isArray(entry.value) ? entry.value : [entry.value], { deltaOp: entry.op, speechOffset: offset }) : deltaValue(entry.value);
+            return '<div class="diff-kv-row ' + (entry.op === "add" ? "" : entry.op) + '"><span class="diff-kv-op">' +
+              esc(deltaLabel(entry.op)) + '</span><span class="diff-kv-k">' + esc(entry.key) + '</span><div class="diff-kv-v">' + value + '</div></div>';
+          }).join("") + '</div>';
+        }
       }
 
       /* Full before / after JSON tucked cleanly inside collapsible <details> */
       var fullRawHtml = '<details class="diff-raw"><summary>' +
-        (zh ? "展开完整 JSON（Before / After）" : "Expand full JSON (Before / After)") + '</summary>' +
+        (delta.incomplete ? (zh ? "展开事件 JSON（已摘要，非完整状态）" : "Expand event JSON (summarized, not full state)") : (zh ? "展开完整 JSON（Before / After）" : "Expand full JSON (Before / After)")) + '</summary>' +
         '<div class="ba">' +
         '<div><span class="lbl">' + t("before") + '</span>' +
         ("before" in d ? colorize(pretty(d.before)) : '<span class="dim">—</span>') + '</div>' +

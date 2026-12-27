@@ -22,7 +22,7 @@ export const TPL_ICON = {
   stock_screener: 'compass',
 }
 
-export const FEATURED_TPLS = ['sequential', 'llm_tool_loop', 'approval', 'oee_investigation']
+export const FEATURED_TPLS = ['sequential', 'llm_tool_loop', 'approval', 'supervisor', 'oee_investigation']
 
 export function diffBadge(difficulty, zh) {
   const d = String(difficulty || 'beginner').toLowerCase()
@@ -33,9 +33,9 @@ export function diffBadge(difficulty, zh) {
 
 export function llmBadge(usesRealLlm, zh) {
   const m = String(usesRealLlm || 'no').toLowerCase()
-  if (m === 'yes') return { cls: 'yes', label: zh ? '调用模型' : 'Real LLM' }
+  if (m === 'yes') return { cls: 'yes', label: zh ? '模型节点（可接真模型）' : 'Model node (LLM-ready)' }
   if (m === 'optional') return { cls: 'opt', label: zh ? '可接真模型' : 'Mock / LLM' }
-  return { cls: 'no', label: zh ? '纯离线 Mock' : 'Offline Mock' }
+  return { cls: 'no', label: zh ? '不调用模型' : 'No model calls' }
 }
 
 export const ADV_CHEATS = [

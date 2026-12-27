@@ -12,6 +12,7 @@ The interface is the test surface: a test calls ``run_spec`` directly.
 from __future__ import annotations
 
 import json
+import copy
 import os
 import time
 from typing import Any
@@ -21,6 +22,7 @@ from .checkpoint import CheckpointStore
 from .events import ListSink
 from .runtime import RunConfig, Runtime, RunResult
 from .plugins import registry as plugin_registry
+from .run_summary import execution_spec, summarize_run
 
 #: Directory that holds spec-referenced tool modules (module:func refs).
 SPEC_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples")
@@ -41,7 +43,11 @@ def apply_llm_mode(
       (type python, kind llm) become real llm nodes using the template's
       ``real_llm`` system prompts; missing entry = leave mock.
     """
-    spec = dict(spec)
+    spec = copy.deepcopy(spec)
+    for node in (spec.get("nodes") or {}).values():
+        if isinstance(node, dict) and isinstance(node.get("spec"), dict):
+            node["spec"] = apply_llm_mode(node["spec"], provider=provider,
+                                          key=None, real_llm=real_llm)
     if provider:
         spec.pop("llm", None)
         for _n in (spec.get("nodes") or {}).values():
@@ -137,6 +143,15 @@ def apply_llm_mode(
     return spec
 
 
+def execution_configuration(spec: dict[str, Any] | None, *, provider: str | None = None,
+                            model: str | None = None, real_llm: bool = False,
+                            spec_dir: str | None = None) -> dict[str, Any]:
+    """Current effective orchestration mode, independent of saved credentials."""
+    prepared = apply_llm_mode(spec, provider=provider, key=None, real_llm=real_llm) if spec else None
+    return execution_spec(prepared, provider=provider, model=model,
+                          spec_dir=spec_dir or SPEC_DIR)
+
+
 def _llm_spec(provider: str | None, model: str | None) -> str | None:
     return f"{provider}:{model}" if provider else None
 
@@ -216,6 +231,10 @@ def _ensure_llm_channels(spec: dict[str, Any]) -> dict[str, Any]:
     not fail with "node wrote unknown channel". Idempotent: a spec that already
     declares them is returned unchanged.
     """
+    spec = copy.deepcopy(spec)
+    for node in (spec.get("nodes") or {}).values():
+        if isinstance(node, dict) and isinstance(node.get("spec"), dict):
+            node["spec"] = _ensure_llm_channels(node["spec"])
     declared = spec.get("state")
     if not isinstance(declared, dict):
         return spec
@@ -292,6 +311,8 @@ def run_spec(
         "run_id": result.run_id, "trace": trace_path, "status": result.status,
         "supersteps": result.supersteps, "error": result.error,
         "state": result.state, "ts": time.time(),
+        "summary": summarize_run(sink.events, execution_spec(spec, provider=provider,
+                                   model=model, spec_dir=spec_dir_override or SPEC_DIR)),
     }
     plugin_registry().dispatch_hook("post_run", record)
     return result, trace_path, record
@@ -306,9 +327,12 @@ def resume_spec(
     thread_id: str = "studio",
     provider: str | None = None,
     model: str | None = None,
+    key: str | None = None,
+    real_llm: bool = False,
     spec_dir_override: str | None = None,
 ) -> tuple[RunResult, str, dict[str, Any]]:
     """Resume an interrupted run from a checkpoint. Same returns as run_spec."""
+    spec = apply_llm_mode(spec, provider=provider, key=key, real_llm=real_llm)
     spec = _ensure_llm_channels(spec)
     store = CheckpointStore(os.path.join(trace_dir, "checkpoints"))
     ckpt = store.load(checkpoint_id)
@@ -329,6 +353,8 @@ def resume_spec(
         "run_id": result.run_id, "trace": trace_path, "status": result.status,
         "supersteps": result.supersteps, "error": result.error,
         "state": result.state, "ts": time.time(), "resumed_from": checkpoint_id,
+        "summary": summarize_run(sink.events, execution_spec(spec, provider=provider,
+                                   model=model, spec_dir=spec_dir_override or SPEC_DIR)),
     }
     return result, trace_path, record
 
@@ -378,6 +404,8 @@ def fork_spec(
         "state": result.state, "ts": time.time(),
         "forked_from": checkpoint_id,
         "parent_run_id": ckpt.run_id,
+        "summary": summarize_run(sink.events, execution_spec(spec, provider=provider,
+                                   model=model, spec_dir=spec_dir_override or SPEC_DIR)),
     }
     plugin_registry().dispatch_hook("post_run", record)
     return result, trace_path, record

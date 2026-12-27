@@ -8,7 +8,7 @@ export default function StudioSidebar({
   learningPath = [], activeStage = 0, setActiveStage, totalBuiltinCount = 0,
   filteredBuiltin, savedOrchs, curTplName, curRuns, runId, hasTrace,
   pickTemplate, openBuilderEdit, openSettings, sendRaw, buildTemplateButtons,
-  setTplEdit, setLastTrace, maybeLoadLens,
+  setTplEdit, setLastTrace, maybeLoadLens, showRun,
 }) {
   const stageMeta = {}
   for (const s of learningPath || []) stageMeta[s.stage] = s
@@ -55,10 +55,11 @@ export default function StudioSidebar({
       </div>
 
       {learningPath.length > 0 && (
-        <div className="sb-path-rail" role="tablist" aria-label={zh ? '按学习阶段筛选' : 'Filter by learning stage'}>
+        <div className="sb-path-rail" role="group" aria-label={zh ? '按学习阶段筛选' : 'Filter by learning stage'}>
           <button
             type="button"
             className={'sb-stage-pill' + (activeStage === 0 ? ' on' : '')}
+            aria-pressed={activeStage === 0}
             onClick={() => setActiveStage && setActiveStage(0)}
           >
             {zh ? '全部' : 'All'}
@@ -69,6 +70,7 @@ export default function StudioSidebar({
               <button
                 type="button"
                 className={'sb-stage-pill' + (activeStage === st.stage ? ' on' : '')}
+                aria-pressed={activeStage === st.stage}
                 title={zh ? `${st.stage}. ${st.label}：${st.summary}` : `${st.stage}. ${st.label_en}: ${st.summary_en}`}
                 onClick={() => setActiveStage && setActiveStage(activeStage === st.stage ? 0 : st.stage)}
               >
@@ -79,6 +81,8 @@ export default function StudioSidebar({
           ))}
         </div>
       )}
+
+      <p className="sb-model-hint">{zh ? '模板标签说明能力；实际模型调用以顶部状态和运行结论为准。' : 'Template labels describe capabilities. Actual model calls appear in the header and run conclusion.'}</p>
 
       <div className="sb-scroll">
         <div className="sb-tpl">
@@ -229,8 +233,9 @@ export default function StudioSidebar({
                   <button
                     className={'sb-run-btn' + (isActive ? ' on' : '')}
                     onClick={() => {
+                      if (showRun) { showRun(r); return }
                       setLastTrace(null)
-                      maybeLoadLens({ trace: 'x', run_id: id })
+                      maybeLoadLens({ trace: id, run_id: id, reveal: true })
                     }}
                   >
                     <span className={'run-dot ' + (r.status || 'complete')} />

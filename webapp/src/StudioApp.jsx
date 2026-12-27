@@ -7,6 +7,7 @@ import { WelcomeCanvas, Msg } from './StudioMessages.jsx'
 import StudioSidebar from './StudioSidebar.jsx'
 import AdvancedBuilder from './AdvancedBuilder.jsx'
 import { api, parseToolIntent, friendlyCmd, TPL_ICON, FEATURED_TPLS } from './studio-protocol.js'
+import { executionLabel, runStatus, latestRuns } from './execution-view.mjs'
 
 /* Studio page, React + Radix Themes. Same wire protocol (POST /api/studio),
    same feature surface: tonal sidebar (templates / runs / my orchestrations /
@@ -41,6 +42,11 @@ export default function StudioApp() {
   const [curRuns, setCurRuns] = useState([])
   const [provider, setProvider] = useState('mock')
   const [model, setModel] = useState('')
+  const [execution, setExecution] = useState(null)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width: 1099px)').matches)
+  const sidebarToggle = useRef(null)
+  const lensClose = useRef(null)
   const [lastTrace, setLastTrace] = useState(null)
   const [lensHidden, setLensHidden] = useState(false)
   const [lensLoading, setLensLoading] = useState(false)
@@ -77,25 +83,63 @@ export default function StudioApp() {
 
   const hasTrace = !!lastTrace && !lensHidden
 
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 1099px)')
+    const update = () => { setCompact(query.matches); setSidebarOpen(false); setZoomed(false) }
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+
+  useEffect(() => {
+    if (!sidebarOpen || !compact) return
+    const sidebar = document.getElementById('studio-library')
+    const before = document.activeElement
+    sidebar?.querySelector('button')?.focus()
+    const onKey = (event) => {
+      if (event.key === 'Escape') { setSidebarOpen(false); return }
+      if (event.key !== 'Tab') return
+      const controls = [...sidebar.querySelectorAll('button, a, input')].filter((el) => !el.disabled && el.getClientRects().length)
+      if (!controls.length) return
+      const first = controls[0], last = controls[controls.length - 1]
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('keydown', onKey); before?.focus() }
+  }, [sidebarOpen, compact])
+
+  useEffect(() => {
+    if (!compact || !hasTrace) return
+    lensClose.current?.focus()
+    return () => document.querySelector('.result-tools button[aria-controls="right"]')?.focus()
+  }, [compact, hasTrace])
+
   const add = useCallback((role, text, extra = {}) => {
-    setMessages((ms) => [...ms, { id: Math.random().toString(36).slice(2), role, text, ...extra }])
+    const id = Math.random().toString(36).slice(2)
+    setMessages((ms) => [...ms, { id, role, text, ...extra }])
     requestAnimationFrame(() => {
-      if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight
+      const chat = chatRef.current
+      if (!chat) return
+      const result = chat.querySelector(`[data-message-id="${id}"]`)
+      if (extra.run?.summary && result) chat.scrollTop += result.getBoundingClientRect().top - chat.getBoundingClientRect().top - 12
+      else chat.scrollTop = chat.scrollHeight
     })
   }, [])
 
   const refreshChips = useCallback((res) => {
     if (res) {
-      setCurSpec(res.spec || null)
-      setCurRuns(res.runs || [])
+      if (res.spec !== undefined) setCurSpec(res.spec || null)
+      if (res.runs !== undefined) setCurRuns(res.runs || [])
+      if (res.execution) setExecution(res.execution)
       if (res.cur !== undefined) setCurTplName(res.cur)
     }
   }, [])
 
   const maybeLoadLens = useCallback((res) => {
-    if (res.trace && res.trace !== lastTrace) {
+    if (res.reveal) setLensHidden(false)
+    if (res.trace) {
       setLastTrace(res.trace)
-      setLensHidden(false)
+      setLensHidden(!res.reveal)
       setLensLoading(true)
       setBuilderMode(false)
       setRunId(res.run_id || '')
@@ -103,7 +147,7 @@ export default function StudioApp() {
         lensFrame.current.src = '/lens?studio=' + encodeURIComponent(res.run_id) + '&nocache=' + Date.now()
       }
     }
-  }, [lastTrace])
+  }, [])
 
   const sendRaw = useCallback(async (lines, opts = {}) => {
     setBusy(true)
@@ -157,6 +201,7 @@ export default function StudioApp() {
         const st = await api({ cmd: 'llm_status' })
         if (st.llm) { setProvider(st.llm.provider); setModel(st.llm.model) }
         if (typeof st.real_llm === 'boolean') setRealLlm(st.real_llm)
+        if (st.execution) setExecution(st.execution)
       } catch (e) {}
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -287,6 +332,11 @@ export default function StudioApp() {
   }, [busy, input, add, sendRaw])
 
   const pickTemplate = useCallback((tp) => {
+    setSidebarOpen(false)
+    setDecision(null)
+    setRunId('')
+    setLastTrace(null)
+    setLensHidden(true)
     const inp = tp.input || {}
     const keys = Object.keys(inp)
     if (keys.length === 1 && keys[0] === 'question' && typeof inp.question === 'string') {
@@ -319,7 +369,7 @@ export default function StudioApp() {
     ? curSpec.name + ' · ' + nodeCount + t('nodes')
     : t('noSpec')
 
-  const modelChipLabel = provider === 'mock' ? t('mockNow') : provider + ':' + model
+  const modelChipLabel = executionLabel(execution, zh)
 
   const openOrchMenu = (e) => {
     e.stopPropagation()
@@ -418,6 +468,7 @@ export default function StudioApp() {
         setLlmStatus({ text: '✓ ' + st.llm.provider + ':' + st.llm.model, ok: true })
       }
       if (typeof st.real_llm === 'boolean') setRealLlm(st.real_llm)
+      if (st.execution) setExecution(st.execution)
     } catch (e) {}
   }, [])
 
@@ -558,9 +609,13 @@ export default function StudioApp() {
   }, [settingsPane, openPlugins, refreshTools])
 
   /* ---------------- render ---------------- */
+  const runHistory = latestRuns(curRuns)
+  const latestRun = runId ? runHistory.find((run) => (run.run_id || run.id) === runId) : null
+  const closeSidebar = () => { setSidebarOpen(false); sidebarToggle.current?.focus() }
   return (
-    <div className="studio-page">
+    <div className={'studio-page' + (sidebarOpen ? ' sidebar-open' : '')}>
       <header className="studio-header">
+        <button ref={sidebarToggle} className="hdr-btn sidebar-toggle" aria-expanded={sidebarOpen} aria-controls="studio-library" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label={zh ? '打开模板库' : 'Open template library'}><Ic name="menu" size={18} /></button>
         <div className="hdr-brand">
           <PrismMark size={22} />
           <h1>lens-harness</h1>
@@ -578,61 +633,26 @@ export default function StudioApp() {
             <span className="chip-dot" />
             <span>{chipSpecLabel}</span>
           </button>
-          <span className="chip chip-runs">{(curRuns || []).length + t('runs')}</span>
+          <button className={'execution-banner mode-' + (execution?.mode || 'unknown')} onClick={openSettings} title={zh ? '当前编排的执行模式；点击配置模型' : 'Execution mode of the active graph; configure model'}>{modelChipLabel}</button>
+          <span className={'header-run-status' + (busy ? ' running' : '')} role="status">{busy ? (zh ? '正在执行…' : 'Running…') : latestRun ? runStatus(latestRun.status, zh) : (zh ? '就绪' : 'Ready')}</span>
         </div>
 
         <div className="hdr-actions">
-          {lastTrace && lensHidden && (
-            <button className="hdr-btn hdr-btn--accent" onClick={() => setLensHidden(false)}>
-              <Ic name="panel-right" size={14} /> {t('showLens')}
-            </button>
-          )}
-          <a className="hdr-link" href="/overview/" title={zh ? '项目概览页' : 'Product overview'}>
-            <Ic name="compass" size={14} /> <span>{zh ? '概览' : 'Overview'}</span>
-          </a>
-          <button className="hdr-btn" onClick={openEval} title={zh ? '对当前编排跑批量回归用例' : 'Run batch regression eval cases'}>
-            <Ic name="check" size={14} /> <span>{zh ? '回归' : 'Eval'}</span>
-          </button>
-          {(() => {
-            const latestRun = runId || (curRuns && curRuns.length ? (curRuns[curRuns.length - 1].run_id || curRuns[curRuns.length - 1].id) : '')
-            const lensHref = latestRun
-              ? '/lens?studio=' + encodeURIComponent(latestRun)
-              : '/lens?studio=latest'
-            return (
-              <a className="hdr-link" href={lensHref} title={zh ? '在 Lens 中打开当前对话的流程图' : 'Open current conversation graph in Lens'}>
-                <Ic name="eye" size={14} /> <span>Lens</span>
-              </a>
-            )
-          })()}
-          {(curRuns || []).length >= 2 && (() => {
-            const a = curRuns[curRuns.length - 2].run_id || curRuns[curRuns.length - 2].id
-            const b = curRuns[curRuns.length - 1].run_id || curRuns[curRuns.length - 1].id
-            return (
-              <a
-                className="hdr-link"
-                href={'/compare?a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b)}
-                target="_blank"
-                rel="noreferrer"
-                title={zh ? '对比最近两次运行' : 'Compare latest two runs'}
-              >
-                <Ic name="git-compare" size={14} /> <span>{zh ? '对比' : 'Diff'}</span>
-              </a>
-            )
-          })()}
-          <a className="hdr-link" href="/docs">
-            <Ic name="book" size={14} /> <span>{t('docs')}</span>
-          </a>
-          <span className="hdr-sep" />
-          <button className="hdr-btn" onClick={toggleLang} title={zh ? 'Switch to English' : '切换到中文'}>
-            <Ic name="globe" size={13} /> {zh ? 'EN' : '中文'}
-          </button>
-          <button className="hdr-btn hdr-btn--icon" onClick={openSettings} title={t('sbSettings')} aria-label={t('sbSettings')}>
-            <Ic name="settings" size={15} />
-          </button>
+          <details className="header-menu"><summary aria-label={zh ? '更多功能' : 'More actions'}><Ic name="more-horizontal" size={18} /><span>{zh ? '更多' : 'More'}</span></summary>
+            <div className="header-menu-items">
+              <a href="/overview/"><Ic name="compass" size={14} />{zh ? '项目概览' : 'Overview'}</a>
+              <a href="/docs"><Ic name="book" size={14} />{t('docs')}</a>
+              <button onClick={toggleLang}><Ic name="globe" size={14} />{zh ? 'Switch to English' : '切换到中文'}</button>
+              <button onClick={openSettings}><Ic name="settings" size={14} />{t('sbSettings')}</button>
+            </div>
+          </details>
         </div>
       </header>
 
       <div id="frame">
+        {sidebarOpen && compact && <button className="sidebar-backdrop" aria-label={zh ? '关闭模板库' : 'Close template library'} onClick={closeSidebar} />}
+        <div id="studio-library" className="studio-library" inert={compact && !sidebarOpen ? true : undefined} role={compact && sidebarOpen ? 'dialog' : undefined} aria-modal={compact && sidebarOpen ? true : undefined} aria-label={zh ? '模板学习路线' : 'Template learning path'}>
+        {compact && sidebarOpen && <button className="library-close" onClick={closeSidebar}><Ic name="x" size={16} />{zh ? '关闭模板库' : 'Close library'}</button>}
         <StudioSidebar
           t={t}
           zh={zh}
@@ -645,7 +665,7 @@ export default function StudioApp() {
           filteredBuiltin={filteredBuiltin}
           savedOrchs={savedOrchs}
           curTplName={curTplName}
-          curRuns={curRuns}
+          curRuns={runHistory}
           runId={runId}
           hasTrace={hasTrace}
           pickTemplate={pickTemplate}
@@ -656,13 +676,28 @@ export default function StudioApp() {
           setTplEdit={setTplEdit}
           setLastTrace={setLastTrace}
           maybeLoadLens={maybeLoadLens}
+          showRun={(run) => {
+            setSidebarOpen(false)
+            if (run.summary) add('assistant', '', { run, parent_run_id: run.parent_run_id })
+            maybeLoadLens({ trace: run.run_id || run.id, run_id: run.run_id || run.id, reveal: !run.summary })
+            if (run.summary) setLensHidden(true)
+          }}
         />
+        </div>
 
         <main ref={mainRef} className={resizing ? 'is-resizing' : ''}>
           <div
             className="studio-left"
-            style={hasTrace && !zoomed ? { flex: '0 0 ' + leftPct + '%' } : undefined}
+            style={hasTrace && !zoomed && !compact ? { flex: '0 0 ' + leftPct + '%' } : undefined}
           >
+            <div className="result-tools" aria-label={zh ? '运行结果工具' : 'Run result tools'}>
+              <span>{zh ? '运行结果' : 'Run results'} <span className="result-count">{curRuns.length}</span></span>
+              <div>
+                <button onClick={openEval} disabled={!curSpec || busy}><Ic name="check" size={14} />{zh ? '回归 Eval' : 'Eval'}</button>
+                {lastTrace && <button onClick={() => setLensHidden(!lensHidden)} aria-expanded={hasTrace} aria-controls="right"><Ic name="eye" size={14} />{hasTrace ? (zh ? '收起 Lens' : 'Hide Lens') : (zh ? '打开 Lens' : 'Open Lens')}</button>}
+                {runHistory.length >= 2 && <a href={'/compare?a=' + encodeURIComponent(runHistory.at(-2).run_id || runHistory.at(-2).id) + '&b=' + encodeURIComponent(runHistory.at(-1).run_id || runHistory.at(-1).id)} target="_blank" rel="noreferrer"><Ic name="git-compare" size={14} />Diff</a>}
+              </div>
+            </div>
             <div id="chat" ref={chatRef} className={messages.length === 0 ? 'is-empty' : ''}>
               {messages.length === 0
                 ? (
@@ -759,7 +794,7 @@ export default function StudioApp() {
                   </div>
                   <div className="composer-right">
                     <button
-                      className={'model-chip' + (provider !== 'mock' ? ' is-real' : '')}
+                      className={'model-chip' + (execution?.mode === 'real' ? ' is-real' : '')}
                       id="modelChip"
                       title={zh ? '配置模型厂商与 API Key' : 'Configure model provider & API key'}
                       onClick={openSettings}
@@ -816,7 +851,7 @@ export default function StudioApp() {
             </div>
           </div>
 
-          {hasTrace && !zoomed && (
+          {hasTrace && !zoomed && !compact && (
             <div
               className="split-handle"
               role="separator"
@@ -843,9 +878,11 @@ export default function StudioApp() {
                     <span>{zoomed ? t('zoomOut') : t('zoomIn')}</span>
                   </button>
                   <button
+                    ref={lensClose}
                     className="bar-close"
                     title={t('hideLensTitle')}
                     onClick={() => { setZoomed(false); setLensHidden(true) }}
+                    aria-label={compact ? (zh ? '关闭 Lens，返回结果' : 'Close Lens and return to results') : t('hideLensTitle')}
                   >
                     <Ic name="x" size={13} />
                   </button>
@@ -1015,7 +1052,7 @@ export default function StudioApp() {
             setLangState, setSettingsPane, setMp, setMpOpen, setPlugins, setKb, setKbForm, setKg, setKgForm, setCv, setCvForm, setPortfolio, setPortForm,
             setProvider, setModel, setLlmProvider, setLlmModel, setLlmKey, setLlmBaseUrl, setLlmStatus, setRealLlm,
             setToolName, setToolDesc, setToolCode, setToolStatus, setToolLibState, setSpecTools,
-            api, sendRaw, add, openPlugins, refreshTools, refreshTemplates: buildTemplateButtons, setSettingsOpen,
+            api, sendRaw, add, openPlugins, refreshTools, refreshTemplates: buildTemplateButtons, refreshChips, setSettingsOpen,
           }}
         />
       )}

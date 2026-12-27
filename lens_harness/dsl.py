@@ -624,6 +624,34 @@ def _openai_tool_schemas(tools: dict[str, Callable[[str], str]]) -> list[dict[st
     return schemas
 
 
+def _invoke_model(llm: Any, ctx: Any, messages: Any, **kwargs: Any) -> Any:
+    """Capture every attempted completion, including retries and exceptions."""
+    import time
+    from .llm import MockLLM
+
+    inner = getattr(llm, "inner", llm)
+    mocked = isinstance(inner, MockLLM)
+    call = {"source": "mock" if mocked else "real",
+            "provider": getattr(inner, "provider", None),
+            "model": getattr(inner, "model", None) or getattr(inner, "name", None),
+            "usage": {}}
+    meta = ctx.meta.setdefault("llm", {"calls": []})
+    meta.setdefault("calls", []).append(call)
+    started = time.perf_counter()
+    try:
+        response = llm.complete(messages, **kwargs)
+        usage = dict(getattr(response, "usage", None) or {})
+        call.update(model=getattr(response, "model", None) or call["model"], usage=usage,
+                    source="mock" if getattr(response, "mocked", False) else
+                    ("cached" if usage.get("cached") else "real"))
+        return response
+    except Exception as exc:
+        call["error"] = str(exc)
+        raise
+    finally:
+        call["duration_ms"] = round((time.perf_counter() - started) * 1000, 2)
+
+
 def make_llm_node(llm: Any, *, system: str, max_steps: int,
                   answer_channel: str = "answer",
                   tool_mode: str = "text",
@@ -681,7 +709,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
     except (TypeError, ValueError):
         _accepts_max_tokens = False
 
-    def _complete(request, stream, *, tools=None):
+    def _complete(request, stream, ctx, *, tools=None):
         """Call llm.complete, passing only the kwargs the llm accepts.
 
         A test stand-in (CountingLLM / SpyLLM) has ``complete(messages, *,
@@ -693,7 +721,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             _kw["tools"] = tools
         if max_tokens is not None and _accepts_max_tokens:
             _kw["max_tokens"] = max_tokens
-        return llm.complete(request, **_kw)
+        return _invoke_model(llm, ctx, request, **_kw)
 
     def llm_node(state: dict[str, Any], ctx: Any) -> dict[str, Any]:
         steps = state.get("steps", 0)
@@ -832,9 +860,9 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
         stream = _CleanStream(ctx.emit_token)
         if (not single_turn and tool_mode == "native" and tool_schemas
                 and _accepts_tools):
-            response = _complete(request, stream, tools=tool_schemas)
+            response = _complete(request, stream, ctx, tools=tool_schemas)
         else:
-            response = _complete(request, stream)
+            response = _complete(request, stream, ctx)
         stream.flush()
         reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
         if retry_empty and not reply and not getattr(response, "tool_calls", None):
@@ -842,7 +870,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             # before giving up (the first attempt is still visible in the
             # trace and in the `attempt` count below).
             stream = _CleanStream(ctx.emit_token)
-            response = _complete(request, stream)
+            response = _complete(request, stream, ctx)
             stream.flush()
             reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
         tcalls = list(getattr(response, "tool_calls", None) or [])
@@ -854,7 +882,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                           and not is_meaningful_text(reply))
         if retry_empty and near_empty:
             stream = _CleanStream(ctx.emit_token)
-            response = _complete(request, stream)
+            response = _complete(request, stream, ctx)
             stream.flush()
             reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
             near_empty = bool(reply and not is_meaningful_text(reply))
@@ -867,7 +895,9 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 "source": source,
                 "tool_mode": tool_mode,
                 "usage": usage,
-                "attempt": 2 if (retry_empty and (not reply or near_empty)) else 1,
+                "attempt": len(ctx.meta.get("llm", {}).get("calls", [])),
+                "calls": ctx.meta.get("llm", {}).get("calls", []),
+                "provider": getattr(llm, "provider", None),
                 "messages_sent": [
                     {"role": m.role, "content": m.content[:800] + ("…" if len(m.content) > 800 else "")}
                     for m in request[-20:]
@@ -1314,19 +1344,20 @@ def make_llm_map_node(path: str, llm: Any, *, system: str,
         for item in items:
             history = [Message("system", system),
                        Message("user", str(item))]
-            response = llm.complete(history, on_token=ctx.emit_token)
+            response = _invoke_model(llm, ctx, history, on_token=ctx.emit_token)
             text = str(getattr(response, "text", "") or "").strip()
             replies.append(text)
             calls.append({
                 "item": str(item),
                 "reply": text[:300],
                 "model": str(getattr(response, "model", "") or ""),
+                **ctx.meta["llm"]["calls"][-1],
             })
         if hasattr(ctx, "meta") and isinstance(ctx.meta, dict):
             last = calls[-1] if calls else {}
             ctx.meta["llm"] = {
                 "model": last.get("model") or "unknown",
-                "source": "real",
+                "source": last.get("source", "unknown"),
                 "tool_mode": "map",
                 "usage": {},
                 "item_count": len(items),
@@ -1364,6 +1395,12 @@ def make_subgraph_node(path: str, sub_graph: Any, *, inputs: dict[str, str],
         child_rt = Runtime(sub_graph, store, sink)
         child_cfg = RunConfig(thread_id=f"{ctx.thread_id}/{ctx.node}")
         result = child_rt.invoke(child_in, child_cfg)
+        # Child traces remain events, not Studio state or inferred counters.
+        ctx.meta["subgraph_events"] = [json.loads(e.to_json()) for e in sink.events]
+        os.makedirs(trace_dir, exist_ok=True)
+        with open(os.path.join(trace_dir, f"{result.run_id}.jsonl"), "w", encoding="utf-8") as fh:
+            for event in sink.events:
+                fh.write(event.to_json() + "\n")
         if result.status != "complete":
             raise SpecError(
                 f"{path}: subgraph run {result.run_id} ended '{result.status}'"
@@ -1487,8 +1524,16 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
 
     tools = _tool_table(spec)
     llm_cfg = spec.get("llm") or {}
+    needs_llm = any(isinstance(n, dict) and (n.get("type") == "llm" or
+                    (n.get("type") == "map" and n.get("llm")))
+                    for n in (spec.get("nodes") or {}).values())
     if llm is not None:
         pass
+    elif not needs_llm:
+        # Control-only graphs do not even construct a provider client. Children
+        # independently resolve the inherited llm_spec when they need it.
+        from .llm import MockLLM
+        llm = MockLLM()
     elif llm_spec:
         llm = load_llm(llm_spec)
     elif llm_cfg.get("replies") or llm_cfg.get("script") or "default" in llm_cfg:
@@ -1505,6 +1550,14 @@ def build_graph(spec: dict[str, Any], *, llm_spec: str | None = None,
         )
     else:
         llm = load_llm(str(llm_cfg.get("spec") or "mock"))
+
+    selected_llm = llm_spec or str(llm_cfg.get("spec") or "mock")
+    if ":" in selected_llm:
+        # Safe identity metadata only; no credential or endpoint serialization.
+        try:
+            setattr(llm, "provider", selected_llm.split(":", 1)[0])
+        except AttributeError:
+            pass  # A supplied slots-only LLM still satisfies the LLM protocol.
 
     nodes: dict[str, dict[str, Any]] = spec.get("nodes") or {}
     if not isinstance(nodes, dict) or not nodes:

@@ -140,7 +140,10 @@ class StudioSession(PluginCommandsMixin):
     def _fail(self, err: Exception, context: str) -> dict:
         self.say("assistant", f"{context}失败：{err}",
                  {"error": True, "context": context})
-        return {"ok": False, "messages": self.messages[-1:], "spec": self.spec}
+        return {"ok": False, "messages": self.messages[-1:], "spec": self.spec,
+                "execution": runs.execution_configuration(
+                    self.spec, provider=self.llm_provider, model=self.llm_model,
+                    real_llm=self.real_llm)}
 
     # -- commands ----------------------------------------------------------
     def handle(self, payload: dict[str, Any]) -> dict:
@@ -149,11 +152,19 @@ class StudioSession(PluginCommandsMixin):
             try:
                 handler = getattr(self, "_cmd_" + str(cmd), None)
                 if handler is not None:
-                    return handler(payload)
+                    reply = handler(payload)
+                    reply["execution"] = runs.execution_configuration(
+                        self.spec, provider=self.llm_provider, model=self.llm_model,
+                        real_llm=self.real_llm)
+                    return reply
                 from .plugins import registry
                 plug_cmd = registry().commands().get(str(cmd))
                 if plug_cmd is not None:
-                    return plug_cmd(payload, self)
+                    reply = plug_cmd(payload, self)
+                    reply["execution"] = runs.execution_configuration(
+                        self.spec, provider=self.llm_provider, model=self.llm_model,
+                        real_llm=self.real_llm)
+                    return reply
                 return self._fail(ValueError(
                     f"不认识这个指令 {cmd!r}。可在左侧选模板开始、"
                     "直接打字运行、或展开「高级」面板查看可用命令。"), cmd or "?")
@@ -663,7 +674,9 @@ class StudioSession(PluginCommandsMixin):
             if chan.endswith("decision"):  # approval template, possibly merged with a prefix
                 pay[chan] = "approved" if decision == "approve" else "rejected"
         result, trace_path, record = runs.resume_spec(
-            spec, checkpoint_id, pay or None, trace_dir=self.trace_dir)
+            spec, checkpoint_id, pay or None, trace_dir=self.trace_dir,
+            provider=self.llm_provider, model=self.llm_model,
+            key=self.llm_key, real_llm=self.real_llm)
         self.runs.append(record)
         prefix = f"已{'批准' if decision == 'approve' else '拒绝'}并继续运行"
         line = runs.format_result_line(result, trace_path, prefix=prefix)

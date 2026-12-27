@@ -327,6 +327,7 @@ class Runtime:
         checkpoints: list[Checkpoint] = []
         status = STATUS_COMPLETE
         error: str | None = None
+        terminal_writes: list[tuple[str, dict[str, Any] | None]] = []
         max_conc = max(1, cfg.max_concurrency)
         # What the run *actually* used, as opposed to what it was allowed to use.
         # The field is reported as ``max_concurrency`` and a 2-node run with a
@@ -356,6 +357,8 @@ class Runtime:
                 next_active = self._merge_and_route(
                     state=state, before=before, writes=writes, plan=plan
                 )
+                if not next_active:
+                    terminal_writes = writes
                 self._emit_reported_errors(plan, writes, state)
 
                 interrupted = self._interrupt_payload(state)
@@ -422,11 +425,24 @@ class Runtime:
         self.emitter.superstep = superstep
         raw_stop = state.values.get("stop_reason")
         stop_reason = str(raw_stop) if raw_stop is not None else None
+        final_answer = state.values.get("answer")
+        final_answer_source = "answer" if final_answer is not None else None
+        if final_answer is None and status == STATUS_COMPLETE:
+            candidates = {(node, channel) for node, patch in terminal_writes
+                          for channel in (patch or {}) if not channel.startswith("__")
+                          and channel not in ("steps", "messages", "stop_reason")}
+            if len(candidates) == 1:
+                node, channel = next(iter(candidates))
+                final_answer = state.values.get(channel)
+                if final_answer is not None:
+                    final_answer_source = f"terminal_write:{node}.{channel}"
         self.emitter.emit(
             RUN_END,
             status=status,
             supersteps=superstep,
             final_state=summarize_state(state.values),
+            final_answer=final_answer,
+            final_answer_source=final_answer_source,
             checkpoint_id=parent.checkpoint_id if parent else None,
             error=error,
             stop_reason=stop_reason,
@@ -505,6 +521,9 @@ class Runtime:
                 error_type=type(exc).__name__,
                 error=str(exc),
                 traceback=traceback.format_exc(),
+                **({"llm_meta": ctx.meta["llm"]} if "llm" in ctx.meta else {}),
+                **({"subgraph_events": ctx.meta["subgraph_events"]}
+                   if "subgraph_events" in ctx.meta else {}),
             )
             return name, None, f"{name}: {type(exc).__name__}: {exc}"
 
@@ -512,6 +531,8 @@ class Runtime:
         end_extra: dict[str, Any] = {}
         if "llm" in ctx.meta:
             end_extra["llm_meta"] = ctx.meta["llm"]
+        if "subgraph_events" in ctx.meta:
+            end_extra["subgraph_events"] = ctx.meta["subgraph_events"]
         emitter.emit(
             NODE_END,
             node=name,

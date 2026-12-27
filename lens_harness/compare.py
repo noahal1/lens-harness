@@ -101,6 +101,18 @@ def _normalize_data(data: dict[str, Any], id_map: dict[str, str]) -> dict[str, A
         elif k == "graph" and isinstance(v, dict) and "layout" in v:
             # Visual coordinates from Builder (_layout) do not change execution behavior.
             out[k] = _canon({gk: gv for gk, gv in v.items() if gk != "layout"})
+        elif k == "llm_meta" and isinstance(v, dict):
+            # Per-attempt timings are machine noise just like node timings;
+            # call count, source, model, usage and errors remain behavioral.
+            meta = dict(v)
+            if isinstance(meta.get("calls"), list):
+                meta["calls"] = [{ck: cv for ck, cv in call.items() if ck != "duration_ms"}
+                                 for call in meta["calls"]]
+            out[k] = _canon(meta)
+        elif k == "subgraph_events" and isinstance(v, list):
+            out[k] = [{ek: (_normalize_data(ev, id_map) if ek == "data" else _canon(ev))
+                       for ek, ev in child.items() if ek not in NOISE_FIELDS}
+                      for child in v]
         else:
             out[k] = _canon(v)
     return out

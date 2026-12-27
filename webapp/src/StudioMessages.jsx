@@ -3,6 +3,7 @@ import { esc, renderMsgText } from './studio-i18n.js'
 import { Ic, PrismMark } from './icons.jsx'
 import { StockDeskCard, StockScreenerCard } from './StockWidgets.jsx'
 import { TPL_ICON, diffBadge, llmBadge } from './studio-protocol.js'
+import RunSummary from './RunSummary.jsx'
 
 /* Welcome canvas shown when the chat is empty: hero copy + 5-stage learning path + rich starter cards. */
 export function WelcomeCanvas({
@@ -110,16 +111,22 @@ export function Msg({ m, zh, api, analyzeStockInDesk, maybeLoadLens, setLastTrac
     )
   }
   return (
-    <div className={cls}>
+    <div className={cls} data-message-id={m.id}>
       {m.role === 'assistant' && (
         <div className="msg-av">
           {m.error ? <Ic name="triangle-alert" size={14} /> : <PrismMark size={18} />}
         </div>
       )}
       <div className="msg-content">
+        {m.run?.summary && <RunSummary run={m.run} zh={zh} compareWith={m.parent_run_id} onTrace={() => {
+          setLastTrace(null)
+          maybeLoadLens({ trace: m.run.run_id, run_id: m.run.run_id, reveal: true })
+        }} />}
         {isStockDesk && <StockDeskCard state={st} zh={zh} api={api} />}
         {isStockScreener && <StockScreenerCard state={st} zh={zh} onAnalyze={analyzeStockInDesk} api={api} />}
-        {parts.map((p, i) => p.pre
+        {m.run?.summary ? <details className="run-transcript"><summary>{zh ? '原始运行输出与状态' : 'Raw run output and state'}</summary>{parts.map((p, i) => p.pre
+          ? <pre key={i}>{p.pre}</pre>
+          : <span key={i} dangerouslySetInnerHTML={{ __html: p.html }} />)}</details> : parts.map((p, i) => p.pre
           ? <pre key={i}>{p.pre}</pre>
           : <span key={i} dangerouslySetInnerHTML={{ __html: p.html }} />)}
         {m.eval && Array.isArray(m.eval.results) && (
