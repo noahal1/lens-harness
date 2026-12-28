@@ -624,6 +624,23 @@ function render(data) {
   main.innerHTML = html;
 }
 
+// Initial links/defaults read chronologically: parent/baseline A, fork B.
+// Manual picker and Swap still preserve the user's requested direction.
+function parentFirst(qa, qb, runs) {
+  var a = runs.find(function (r) { return r.run_id === qa; });
+  if (a && a.parent_run_id === qb) return [qb, qa];
+  return [qa, qb];
+}
+
+function comparisonRole(id, other, runs) {
+  var run = runs.find(function (r) { return r.run_id === id; });
+  var peer = runs.find(function (r) { return r.run_id === other; });
+  if (peer && peer.parent_run_id === id) return " · Parent";
+  if (run && run.parent_run_id === other) return " · Fork";
+  return "";
+}
+
+var COMPARISON_RUNS = [];
 function loadDiff(qa, qb) {
   var apiUrl = "/api/diff";
   if (qa && qb) {
@@ -637,9 +654,9 @@ function loadDiff(qa, qb) {
   }).then(function (data) {
     DATA = data;
     document.getElementById("meta").innerHTML =
-      '<span class="tpill a"><span class="lbl">A</span> ' + esc(data.a.trace) + ' <span class="rec">(' + data.a.records + ')</span></span>'
+      '<span class="tpill a"><span class="lbl">A' + comparisonRole(qa, qb, COMPARISON_RUNS) + '</span> ' + esc(data.a.trace) + ' <span class="rec">(' + data.a.records + ')</span></span>'
       + '<span style="color:var(--ink-3)">vs</span>'
-      + '<span class="tpill b"><span class="lbl">B</span> ' + esc(data.b.trace) + ' <span class="rec">(' + data.b.records + ')</span></span>';
+      + '<span class="tpill b"><span class="lbl">B' + comparisonRole(qb, qa, COMPARISON_RUNS) + '</span> ' + esc(data.b.trace) + ' <span class="rec">(' + data.b.records + ')</span></span>';
     var nSame = data.entries.filter(function (e) { return e.status === "same"; }).length;
     var nChanged = data.entries.filter(function (e) { return e.status === "changed"; }).length;
     var nOnlyA = data.entries.filter(function (e) { return e.status === "only_a"; }).length;
@@ -680,6 +697,11 @@ document.getElementById("counts").addEventListener("click", function (ev) {
 
   fetch("/api/studio_traces").then(function (r) { return r.json(); }).then(function (d) {
     var runs = (d && d.runs) || [];
+    COMPARISON_RUNS = runs;
+    if (qa && qb) {
+      var ordered = parentFirst(qa, qb, runs);
+      qa = ordered[0]; qb = ordered[1];
+    }
     if (runs.length >= 2) {
       var bar = document.getElementById("pickerBar");
       var selA = document.getElementById("selA");
@@ -692,9 +714,11 @@ document.getElementById("counts").addEventListener("click", function (ev) {
       selA.innerHTML = opts;
       selB.innerHTML = opts;
       if (qa) selA.value = qa;
-      else selA.selectedIndex = Math.min(1, runs.length - 1);
+      else selA.value = runs[0].parent_run_id || runs[1].run_id;
       if (qb) selB.value = qb;
       else selB.selectedIndex = 0;
+      // A parent may have been pruned from the selectable traces.
+      if (!selA.value) selA.selectedIndex = Math.min(1, runs.length - 1);
       bar.hidden = false;
 
       document.getElementById("goCompare").addEventListener("click", function () {

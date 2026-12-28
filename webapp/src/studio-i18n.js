@@ -187,11 +187,8 @@ export function curLang() {
     const v = localStorage.getItem('lens-lang')
     if (v === 'en' || v === 'zh') return v
   } catch (e) {}
-  try {
-    return (navigator.language || 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh'
-  } catch (e) {
-    return 'zh'
-  }
+  // First visit is Chinese; only an explicit saved choice overrides it.
+  return 'zh'
 }
 
 export function esc(x) {

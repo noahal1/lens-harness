@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Badge, Box, Flex, Heading, Section, Table, Text } from '@radix-ui/themes'
 import { Ic, PrismMark } from './icons.jsx'
+import { curLang } from './studio-i18n.js'
 
 // Docs page, React + Radix Themes (the only docs page; the old single-file one is gone).
 // zh copy lives here in the source (same rule as before: zh is the source of
@@ -15,18 +16,6 @@ const NAV = [
   { id: 'cli', zh: '命令行', en: 'CLI' },
   { id: 'faq', zh: '常见问题', en: 'FAQ' },
 ]
-
-function curLang() {
-  try {
-    const v = localStorage.getItem('lens-lang')
-    if (v === 'en' || v === 'zh') return v
-  } catch (e) {}
-  try {
-    return (navigator.language || 'zh').toLowerCase().startsWith('en') ? 'en' : 'zh'
-  } catch (e) {
-    return 'zh'
-  }
-}
 
 const EN = {
   brand: 'lens-harness docs',

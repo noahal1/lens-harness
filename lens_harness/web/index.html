@@ -60,6 +60,7 @@
     letter-spacing: -0.004em;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     height: 100vh;
     overflow: hidden;
@@ -165,6 +166,7 @@
     left: 2px; width: 3px; background: var(--accent-solid);
   }
   @media (max-width: 860px) {
+    header { flex-wrap: wrap; height: auto; min-height: 46px; padding-block: 6px; }
     main { flex-direction: column; }
     #splitHandle { display: none; }
     #graphPanel { flex: 1 1 52%; min-width: 0; }
@@ -191,8 +193,7 @@
     background-size: 20px 20px;
   }
   #graph { display: block; margin: auto; flex: 0 0 auto; height: auto;
-           width: min(100%, var(--gnw, 100%));
-           min-width: calc(var(--gnw, 0px) * 0.72); }
+           width: var(--gnw, 100%); min-width: 0; }
   #graphNote { text-transform: none; letter-spacing: 0; }
   #zoomCtl { margin-left: 8px; display: inline-flex; align-items: center; gap: 4px; }
   #zoomCtl button {
@@ -686,6 +687,13 @@
   .chcard .ch-upt { margin-left: auto; font-family: var(--sans); font-size: 10.5px; font-weight: 600; color: var(--ink-3); }
   .chcard.changed .ch-upt { color: var(--accent); }
   .chcard .ch-val { font-family: var(--mono); font-size: 11.5px; color: var(--ink); word-break: break-word; white-space: pre-wrap; line-height: 1.5; }
+  .read-value { min-width: 0; color: var(--ink); font: 12px/1.65 var(--sans); }
+  .read-value-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .read-value-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin: 0; }
+  .read-value-fields dt { color: var(--ink-2); font: 11px/1.5 var(--mono); overflow-wrap: anywhere; }
+  .read-value-fields dd { margin: 2px 0 0; padding-left: 10px; }
+  .read-value-list { margin: 0; padding-left: 22px; }
+  .read-value-list > li + li { margin-top: 6px; }
   .chcard .ch-old {
     font-family: var(--mono); font-size: 10.5px; color: var(--ink-3);
     background: var(--panel-2); border-radius: 6px; padding: 4px 7px; margin: 0 0 5px;
@@ -1593,7 +1601,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     if (!LANG) {
       try { LANG = localStorage.getItem("lens-lang"); } catch (e) {}
       if (LANG !== "zh" && LANG !== "en") {
-        LANG = (navigator.language || "").toLowerCase().indexOf("zh") === 0 ? "zh" : "en";
+        LANG = "zh";
       }
     }
     var v = I18N[LANG][key];
@@ -2237,6 +2245,31 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
 
   function pretty(v) {
     try { return JSON.stringify(v, null, 2); } catch (e) { return String(v); }
+  }
+
+  /* Read trace values, not JSON escapes. Never interpret strings as HTML or
+     decode literal backslash sequences; the original JSON remains available. */
+  function readableValue(v) {
+    if (v === null || typeof v !== "object") {
+      return '<div class="read-value-text">' + esc(v === undefined ? "undefined" : String(v)) + '</div>';
+    }
+    if (Array.isArray(v)) {
+      if (!v.length) return '<div class="read-value-text">[]</div>';
+      return '<ol class="read-value-list">' + v.map(function (item) {
+        return '<li>' + readableValue(item) + '</li>';
+      }).join("") + '</ol>';
+    }
+    var keys = Object.keys(v);
+    if (!keys.length) return '<div class="read-value-text">{}</div>';
+    return '<dl class="read-value-fields">' + keys.map(function (key) {
+      return '<div><dt>' + esc(key) + '</dt><dd>' + readableValue(v[key]) + '</dd></div>';
+    }).join("") + '</dl>';
+  }
+
+  function traceValue(v) {
+    return '<div class="read-value">' + readableValue(v) + '</div>' +
+      '<details class="diff-raw"><summary>' + (tLang() === "zh" ? "展开原始 JSON" : "Expand original JSON") +
+      '</summary><pre class="blk">' + colorize(pretty(v)) + '</pre></details>';
   }
 
   function compact(v, max) {
@@ -3572,16 +3605,16 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   function buildGraph(vm) {
     var lay = vm.lay, g = vm.graph;
     S.built = true;
-    S.sig = JSON.stringify(g);
+    S.sig = JSON.stringify(g) + "|" + S.subPath.join(">");
 
     var svg = $("#graph");
     svg.setAttribute("viewBox", "0 0 " + lay.w + " " + lay.h);
-    // Size comes from CSS (scale down to a legibility floor, then scroll).
-    // The viewBox gives the SVG its intrinsic aspect ratio, so height:auto
-    // tracks whatever width the panel allows. --gnw is the natural width.
+    // Fit the complete layout in both dimensions; explicit zoom still scrolls.
     svg.removeAttribute("width");
     svg.removeAttribute("height");
     svg.style.setProperty("--gnw", lay.w + "px");
+    GRAPH_W = lay.w; GRAPH_H = lay.h;
+    fitGraph();
     var out = [];
 
     out.push('<defs>');
@@ -4359,8 +4392,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
                   (tLang() === "zh" ? " 条（按发言角色分组）" : " msgs (grouped by speaker)") + "</div>");
         html.push(renderGroupedMessages(vm.state[k], { newFromIdx: newFrom, collapseOld: true }));
       } else {
-        var valStr = compact(vm.state[k], 240);
-        html.push('<div class="ch-val">' + colorize(valStr) + "</div>");
+        html.push(traceValue(vm.state[k]));
       }
       var ds = deltaSentence(k, red);
       if (ds) html.push('<div class="ch-what">' + esc(ds) + "</div>");
@@ -4630,8 +4662,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       html.push('<div class="drow"><div class="dh"><span>' + esc(n) + "</span>" +
                 '<span class="red">' + fmtMs(vm.durations[n]) + "</span></div>" +
                 llmHtml +
-                '<pre class="blk" style="border:0;border-radius:0;background:transparent">' +
-                colorize(pretty(vm.writes[n])) + "</pre>" + promptHtml + "</div>");
+                traceValue(vm.writes[n]) + promptHtml + "</div>");
     });
     if (!any) html.push('<div class="empty">' + t("noNodeFinished") + "</div>");
     /* Execution waterfall across all finished nodes up to the current cursor */
@@ -4812,7 +4843,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var it = vm.interrupts[vm.interrupts.length - 1];
       intr = '<div class="banner"><span class="ic">⏸</span><div><b>' + t("interruptedAt") + "</b> " + t("atNode") + " <b>" + esc(it.node) +
              "</b> · checkpoint " + esc(it.checkpoint || "?") +
-             '<pre class="blk" style="margin-top:6px">' + colorize(pretty(it.payload)) + "</pre></div></div>";
+             traceValue(it.payload) + "</div></div>";
     }
     var errs = "";
     if (vm.errors.length && (vm.status === "error" || vm.status === "failed")) {
@@ -4919,32 +4950,48 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
    * ==================================================================== */
 
   /* ---- graph zoom + pan (wheel = zoom, drag = pan) ---- */
-  var GZ = 1, PANX = 0, PANY = 0;
+  var GZ = 1, PANX = 0, PANY = 0, GRAPH_W = 0, GRAPH_H = 0, GRAPH_AUTO_FIT = true;
+  function fitGraph() {
+    GRAPH_AUTO_FIT = true;
+    var wrap = $("#graphWrap");
+    if (!GRAPH_W || !GRAPH_H || !wrap.clientWidth || !wrap.clientHeight) return;
+    var css = getComputedStyle(wrap);
+    var w = wrap.clientWidth - parseFloat(css.paddingLeft || 0) - parseFloat(css.paddingRight || 0);
+    var h = wrap.clientHeight - parseFloat(css.paddingTop || 0) - parseFloat(css.paddingBottom || 0);
+    if (w <= 0 || h <= 0) return;
+    GZ = Math.min(1, w / GRAPH_W, h / GRAPH_H);
+    PANX = 0; PANY = 0;
+    wrap.scrollLeft = 0; wrap.scrollTop = 0;
+    applyZoom();
+  }
   function applyZoom() {
     var g = $("#graph");
     /* scale the layout box itself (not a transform) so the wrap's scroll area
        grows with zoom; free translate covers the rest */
-    if (GZ === 1) {
-      g.style.width = "";
-      g.style.maxWidth = "";
-    } else {
-      g.style.width = "calc(var(--gnw, 100%) * " + GZ + ")";
-      g.style.maxWidth = "none";
-    }
+    g.style.width = "calc(var(--gnw, 100%) * " + GZ + ")";
+    g.style.maxWidth = "none";
     g.style.translate = PANX + "px " + PANY + "px";
     $("#zoomReset").textContent = Math.round(GZ * 100) + "%";
   }
   function bindGraphZoom() {
     var wrap = $("#graphWrap");
+    $("#zoomReset").title = tLang() === "zh" ? "适配全部节点" : "Fit all nodes";
+    $("#zoomReset").setAttribute("aria-label", $("#zoomReset").title);
+    if (typeof ResizeObserver !== "undefined") {
+      new ResizeObserver(function () { if (GRAPH_AUTO_FIT) fitGraph(); }).observe(wrap);
+    } else {
+      window.addEventListener("resize", function () { if (GRAPH_AUTO_FIT) fitGraph(); });
+    }
     wrap.addEventListener("wheel", function (e) {
       if (!e.ctrlKey && !e.metaKey) return;  /* plain wheel scrolls the panel */
       e.preventDefault();
-      GZ = Math.min(2.5, Math.max(0.4, GZ * (e.deltaY < 0 ? 1.1 : 0.9)));
+      GRAPH_AUTO_FIT = false;
+      GZ = Math.min(2.5, Math.max(Math.min(0.05, GZ), GZ * (e.deltaY < 0 ? 1.1 : 0.9)));
       applyZoom();
     }, { passive: false });
-    $("#zoomIn").addEventListener("click", function () { GZ = Math.min(2.5, GZ * 1.2); applyZoom(); });
-    $("#zoomOut").addEventListener("click", function () { GZ = Math.max(0.4, GZ / 1.2); applyZoom(); });
-    $("#zoomReset").addEventListener("click", function () { GZ = 1; PANX = 0; PANY = 0; applyZoom(); });
+    $("#zoomIn").addEventListener("click", function () { GRAPH_AUTO_FIT = false; GZ = Math.min(2.5, GZ * 1.2); applyZoom(); });
+    $("#zoomOut").addEventListener("click", function () { GRAPH_AUTO_FIT = false; GZ = Math.max(Math.min(0.05, GZ), GZ / 1.2); applyZoom(); });
+    $("#zoomReset").addEventListener("click", fitGraph);
     /* drag to pan: scroll the wrap when it overflows, translate the svg when
        it fits — either way the graph moves freely under the cursor */
     var down = null;
@@ -4958,6 +5005,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       if (!down) return;
       var dx = e.clientX - down.x, dy = e.clientY - down.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) down.moved = true;
+      if (!down.moved) return;
+      GRAPH_AUTO_FIT = false;
       wrap.scrollLeft = down.l - dx;
       wrap.scrollTop = down.t - dy;
       PANX = down.px + dx;
