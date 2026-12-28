@@ -128,6 +128,7 @@ class LLMResponse:
     usage: dict[str, int] = field(default_factory=dict)
     #: Structured tool calls when invoked in native OpenAI tool_mode.
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    finish_reason: str | None = None
 
 
 class LLM(Protocol):
@@ -277,6 +278,7 @@ class RecordingLLM:
                 mocked=False,
                 usage={"cached": 1},
                 tool_calls=list(raw.get("tool_calls") or []),
+                finish_reason=raw.get("finish_reason"),
             )
         kwargs: dict[str, Any] = {"on_token": on_token}
         if tools:
@@ -286,6 +288,8 @@ class RecordingLLM:
         response = self.inner.complete(messages, **kwargs)
         with open(path, "w", encoding="utf-8") as fh:
             out: dict[str, Any] = {"text": response.text, "model": response.model}
+            if response.finish_reason is not None:
+                out["finish_reason"] = response.finish_reason
             if response.tool_calls:
                 out["tool_calls"] = response.tool_calls
             json.dump(out, fh, ensure_ascii=False)
@@ -386,6 +390,7 @@ class OpenAICompatibleLLM:
             mocked=False,
             usage={k: v for k, v in usage.items() if isinstance(v, int)},
             tool_calls=parsed_calls,
+            finish_reason=raw["choices"][0].get("finish_reason"),
         )
 
 

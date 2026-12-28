@@ -865,14 +865,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             response = _complete(request, stream, ctx)
         stream.flush()
         reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
-        if retry_empty and not reply and not getattr(response, "tool_calls", None):
-            # An empty reply is a model failure, not an answer: ask ONCE more
-            # before giving up (the first attempt is still visible in the
-            # trace and in the `attempt` count below).
-            stream = _CleanStream(ctx.emit_token)
-            response = _complete(request, stream, ctx)
-            stream.flush()
-            reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
+        budget_exhausted = not reply and getattr(response, "finish_reason", None) == "length"
         tcalls = list(getattr(response, "tool_calls", None) or [])
         # A near-empty reply ("#辩论#", "...", a bare tag) is not a real turn:
         # with min_reply_chars set (and retry_empty on) it is retried once and
@@ -880,12 +873,19 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
         # cannot carry a meaningless turn into the next round.
         near_empty = bool(min_reply_chars and reply and not tcalls
                           and not is_meaningful_text(reply))
-        if retry_empty and near_empty:
+        if retry_empty and (not reply or near_empty) and not tcalls:
+            # One retry for either invalid form, with an explicit body/budget
+            # hint; never retry twice if an empty reply becomes near-empty.
+            request = request + [Message("user", "请直接输出正文，不要长篇思考；在输出预算内完成简短回答。")]
             stream = _CleanStream(ctx.emit_token)
             response = _complete(request, stream, ctx)
             stream.flush()
             reply = clean_model_text(str(getattr(response, "text", "") or "")).strip()
-            near_empty = bool(reply and not is_meaningful_text(reply))
+            budget_exhausted = budget_exhausted or (
+                not reply and getattr(response, "finish_reason", None) == "length")
+            tcalls = list(getattr(response, "tool_calls", None) or [])
+            near_empty = bool(min_reply_chars and reply and not tcalls
+                              and not is_meaningful_text(reply))
         if hasattr(ctx, "meta") and isinstance(ctx.meta, dict):
             usage = dict(getattr(response, "usage", None) or {})
             mocked = bool(getattr(response, "mocked", False))
@@ -895,6 +895,7 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
                 "source": source,
                 "tool_mode": tool_mode,
                 "usage": usage,
+                "finish_reason": getattr(response, "finish_reason", None),
                 "attempt": len(ctx.meta.get("llm", {}).get("calls", [])),
                 "calls": ctx.meta.get("llm", {}).get("calls", []),
                 "provider": getattr(llm, "provider", None),
@@ -930,7 +931,14 @@ def make_llm_node(llm: Any, *, system: str, max_steps: int,
             # summary. The message itself is kept (empty content) so the
             # Lens shows that the node produced nothing.
             reason = "near_empty_reply" if near_empty else "empty_reply"
-            patch[record_empty or answer_channel] = reason
+            problem = reason
+            if not reply and budget_exhausted:
+                problem = ("empty_reply: 输出预算被 reasoning 耗尽（finish_reason=length，正文为空）；"
+                           "建议提高 max_tokens 或换非 reasoning 模型。")
+                # Use the existing reported-error event path, not a new Core
+                # event or an inferred successful answer.
+                patch["__error__"] = problem
+            patch[record_empty or answer_channel] = problem
             # A terminal reason also tells a single-turn router "done" without
             # it having to know the template's private error channel; without
             # it a graph like reflection (write -> critic -> ...) routes the

@@ -414,6 +414,9 @@ class Runtime:
                 _stop = str(state.values.get("stop_reason") or "")
                 if _stop in ("empty_reply", "near_empty_reply"):
                     error = "incomplete: a model turn produced an empty or near-empty reply"
+                    reported = state.values.get("__error__")
+                    if isinstance(reported, str) and reported:
+                        error += "; " + reported
                 elif _stop:
                     error = f"incomplete: forced stop ({_stop}) — the loop ended without an answer"
                 else:

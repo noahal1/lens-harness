@@ -1075,7 +1075,8 @@ class TestLlmNodeMaxTokens(unittest.TestCase):
 
         spec = apply_llm_mode(dict(TEMPLATES["debate"]), provider="openai",
                               key=None, real_llm=True)
-        self.assertEqual(spec["nodes"]["speaker"].get("max_tokens"), 200)
+        self.assertEqual(spec["nodes"]["speaker"].get("max_tokens"), 700)
+        self.assertEqual(spec["nodes"]["summary"].get("max_tokens"), 500)
 
         seen_caps = []
 
@@ -1096,7 +1097,7 @@ class TestLlmNodeMaxTokens(unittest.TestCase):
                              "steps": 0}, RunConfig(thread_id="t"))
         self.assertEqual(res.status, "complete", res.error)
         # 8 speeches + 1 summary; every speaker call is capped.
-        self.assertEqual(seen_caps[:8], [200] * 8)
+        self.assertEqual(seen_caps, [700] * 8 + [500])
 
 
 if __name__ == "__main__":

@@ -73,8 +73,13 @@ def execution_spec(spec: dict[str, Any] | None, *, provider: str | None = None,
     identities = {n["provider_model"] for n in nodes if n["provider_model"] and n["mode"] == "real"}
     identity = next(iter(identities)) if len(identities) == 1 else None
     actual_provider, actual_model = (identity.split(":", 1) if identity and ":" in identity else (None, identity))
-    return {"mode": mode, "provider": actual_provider, "model": actual_model,
-            "provider_model": identity, "nodes": nodes}
+    result = {"mode": mode, "provider": actual_provider, "model": actual_model,
+              "provider_model": identity, "nodes": nodes}
+    learning = (spec or {}).get("learning")
+    if isinstance(learning, dict) and learning.get("template") == "debate":
+        result["learning"] = {k: learning.get(k) for k in
+                              ("template", "learning_goal", "expected_route", "takeaway")}
+    return result
 
 
 def _number(value: Any) -> int | float | None:
@@ -160,8 +165,31 @@ def summarize_run(events: Iterable[Any], execution: dict[str, Any]) -> dict[str,
             node, channel = next(iter(unique))
             answer = state.get(channel)
             answer_source = f"terminal_write:{node}.{channel}" if answer is not None else None
-    return {"mode": _mode(observed_modes) if rows else "unknown", "provider_model": next(iter(identities)) if len(identities) == 1 else None,
+    result = {"mode": _mode(observed_modes) if rows else "unknown", "provider_model": next(iter(identities)) if len(identities) == 1 else None,
             "model_calls": len(calls), "duration_ms": duration, "tokens": tokens,
             "stop_reason": end.get("stop_reason") or state.get("stop_reason"), "final_answer": answer,
             "final_answer_source": answer_source,
             "routes": routes, "issues": issues, "calls": calls, "scope": "run_segment", "execution": execution}
+    learning = execution.get("learning")
+    if isinstance(learning, dict) and learning.get("template") == "debate":
+        actual = [e["data"].get("node") for e in root if e["kind"] == "node_start"]
+        changed = sorted({k for e in root if e["kind"] == "state_merge"
+                          for k in e["data"].get("diff", {}) if not k.startswith("__")})
+        failure = dict(issues[0]) if issues else None
+        if failure is not None:
+            failure["error"] = failure.get("error") or failure.get("problem") or failure.get("payload")
+            if failure.get("node") is None and actual:
+                failure["node"] = actual[-1]
+        if failure is None and end.get("status") in ("failed", "incomplete", "interrupted"):
+            failure = {"node": actual[-1] if actual else None,
+                       "kind": end.get("status"), "error": end.get("error") or result["stop_reason"]}
+        result["learning_recap"] = {
+            "learning_goal": learning.get("learning_goal"),
+            "expected_route": learning.get("expected_route") or [],
+            "actual_route": actual, "model_calls": result["model_calls"],
+            "tokens": tokens, "duration_ms": duration,
+            "stop_reason": result["stop_reason"], "error": end.get("error"),
+            "key_state_changes": changed, "failure_point": failure,
+            "takeaway": learning.get("takeaway"), "scope": "run_segment",
+        }
+    return result
