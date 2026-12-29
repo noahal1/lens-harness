@@ -1286,6 +1286,7 @@
         <button id="zoomOut" title="−">−</button>
         <button id="zoomIn" title="+">+</button>
         <button id="zoomReset" title="1:1">1:1</button>
+        <button id="zoomStep" disabled>当前步</button>
       </span>
     </div>
     <div id="stateStrip" hidden></div>
@@ -4889,6 +4890,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       if (S.subPath.length && vm.graph) vm.graph = viewGraph(vm.graph);
       if (vm.graph) vm.lay = layout(vm.graph);
       S.lastVm = vm;
+      updateFocusControl(vm);
       paintHeader(vm, S.events.length);
       hotEdgesFrom(vm);
       paintSubCrumbs();
@@ -4951,6 +4953,39 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
 
   /* ---- graph zoom + pan (wheel = zoom, drag = pan) ---- */
   var GZ = 1, PANX = 0, PANY = 0, GRAPH_W = 0, GRAPH_H = 0, GRAPH_AUTO_FIT = true;
+  function stepBoxes(vm) {
+    var step = vm && vm.steps && vm.steps[vm.currentSuperstep];
+    var pos = vm && vm.lay && vm.lay.pos;
+    return step && pos ? (step.nodes || []).map(function (name) { return pos[name]; }).filter(Boolean) : [];
+  }
+  function updateFocusControl(vm) {
+    var button = $("#zoomStep"), zh = tLang() === "zh";
+    button.textContent = zh ? "当前步" : "Current step";
+    button.title = zh ? "放大当前 superstep 的节点" : "Zoom to the current superstep nodes";
+    button.setAttribute("aria-label", button.title);
+    button.disabled = !stepBoxes(vm).length;
+  }
+  function focusSuperstep() {
+    var boxes = stepBoxes(S.lastVm), wrap = $("#graphWrap"), g = $("#graph");
+    if (!boxes.length || !wrap.clientWidth || !wrap.clientHeight) return;
+    var left = Math.min.apply(null, boxes.map(function (p) { return p.x; }));
+    var top = Math.min.apply(null, boxes.map(function (p) { return p.y; }));
+    var right = Math.max.apply(null, boxes.map(function (p) { return p.x + p.w; }));
+    var bottom = Math.max.apply(null, boxes.map(function (p) { return p.y + p.h; }));
+    // Overview favors topology; this explicit action favors readable labels.
+    // Very large parallel steps may require panning at the 1:1 reading floor.
+    GZ = Math.max(1, Math.min(1.5, (wrap.clientWidth - 64) / (right - left + 64),
+                              (wrap.clientHeight - 64) / (bottom - top + 64)));
+    GRAPH_AUTO_FIT = false;
+    PANX = 0; PANY = 0; wrap.scrollLeft = 0; wrap.scrollTop = 0;
+    // Keep the focused labels unobscured; clicking a node reopens its IO.
+    S.hideIo = true; $("#ioBubble").hidden = true;
+    applyZoom();
+    var viewport = wrap.getBoundingClientRect(), graph = g.getBoundingClientRect();
+    PANX = viewport.left + wrap.clientWidth / 2 - graph.left - (left + right) / 2 * GZ;
+    PANY = viewport.top + wrap.clientHeight / 2 - graph.top - (top + bottom) / 2 * GZ;
+    applyZoom();
+  }
   function fitGraph() {
     GRAPH_AUTO_FIT = true;
     var wrap = $("#graphWrap");
@@ -4992,6 +5027,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     $("#zoomIn").addEventListener("click", function () { GRAPH_AUTO_FIT = false; GZ = Math.min(2.5, GZ * 1.2); applyZoom(); });
     $("#zoomOut").addEventListener("click", function () { GRAPH_AUTO_FIT = false; GZ = Math.max(Math.min(0.05, GZ), GZ / 1.2); applyZoom(); });
     $("#zoomReset").addEventListener("click", fitGraph);
+    $("#zoomStep").addEventListener("click", focusSuperstep);
     /* drag to pan: scroll the wrap when it overflows, translate the svg when
        it fits — either way the graph moves freely under the cursor */
     var down = null;

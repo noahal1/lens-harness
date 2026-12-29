@@ -28,7 +28,7 @@ test('explicit language preferences survive reload and inaccessible storage fall
   }
 })
 const compare = readFileSync(new URL('../../lens_harness/web/compare.html', import.meta.url), 'utf8')
-const helpers = compare.slice(compare.indexOf('function parentFirst('), compare.indexOf('var COMPARISON_RUNS'))
+const helpers = compare.slice(compare.indexOf('function comparisonRun('), compare.indexOf('var COMPARISON_RUNS'))
 const context = vm.createContext({})
 vm.runInContext(helpers, context)
 const runs = [{ run_id: 'fork', parent_run_id: 'parent' }, { run_id: 'parent' }, { run_id: 'other' }]

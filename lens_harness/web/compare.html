@@ -624,19 +624,26 @@ function render(data) {
   main.innerHTML = html;
 }
 
-// Initial links/defaults read chronologically: parent/baseline A, fork B.
+// Initial links/defaults follow recorded lineage: parent/baseline A, fork B.
 // Manual picker and Swap still preserve the user's requested direction.
+function comparisonRun(id, runs) {
+  return runs.find(function (r) { return r.run_id === id || r.trace_run_id === id; });
+}
+function isParent(child, parent) {
+  return !!(child && parent && child.parent_run_id &&
+    child.parent_run_id === (parent.trace_run_id || parent.run_id) &&
+    (child.trace_run_id || child.run_id) !== (parent.trace_run_id || parent.run_id));
+}
 function parentFirst(qa, qb, runs) {
-  var a = runs.find(function (r) { return r.run_id === qa; });
-  if (a && a.parent_run_id === qb) return [qb, qa];
+  var a = comparisonRun(qa, runs), b = comparisonRun(qb, runs);
+  if (isParent(a, b) && !isParent(b, a)) return [qb, qa];
   return [qa, qb];
 }
 
 function comparisonRole(id, other, runs) {
-  var run = runs.find(function (r) { return r.run_id === id; });
-  var peer = runs.find(function (r) { return r.run_id === other; });
-  if (peer && peer.parent_run_id === id) return " · Parent";
-  if (run && run.parent_run_id === other) return " · Fork";
+  var run = comparisonRun(id, runs), peer = comparisonRun(other, runs);
+  if (isParent(peer, run) && !isParent(run, peer)) return " · Parent";
+  if (isParent(run, peer) && !isParent(peer, run)) return " · Fork";
   return "";
 }
 
@@ -653,10 +660,12 @@ function loadDiff(qa, qb) {
     return r.json();
   }).then(function (data) {
     DATA = data;
+    var roles = data.a.run_id && data.b.run_id ? [data.a, data.b] : COMPARISON_RUNS;
+    var idA = data.a.run_id || qa, idB = data.b.run_id || qb;
     document.getElementById("meta").innerHTML =
-      '<span class="tpill a"><span class="lbl">A' + comparisonRole(qa, qb, COMPARISON_RUNS) + '</span> ' + esc(data.a.trace) + ' <span class="rec">(' + data.a.records + ')</span></span>'
+      '<span class="tpill a"><span class="lbl">A' + comparisonRole(idA, idB, roles) + '</span> ' + esc(data.a.trace) + ' <span class="rec">(' + data.a.records + ')</span></span>'
       + '<span style="color:var(--ink-3)">vs</span>'
-      + '<span class="tpill b"><span class="lbl">B' + comparisonRole(qb, qa, COMPARISON_RUNS) + '</span> ' + esc(data.b.trace) + ' <span class="rec">(' + data.b.records + ')</span></span>';
+      + '<span class="tpill b"><span class="lbl">B' + comparisonRole(idB, idA, roles) + '</span> ' + esc(data.b.trace) + ' <span class="rec">(' + data.b.records + ')</span></span>';
     var nSame = data.entries.filter(function (e) { return e.status === "same"; }).length;
     var nChanged = data.entries.filter(function (e) { return e.status === "changed"; }).length;
     var nOnlyA = data.entries.filter(function (e) { return e.status === "only_a"; }).length;
@@ -675,7 +684,7 @@ function loadDiff(qa, qb) {
       '<div class="error-card">'
       + '<div class="error-title">Unable to load trace comparison</div>'
       + '<div class="error-detail">' + esc(err.message || err) + '</div>'
-      + '<div class="error-tip">Pick two runs above, or launch compare mode from the CLI: <code>py -3.13 -m lens_harness serve traces/a.jsonl --compare traces/b.jsonl</code></div>'
+      + '<div class="error-tip">Pick two runs above, or launch compare mode from the CLI: <code>py -3.13 -m lens_harness serve traces/a.jsonl traces/b.jsonl</code></div>'
       + '</div>';
   });
 }
@@ -698,6 +707,9 @@ document.getElementById("counts").addEventListener("click", function (ev) {
   fetch("/api/studio_traces").then(function (r) { return r.json(); }).then(function (d) {
     var runs = (d && d.runs) || [];
     COMPARISON_RUNS = runs;
+    if (!qa && !qb && d.startup_pair) {
+      qa = d.startup_pair[0]; qb = d.startup_pair[1];
+    }
     if (qa && qb) {
       var ordered = parentFirst(qa, qb, runs);
       qa = ordered[0]; qb = ordered[1];

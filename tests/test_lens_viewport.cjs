@@ -12,6 +12,7 @@ for (const match of scripts) new Function(match[1]);
 function element() {
   return { innerHTML: '', textContent: '', style: { setProperty(k, v) { this[k] = v; } },
     attrs: {}, events: {}, clientWidth: 720, clientHeight: 480, scrollLeft: 0, scrollTop: 0,
+    getBoundingClientRect() { return { left: 0, top: 0 }; },
     setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
     addEventListener(k, fn) { this.events[k] = fn; }, classList: { add() {}, remove() {} } };
 }
@@ -126,6 +127,33 @@ test('real paint preserves manual zoom on event updates and fits a changed graph
   graph = graphSnapshot(900, 2000); graph.graph.nodes.push({ name: 'new_node' });
   context.paint(); assert.equal(builds, 2); assertFits();
   context.buildGraph = originalBuild; context.paintInspector = originalInspector;
+});
+test('current superstep focuses observed nodes at readable scale without changing the cursor', () => {
+  const graph = graphSnapshot(); graph.currentSuperstep = 0;
+  graph.steps = { 0: { nodes: ['node_7', 'not_in_this_subgraph'] } };
+  context.S.lastVm = graph; context.S.upto = 3;
+  context.buildGraph(graph); const overview = context.GZ;
+  context.updateFocusControl(graph); assert.equal($('#zoomStep').disabled, false);
+  $('#zoomStep').events.click();
+  assert.ok(context.GZ >= 1 && context.GZ > overview);
+  assert.equal(context.GRAPH_AUTO_FIT, false); assert.equal(context.S.upto, 3);
+  assert.equal(context.S.hideIo, true); assert.equal($('#ioBubble').hidden, true);
+  const box = graph.lay.pos.node_7;
+  assert.equal(context.PANX + (box.x + box.w / 2) * context.GZ, $('#graphWrap').clientWidth / 2);
+  assert.equal(context.PANY + (box.y + box.h / 2) * context.GZ, $('#graphWrap').clientHeight / 2);
+  const zoom = context.GZ; resize(); assert.equal(context.GZ, zoom);
+  $('#zoomReset').events.click(); assertFits();
+});
+test('focus handles parallel steps and disables itself before execution or for absent subgraph nodes', () => {
+  const graph = graphSnapshot(); graph.currentSuperstep = 0;
+  graph.steps = { 0: { nodes: ['node_0', 'node_9'] } }; context.S.lastVm = graph;
+  $('#zoomStep').events.click(); assert.ok(context.GZ >= 1);
+  for (const state of [null, { currentSuperstep: -1, steps: {} },
+      { ...graph, steps: { 0: { nodes: ['missing'] } } }]) {
+    context.S.lastVm = state; context.updateFocusControl(state);
+    assert.equal($('#zoomStep').disabled, true);
+    const old = context.GZ; $('#zoomStep').events.click(); assert.equal(context.GZ, old);
+  }
 });
 
 const approval = { prompt: 'Approve release?\nPlease review:\n- First item\n- Second item',

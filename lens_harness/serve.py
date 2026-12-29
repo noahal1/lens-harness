@@ -94,6 +94,23 @@ _SITE_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file
 _VENDOR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "vendor")
 
 
+def _trace_identity(events: Iterator[Event]) -> dict:
+    """Read lineage from the first run_start, never from a file's name or age."""
+    for event in events:
+        if event.kind == "run_start":
+            return {"run_id": event.run_id,
+                    "parent_run_id": event.data.get("parent_run_id"),
+                    "forked_from": event.data.get("forked_from")}
+    return {}
+
+
+def _parent_is_b(a: dict, b: dict) -> bool:
+    """Only a proven, one-way parent relationship changes the default order."""
+    return bool(b.get("run_id") and a.get("run_id") != b.get("run_id")
+                and a.get("parent_run_id") == b["run_id"]
+                and b.get("parent_run_id") != a.get("run_id"))
+
+
 # --------------------------------------------------------------------------
 # The feed: a trace file, turned into an ordered stream of events.
 # --------------------------------------------------------------------------
@@ -697,15 +714,37 @@ class LensHandler(BaseHTTPRequestHandler):
                 continue
             base = os.path.basename(extra_path)
             stem = base[:-6] if base.endswith(".jsonl") else base
+            try:
+                identity = _trace_identity(iter(TraceFeed(extra_path)))
+            except (OSError, ValueError):
+                identity = {}  # The diff endpoint reports unreadable traces.
+            metadata = {"trace_run_id": identity.get("run_id"),
+                        "parent_run_id": identity.get("parent_run_id"),
+                        "forked_from": identity.get("forked_from")}
             if stem not in seen and base not in seen:
                 seen.add(stem)
                 runs.append({
                     "run_id": base,
+                    **metadata,
                     "status": "startup",
                     "ts": None,
                     "supersteps": None,
                 })
-        payload = json.dumps({"ok": True, "runs": runs},
+            else:
+                # A Studio row may already represent this startup file. Its
+                # selector is the run ID, but lineage still comes from the file.
+                for run in runs:
+                    if run.get("run_id") in (stem, base):
+                        run.update(metadata)
+        startup_pair = None
+        if self.compare_path:
+            startup_pair = []
+            for path in (self.feed_path, self.compare_path):
+                base = os.path.basename(path)
+                stem = base[:-6] if base.endswith(".jsonl") else base
+                startup_pair.append(next((r["run_id"] for r in runs
+                                          if r.get("run_id") in (base, stem)), base))
+        payload = json.dumps({"ok": True, "runs": runs, "startup_pair": startup_pair},
                              ensure_ascii=False).encode("utf-8")
         self._send_bytes(200, payload, "application/json; charset=utf-8")
 
@@ -793,11 +832,19 @@ class LensHandler(BaseHTTPRequestHandler):
             )
             return
 
+        identity_a = _trace_identity(iter(events_a))
+        identity_b = _trace_identity(iter(events_b))
+        # Explicit selectors encode the user's direction (including Swap).
+        # Only the startup default is normalized to parent A / fork B.
+        if not (qa or qb) and _parent_is_b(identity_a, identity_b):
+            path_a, path_b = path_b, path_a
+            events_a, events_b = events_b, events_a
+            identity_a, identity_b = identity_b, identity_a
         diff = diff_traces(events_a, events_b)
         payload = {
-            "a": {"trace": os.path.basename(path_a), "events": len(events_a),
-                  "records": len(normalize(events_a))},
-            "b": {"trace": os.path.basename(path_b), "events": len(events_b),
+            "a": {**identity_a, "trace": os.path.basename(path_a), "events": len(events_a),
+                   "records": len(normalize(events_a))},
+            "b": {**identity_b, "trace": os.path.basename(path_b), "events": len(events_b),
                   "records": len(normalize(events_b))},
             "identical": diff.identical,
             "first_divergence": diff.first_divergence(),

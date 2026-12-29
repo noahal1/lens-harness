@@ -101,6 +101,17 @@ async function lens(cdp,f) {
     await screenshot(cdp,`lens-${width}`);
     const readable=await cdp.evaluate(`(() => {const pane=document.querySelector('[data-pane="state"]');const values=[...pane.querySelectorAll('*')].filter(e=>e.childElementCount===0&&e.textContent.includes('Approve release?'));return {values:values.map(e=>({text:e.textContent,whiteSpace:getComputedStyle(e).whiteSpace,height:e.getBoundingClientRect().height,lineHeight:getComputedStyle(e).lineHeight})),text:pane.innerText,raw:[...pane.querySelectorAll('details')].map(e=>({open:e.open,text:e.querySelector('summary')?.textContent}))};})()`);
     record(`lens ${width}: approval Inspector preserves real multiline readable text`,readable.values.some(v=>v.text.includes('\nPlease review:\n')&&['pre-wrap','pre','break-spaces'].includes(v.whiteSpace)&&v.height>30)&&readable.text.includes('FINAL_SENTENCE')&&readable.raw.some(r=>!r.open),readable);
+    const button=await cdp.evaluate(`(() => {const r=document.querySelector('#zoomStep').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
+    await cdp.call('Input.dispatchMouseEvent',{type:'mouseMoved',...button});
+    await cdp.call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...button});
+    await cdp.call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...button});
+    await cdp.evaluate('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');
+    const focus=await cdp.evaluate(`(() => {const wrap=document.querySelector('#graphWrap').getBoundingClientRect(),node=document.querySelector('#graph [data-node="shift_approval"]').getBoundingClientRect();return {disabled:document.querySelector('#zoomStep').disabled,ioHidden:document.querySelector('#ioBubble').hidden,zoom:document.querySelector('#zoomReset').textContent,wrap:{left:wrap.left,right:wrap.right,top:wrap.top,bottom:wrap.bottom},node:{left:node.left,right:node.right,top:node.top,bottom:node.bottom,width:node.width},cursor:document.querySelector('#range').value};})()`);
+    record(`lens ${width}: current superstep zoom is readable and centered`,!focus.disabled&&focus.ioHidden&&parseInt(focus.zoom)>=100&&focus.node.left>=focus.wrap.left&&focus.node.right<=focus.wrap.right&&focus.node.top>=focus.wrap.top&&focus.node.bottom<=focus.wrap.bottom,focus);
+    await screenshot(cdp,`lens-${width}-current-step`);
+    await cdp.evaluate(`document.querySelector('#zoomReset').click()`);
+    const reset=await cdp.evaluate(`({zoom:document.querySelector('#zoomReset').textContent,cursor:document.querySelector('#range').value})`);
+    record(`lens ${width}: Fit restores overview without moving replay cursor`,parseInt(reset.zoom)<100&&reset.cursor===focus.cursor,reset);
   }
 }
 async function compare(cdp) {
