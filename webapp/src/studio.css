@@ -91,7 +91,10 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 9px;
+  flex-shrink: 0;
+  text-decoration: none;
 }
+.hdr-brand img { display: block; flex: none; }
 .hdr-brand h1 {
   font-size: 14.5px;
   margin: 0;

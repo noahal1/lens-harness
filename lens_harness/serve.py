@@ -595,6 +595,8 @@ class LensHandler(BaseHTTPRequestHandler):
     def _asset_path(self, url_path: str) -> str:
         """Resolve /assets/<name> inside webapp/dist; refuse traversal."""
         name = os.path.basename(url_path)  # basename kills any .. segment
+        if name == "logo.svg":
+            return os.path.join(os.path.dirname(__file__), "web", "assets", name)
         return os.path.join(_DIST_DIR, "assets", name)
 
     @staticmethod

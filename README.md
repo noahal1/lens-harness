@@ -1,8 +1,10 @@
+<p align="center">
+  <img src="lens_harness/web/assets/logo.svg" width="120" alt="lens-harness">
+</p>
+
 # lens-harness
 
 <div align="center">
-
-<img src="lens_harness/web/favicon.svg" width="96" alt="lens-harness">
 
 **可读的 LangGraph 风格 Agent 编排内核与纯事件驱动可观测追踪器（回放 · 分叉 · Diff · 回归）。**
 

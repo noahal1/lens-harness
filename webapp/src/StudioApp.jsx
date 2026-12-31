@@ -616,11 +616,11 @@ export default function StudioApp() {
     <div className={'studio-page' + (sidebarOpen ? ' sidebar-open' : '')}>
       <header className="studio-header">
         <button ref={sidebarToggle} className="hdr-btn sidebar-toggle" aria-expanded={sidebarOpen} aria-controls="studio-library" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label={zh ? '打开模板库' : 'Open template library'}><Ic name="menu" size={18} /></button>
-        <div className="hdr-brand">
-          <PrismMark size={22} />
+        <a className="hdr-brand" href="/" aria-label="lens-harness">
+          <img src="/assets/logo.svg" width="28" height="28" alt="" />
           <h1>lens-harness</h1>
           <span className="hdr-badge">Studio</span>
-        </div>
+        </a>
 
         <span className="hdr-sep" />
 
