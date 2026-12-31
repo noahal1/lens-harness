@@ -2,41 +2,42 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+CiAgPHJlY3Qgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByeD0iMTQiIGZpbGw9IiMwZjE3MmEiLz4KICA8ZyBzdHJva2UtbGluZWNhcD0icm91bmQiIGZpbGw9Im5vbmUiPgogICAgPGxpbmUgeDE9IjgiIHkxPSIzMiIgeDI9IjI0IiB5Mj0iMzIiIHN0cm9rZT0iI2UyZThmMCIgc3Ryb2tlLXdpZHRoPSIzIi8+CiAgICA8cGF0aCBkPSJNMjQgMjQgTDQwIDMyIEwyNCA0MCBaIiBmaWxsPSJub25lIiBzdHJva2U9IiNlMmU4ZjAiIHN0cm9rZS13aWR0aD0iMi41IiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgICA8bGluZSB4MT0iNDAiIHkxPSIzMiIgeDI9IjU2IiB5Mj0iMTgiIHN0cm9rZT0iIzM4YmRmOCIgc3Ryb2tlLXdpZHRoPSIyLjUiLz4KICAgIDxsaW5lIHgxPSI0MCIgeTE9IjMyIiB4Mj0iNTYiIHkyPSIzMiIgc3Ryb2tlPSIjYTc4YmZhIiBzdHJva2Utd2lkdGg9IjIuNSIvPgogICAgPGxpbmUgeDE9IjQwIiB5MT0iMzIiIHgyPSI1NiIgeTI9IjQ2IiBzdHJva2U9IiNmNTllMGIiIHN0cm9rZS13aWR0aD0iMi41Ii8+CiAgPC9nPgo8L3N2Zz4=">
+<link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>lens · trace diff</title>
 <link rel="stylesheet" href="/vendor/fonts/fonts.css">
 <style>
   :root {
-    --bg: #0a0d14;
-    --panel: #131824;
-    --surface: #182032;
-    --line: rgba(233, 237, 243, 0.09);
-    --line-2: rgba(233, 237, 243, 0.17);
-    --ink: #e9edf3;
-    --ink-2: #c2cad6;
-    --ink-3: #8891a1;
-    --accent: #5ab9fc;
-    --accent-dark: #93d1ff;
-    --accent-soft: rgba(90, 185, 252, 0.12);
-    --accent-line: rgba(90, 185, 252, 0.34);
-    --changed: #fbbf24;
-    --changed-soft: rgba(245, 158, 11, 0.12);
-    --changed-line: rgba(245, 158, 11, 0.34);
-    --onlya: #f87171;
-    --onlya-soft: rgba(248, 113, 113, 0.12);
-    --onlya-line: rgba(248, 113, 113, 0.34);
-    --onlyb: #5ab9fc;
-    --onlyb-soft: rgba(90, 185, 252, 0.12);
-    --onlyb-line: rgba(90, 185, 252, 0.34);
-    --green: #34d399;
-    --green-soft: rgba(52, 211, 153, 0.12);
-    --green-line: rgba(52, 211, 153, 0.34);
+    --bg: #17181c;
+    --panel: #1f2026;
+    --surface: #25262d;
+    --line: #2c2e36;
+    --line-2: #2c2e36;
+    --ink: #f3ead9;
+    --ink-2: #a49e90;
+    --ink-3: #a49e90;
+    --accent: #e0951a;
+    --accent-dark: #e0951a;
+    --accent-soft: rgba(224, 149, 26, 0.12);
+    --accent-line: rgba(224, 149, 26, 0.34);
+    --link: #67c7c2;
+    --changed: #e0951a;
+    --changed-soft: rgba(224, 149, 26, 0.12);
+    --changed-line: rgba(224, 149, 26, 0.34);
+    --onlya: #f3ead9;
+    --onlya-soft: rgba(243, 234, 217, 0.06);
+    --onlya-line: rgba(243, 234, 217, 0.24);
+    --onlyb: #e0951a;
+    --onlyb-soft: rgba(224, 149, 26, 0.12);
+    --onlyb-line: rgba(224, 149, 26, 0.34);
+    --green: #c9c2b4;
+    --green-soft: rgba(164, 158, 144, 0.12);
+    --green-line: rgba(164, 158, 144, 0.34);
     --mono: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "PingFang SC", "Microsoft YaHei UI", monospace;
     --sans: "Manrope", "PingFang SC", "Hiragino Sans GB", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", system-ui, -apple-system, sans-serif;
   }
   * { box-sizing: border-box; }
-  ::selection { background: rgba(90, 185, 252, 0.26); color: var(--ink); }
+  ::selection { background: rgba(224, 149, 26, 0.26); color: var(--ink); }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   body {
     margin: 0;
@@ -66,7 +67,7 @@
     gap: 12px;
     align-items: center;
     flex-wrap: wrap;
-    background: rgba(10, 13, 20, 0.94);
+    background: rgba(23, 24, 28, 0.94);
     backdrop-filter: blur(8px);
   }
   .brand {
@@ -94,6 +95,7 @@
   .hdr-sep { width: 1px; height: 16px; background: var(--line-2); flex: none; }
   .trace-pair {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     font-family: var(--mono);
@@ -103,6 +105,8 @@
   }
   .tpill {
     display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
     align-items: center;
     gap: 5px;
     padding: 2px 8px;
@@ -110,7 +114,8 @@
     border: 1px solid var(--line);
     background: var(--panel);
     color: var(--ink);
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .tpill .lbl { font-weight: 700; font-size: 10px; text-transform: uppercase; }
   .tpill.a .lbl { color: var(--onlya); }
@@ -166,8 +171,8 @@
     transition: border-color .14s ease, background .14s ease, color .14s ease;
   }
   .picker-btn:hover { border-color: var(--accent); color: var(--accent); }
-  .picker-btn.pri { background: var(--accent); border-color: var(--accent); color: #0a0d14; }
-  .picker-btn.pri:hover { background: var(--accent-dark); color: #0a0d14; }
+  .picker-btn.pri { background: var(--accent); border-color: var(--accent); color: #17181c; }
+  .picker-btn.pri:hover { background: var(--accent-dark); color: #17181c; }
 
   /* First Divergence Callout */
   .div-banner {
@@ -179,7 +184,7 @@
   .div-banner-tag {
     font-family: var(--mono); font-size: 10px; font-weight: 700; text-transform: uppercase;
     letter-spacing: 0.04em; padding: 2px 7px; border-radius: 4px;
-    background: rgba(245, 158, 11, 0.22); color: var(--changed);
+    background: rgba(164, 158, 144, 0.22); color: var(--changed);
   }
   .div-banner code { font-family: var(--mono); font-size: 12px; color: var(--ink); }
   .div-jump {
@@ -187,7 +192,7 @@
     border: 1px solid var(--changed-line); background: var(--panel); color: var(--changed);
     font: 550 11.5px var(--sans); cursor: pointer;
   }
-  .div-jump:hover { background: var(--changed); color: #0a0d14; }
+  .div-jump:hover { background: var(--changed); color: #17181c; }
   .entry.is-first-div { box-shadow: 0 0 0 2px var(--changed); }
   .entry.jump-focus { outline: 2px solid var(--changed); outline-offset: 3px; scroll-margin-block: 90px; }
   .div-banner-prov { background: var(--panel); border-color: var(--line); color: var(--ink-2); }
@@ -226,7 +231,7 @@
   .fchip.on {
     background: var(--accent);
     border-color: var(--accent);
-    color: #0a0d14;
+    color: #17181c;
   }
   .fchip b {
     font-family: var(--mono);
@@ -239,7 +244,7 @@
   .fchip[data-f="only_a"] .fdot { background: var(--onlya); }
   .fchip[data-f="only_b"] .fdot { background: var(--onlyb); }
   .fchip[data-f="same"] .fdot { background: var(--green); }
-  .fchip.on .fdot { background: #0a0d14; }
+  .fchip.on .fdot { background: #17181c; }
 
   /* Status Banners */
   .identical {
@@ -386,7 +391,7 @@
     overflow: auto;
   }
   .pair .side.side-a { background: var(--onlya-soft); border-color: var(--onlya-line); }
-  .pair .side.side-b { background: var(--green-soft); border-color: var(--green-line); }
+  .pair .side.side-b { background: var(--onlyb-soft); border-color: var(--onlyb-line); }
   .pair .tag {
     display: inline-block;
     font-family: var(--sans);
@@ -398,7 +403,7 @@
     color: var(--ink-3);
   }
   .pair .side.side-a .tag { color: var(--onlya); }
-  .pair .side.side-b .tag { color: var(--green); }
+  .pair .side.side-b .tag { color: var(--onlyb); }
 
   .single {
     background: var(--surface);
@@ -416,10 +421,11 @@
     overflow: auto;
   }
 
-  .j-k { color: #5ab9fc; }
-  .j-s { color: #34d399; }
-  .j-n { color: #fbbf24; }
-  .j-l { color: #2dd4bf; }
+  .j-k { color: var(--ink); }
+  .j-s { color: #c9c2b4; }
+  .j-n { color: #c9c2b4; }
+  .j-l { color: var(--ink-2); }
+  .hdr-nav a, .div-jump { color: var(--link); }
 
   @media (max-width: 760px) {
     .pair { grid-template-columns: 1fr; }
@@ -430,16 +436,7 @@
 <body>
 <header>
   <a class="brand" href="/">
-    <svg width="22" height="22" viewBox="0 0 64 64" aria-hidden="true">
-      <rect width="64" height="64" rx="10" fill="#0a0d14" stroke="rgba(233,237,243,0.16)" stroke-width="2"/>
-      <g stroke-linecap="round" fill="none">
-        <line x1="8" y1="32" x2="23" y2="32" stroke="#e9edf3" stroke-width="3.2"/>
-        <path d="M23 23 L40 32 L23 41 Z" fill="rgba(90,185,252,0.12)" stroke="#e9edf3" stroke-width="2.6" stroke-linejoin="round"/>
-        <line x1="40" y1="32" x2="56" y2="18" stroke="#5ab9fc" stroke-width="2.8"/>
-        <line x1="40" y1="32" x2="56" y2="32" stroke="#93c5fd" stroke-width="2.8"/>
-        <line x1="40" y1="32" x2="56" y2="46" stroke="#f59e0b" stroke-width="2.8"/>
-      </g>
-    </svg>
+    <img src="/assets/logo.svg" width="28" height="28" alt="" style="display:block;flex-shrink:0">
     <h1>lens-harness</h1>
     <span class="brand-badge">Trace Diff</span>
   </a>
@@ -605,8 +602,8 @@ function focusDivergence(target) {
   target.focus({ preventScroll: true });
   target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
   if (!reduced && target.animate) divergenceMotion = target.animate([
-    { backgroundColor: 'rgba(251,191,36,.25)', outlineColor: '#fbbf24' },
-    { backgroundColor: 'rgba(251,191,36,.06)', outlineColor: '#fbbf24' }
+    { backgroundColor: 'rgba(224, 149, 26,.25)', outlineColor: '#e0951a' },
+    { backgroundColor: 'rgba(224, 149, 26,.06)', outlineColor: '#e0951a' }
   ], { duration: 600, easing: 'cubic-bezier(0.16,1,0.3,1)' });
 }
 

@@ -56,14 +56,5 @@ export const Ic = ({ name, size }) => (
 )
 
 export const PrismMark = ({ size = 20 }) => (
-  <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" style={{ flexShrink: 0, display: 'block' }}>
-    <rect width="64" height="64" rx="10" fill="#0a0d14" stroke="rgba(233, 237, 243, 0.16)" strokeWidth="2" />
-    <g strokeLinecap="round" fill="none">
-      <line x1="8" y1="32" x2="23" y2="32" stroke="#e9edf3" strokeWidth="3.2" />
-      <path d="M23 23 L40 32 L23 41 Z" fill="rgba(90, 185, 252, 0.12)" stroke="#e9edf3" strokeWidth="2.6" strokeLinejoin="round" />
-      <line x1="40" y1="32" x2="56" y2="18" stroke="#5ab9fc" strokeWidth="2.8" />
-      <line x1="40" y1="32" x2="56" y2="32" stroke="#93c5fd" strokeWidth="2.8" />
-      <line x1="40" y1="32" x2="56" y2="46" stroke="#f59e0b" strokeWidth="2.8" />
-    </g>
-  </svg>
+  <img src="/assets/logo.svg" width={size} height={size} alt="" aria-hidden="true" style={{ flexShrink: 0, display: 'block' }} />
 )

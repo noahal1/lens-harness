@@ -5,9 +5,9 @@ import { Ic } from './icons.jsx'
 /* Dedicated financial visualization components for the stock-investor plugin.
    Zero external charting dependencies: pure SVG candlesticks, sparklines,
    radial score rings, allocation bars, risk/reward price gauges, and live
-   stock-search order ticket. Follows the blue-black-cornflower sharp palette. */
+   stock-search order ticket. Uses the workbench warm-neutral palette; signs and labels carry meaning. */
 
-const ALLOC_PALETTE = ['#5ab9fc', '#34d399', '#f59e0b', '#38bdf8', '#fb7185', '#2dd4bf', '#93c5fd']
+const ALLOC_PALETTE = ['#f3ead9', '#c9c2b4', '#c9c2b4', '#c9c2b4', '#a49e90', '#c9c2b4', '#c9c2b4']
 
 function curSym(currency) {
   const c = String(currency || 'CNY').toUpperCase()
@@ -57,7 +57,7 @@ export function SparklineSvg({ values = [], width = 96, height = 30, positive })
     return [x, y]
   })
   const up = positive !== undefined ? positive : (pts[pts.length - 1] >= pts[0])
-  const stroke = up ? '#34d399' : '#f87171'
+  const stroke = up ? '#c9c2b4' : '#a49e90'
   const lineD = coords.map(([x, y], i) => (i === 0 ? 'M' : 'L') + x.toFixed(1) + ',' + y.toFixed(1)).join(' ')
   const areaD = lineD + ` L${coords[coords.length - 1][0].toFixed(1)},${height} L${coords[0][0].toFixed(1)},${height} Z`
   const [lx, ly] = coords[coords.length - 1]
@@ -83,11 +83,11 @@ function ScoreRing({ score = 0, label, size = 62 }) {
   const r = (size - 8) / 2
   const c = 2 * Math.PI * r
   const dash = (s / 100) * c
-  const col = s >= 65 ? '#34d399' : (s <= 45 ? '#f87171' : '#5ab9fc')
+  const col = s >= 65 ? '#c9c2b4' : (s <= 45 ? '#a49e90' : '#f3ead9')
   return (
     <div className="stk-ring" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(233,237,243,0.1)" strokeWidth="4.5" />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(243, 234, 217,0.1)" strokeWidth="4.5" />
         <circle
           cx={size / 2}
           cy={size / 2}
@@ -140,10 +140,10 @@ function PriceLevelsChart({ series = [], plan, tech, currency = 'CNY', zh }) {
   const barW = Math.max(3, Math.min(9, (plotW / bars.length) * 0.62))
 
   const levels = [
-    Number.isFinite(t2) && t2 > 0 ? { y: yOf(t2), val: t2, col: '#34d399', tag: 'T2' } : null,
-    Number.isFinite(t1) && t1 > 0 ? { y: yOf(t1), val: t1, col: '#5ab9fc', tag: 'T1' } : null,
-    Number.isFinite(ma20) && ma20 > 0 ? { y: yOf(ma20), val: ma20, col: '#fbbf24', tag: 'MA20' } : null,
-    Number.isFinite(sl) && sl > 0 ? { y: yOf(sl), val: sl, col: '#f87171', tag: zh ? '止损' : 'SL' } : null,
+    Number.isFinite(t2) && t2 > 0 ? { y: yOf(t2), val: t2, col: '#c9c2b4', tag: 'T2' } : null,
+    Number.isFinite(t1) && t1 > 0 ? { y: yOf(t1), val: t1, col: '#f3ead9', tag: 'T1' } : null,
+    Number.isFinite(ma20) && ma20 > 0 ? { y: yOf(ma20), val: ma20, col: '#c9c2b4', tag: 'MA20' } : null,
+    Number.isFinite(sl) && sl > 0 ? { y: yOf(sl), val: sl, col: '#a49e90', tag: zh ? '止损' : 'SL' } : null,
   ].filter(Boolean)
 
   // De-overlap right-axis level labels
@@ -166,8 +166,8 @@ function PriceLevelsChart({ series = [], plan, tech, currency = 'CNY', zh }) {
       <svg className="stk-chart-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet">
         <defs>
           <linearGradient id="stkAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#5ab9fc" stopOpacity="0.16" />
-            <stop offset="100%" stopColor="#5ab9fc" stopOpacity="0.01" />
+            <stop offset="0%" stopColor="#f3ead9" stopOpacity="0.16" />
+            <stop offset="100%" stopColor="#f3ead9" stopOpacity="0.01" />
           </linearGradient>
         </defs>
         {[0.25, 0.5, 0.75].map((f) => (
@@ -177,7 +177,7 @@ function PriceLevelsChart({ series = [], plan, tech, currency = 'CNY', zh }) {
             x2={padL + plotW}
             y1={padT + plotH * f}
             y2={padT + plotH * f}
-            stroke="rgba(233,237,243,0.06)"
+            stroke="rgba(243, 234, 217,0.06)"
             strokeDasharray="2 3"
           />
         ))}
@@ -200,7 +200,7 @@ function PriceLevelsChart({ series = [], plan, tech, currency = 'CNY', zh }) {
               width={padR - 8}
               height={15}
               rx="3"
-              fill="rgba(10,13,20,0.9)"
+              fill="rgba(23, 24, 28,0.9)"
               stroke={lv.col}
               strokeOpacity="0.45"
             />
@@ -222,7 +222,7 @@ function PriceLevelsChart({ series = [], plan, tech, currency = 'CNY', zh }) {
           const h = Number(b.h ?? Math.max(o, c))
           const l = Number(b.l ?? Math.min(o, c))
           const up = c >= o
-          const col = up ? '#34d399' : '#f87171'
+          const col = up ? '#c9c2b4' : '#a49e90'
           const top = yOf(Math.max(o, c))
           const bot = yOf(Math.min(o, c))
           return (
@@ -240,7 +240,7 @@ function PriceLevelsChart({ series = [], plan, tech, currency = 'CNY', zh }) {
             </g>
           )
         })}
-        <circle cx={xOf(bars.length - 1)} cy={yOf(curP)} r="3.2" fill="#5ab9fc" stroke="#0a0d14" strokeWidth="1.2" />
+        <circle cx={xOf(bars.length - 1)} cy={yOf(curP)} r="3.2" fill="#f3ead9" stroke="#17181c" strokeWidth="1.2" />
       </svg>
     </div>
   )
@@ -381,7 +381,7 @@ export function StockPortfolioTerminal({
       key: '__cash__',
       label: `${zh ? '现金' : 'Cash'} ${portfolio.cash_pct}%`,
       pct: Number(portfolio.cash_pct || 0),
-      color: 'rgba(148,163,184,0.34)',
+      color: 'rgba(164, 158, 144,0.34)',
     })
   }
 

@@ -43,7 +43,7 @@
       }
     },
     {
-      "name": "LINE-1 feed rate drift auto-tunes PLC without stopping line",
+      "name": "LINE-1 feed rate drift simulates tuning without PLC side effects",
       "input": {"question": "LINE-1 贴片线性能率偏低排查"},
       "expect": {
         "status": "complete",

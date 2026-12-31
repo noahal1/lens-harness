@@ -183,7 +183,7 @@ def check_performance(state: dict[str, Any], ctx: Any = None) -> dict[str, Any]:
     degraded = perf < 85.0
     finding = (
         f"实际节拍 {actual_c:.1f}s vs 理论 {ideal_c:.1f}s（漂移 +{drift_pct:.1f}%，性能率 {perf:.1f}%），"
-        + ("供料器速度漂移显著，可通过 PLC 进给参数在线微调恢复。" if degraded else "节拍接近理论值，无明显速度损失。")
+        + ("供料器速度漂移显著，建议复核供料与节拍；调参需设备验证与人工授权。" if degraded else "节拍接近理论值，无明显速度损失。")
     )
     return {
         "diagnostics": {
@@ -230,7 +230,7 @@ def check_quality(state: dict[str, Any], ctx: Any = None) -> dict[str, Any]:
 
 
 def synthesize_root_cause(state: dict[str, Any], ctx: Any = None) -> dict[str, Any]:
-    """Fan-in synthesis: identify primary OEE loss pillar, risk level & corrective plan."""
+    """Identify the loss pillar and a simulated corrective plan, never PLC execution."""
     t = state.get("telemetry") or {}
     diags = state.get("diagnostics") or {}
 
@@ -248,36 +248,37 @@ def synthesize_root_cause(state: dict[str, Any], ctx: Any = None) -> dict[str, A
         action_type = "stop_and_repair"
         risk_level = "high"
         plan = (
-            f"立即停机锁定 {t.get('line_id')}，派发维修工单更换主轴前端轴承并复测振动 ≤ 2.5 mm/s，"
-            "预计恢复稼动率 +22% / OEE +19%。"
+            f"[模拟建议] 停机锁定 {t.get('line_id')}，生成维修工单更换主轴前端轴承并复测振动 ≤ 2.5 mm/s，"
+            "示例预估恢复稼动率 +22% / OEE +19%，并非真实设备效果承诺。"
         )
     elif primary_key == "quality" and severity == "critical":
         root_cause = f"来料批次异常导致注塑良率暴跌（{t.get('alarm_code')}）"
         action_type = "qa_batch_hold"
         risk_level = "high"
         plan = (
-            f"冻结 {t.get('line_id')} 当前在制品批次，派发 QA 隔离与供应商复检工单，"
-            "切换备用合格原料批次，预计恢复良率至 98%+。"
+            f"[模拟建议] 冻结 {t.get('line_id')} 当前在制品批次，生成 QA 隔离与供应商复检工单，"
+            "切换备用合格原料批次，示例预估良率至 98%+，并非真实设备效果承诺。"
         )
     elif primary_key == "performance" and loss_pts >= 8.0:
         root_cause = f"供料器进给节拍漂移导致产能损失（{t.get('alarm_code')}）"
-        action_type = "auto_tune_plc"
+        action_type = "simulate_tuning"
         risk_level = "low"
         plan = (
-            f"无需停线：向 {t.get('line_id')} PLC 下发供料器补偿参数（+18% 进给速率校验），"
-            "30 分钟后复核节拍收敛至 12.5s 以内。"
+            f"仅模拟 {t.get('line_id')} 供料节拍复核与调参建议，不连接或下发 PLC；"
+            "真实改参必须依据设备规程、验证限幅与回滚方案，并经授权人员审批。"
         )
     else:
+        primary_key = "normal"
         root_cause = "产线 OEE 处于正常波动区间，无严重单点根因"
-        action_type = "auto_tune_plc"
+        action_type = "monitor_only"
         risk_level = "low"
         plan = f"保持 {t.get('line_id')} 正常生产并持续监测下一班次基线。"
 
     approval_prompt = (
         f"产线 {t.get('line_id')}（{t.get('equipment')}）OEE 跌至 {t.get('oee_pct')}%（目标 {t.get('target_oee')}%）\n"
         f"- 识别主根因：{root_cause}\n"
-        f"- 拟执行高风险处置（需停线/隔离）：{plan}\n"
-        "请值班主管确认：点击「批准」立即派发工单，点击「拒绝」仅记录观察不干预产线。"
+        f"- 拟模拟高风险处置（停线/隔离工单）：{plan}\n"
+        "请值班主管确认：点击「批准」模拟派发工单，点击「拒绝」仅记录观察；示例不操作真实产线。"
     )
     summary = (
         f"[根因研判] 主损失={primary_key} (损失 {loss_pts:.1f}pt) | 风险={risk_level} | "
@@ -296,7 +297,10 @@ def synthesize_root_cause(state: dict[str, Any], ctx: Any = None) -> dict[str, A
 
 def route_by_risk(state: dict[str, Any]) -> str:
     """Conditional edge router after synthesize_root_cause."""
-    return "high_risk" if state.get("risk_level") == "high" else "low_risk"
+    risk = state.get("risk_level")
+    if risk not in {"high", "low"}:
+        raise ValueError("OEE risk_level must be high or low")
+    return "high_risk" if risk == "high" else "low_risk"
 
 
 def approval_gate(state: dict[str, Any], ctx: Any = None) -> dict[str, Any]:
@@ -310,32 +314,49 @@ def route_approval(state: dict[str, Any]) -> str:
 
 
 def dispatch_workorder(state: dict[str, Any], ctx: Any = None) -> dict[str, Any]:
-    """High-risk approved path: issue maintenance / QA workorder."""
+    """High-risk approved path: simulate a maintenance / QA workorder."""
     t = state.get("telemetry") or {}
     line_id = str(state.get("line_id") or t.get("line_id") or "LINE-3")
     code = str(t.get("alarm_code") or "OEE")
     wo_id = f"WO-{line_id.replace('-', '')}-{re.sub(r'[^A-Z0-9]', '', code)}"
     msg = (
-        f"已派发高优先级工单 **{wo_id}**（{line_id} / {state.get('action_type')}）："
+        f"[模拟] 已生成高优先级工单 **{wo_id}**（{line_id} / {state.get('action_type')}，未派发至外部系统）："
         f"{state.get('recommended_plan')}"
     )
     return {
         "workorder_id": wo_id,
         "outcome": "workorder_dispatched",
         "answer": msg,
-        "log": [f"[工单执行] {wo_id} 已派发"],
+        "log": [f"[模拟工单] {wo_id} 已生成，未操作真实产线"],
     }
 
 
 def apply_tuning(state: dict[str, Any], ctx: Any = None) -> dict[str, Any]:
-    """Low-risk automated path: apply non-disruptive PLC parameter tuning."""
+    """Observe or simulate tuning, with no PLC connection.
+
+    ``auto_tuned`` is the legacy Eval code for simulated tuning, not proof of a
+    physical side effect. Historical ``auto_tune_plc`` checkpoints receive the
+    same simulation-only output for compatibility.
+    """
+    if state.get("risk_level") != "low":
+        raise ValueError("OEE apply_tuning requires low risk")
     line_id = str(state.get("line_id") or "LINE-1")
-    msg = f"已执行低风险在线微调（无需停线，{line_id}）：{state.get('recommended_plan')}"
+    action = state.get("action_type")
+    if action == "monitor_only":
+        return {
+            "workorder_id": "NONE",
+            "outcome": "monitoring_only",
+            "answer": f"仅观察 {line_id}，未调参、未连接或下发 PLC：{state.get('recommended_plan')}",
+            "log": [f"[持续观察] {line_id} 无调参动作"],
+        }
+    if action not in {"simulate_tuning", "auto_tune_plc"}:
+        raise ValueError("OEE apply_tuning requires a supported action_type")
+    msg = f"[模拟调参] {line_id} 仅生成建议，未连接或下发 PLC：{state.get('recommended_plan')}"
     return {
-        "workorder_id": "AUTO-TUNE",
+        "workorder_id": "NONE",
         "outcome": "auto_tuned",
         "answer": msg,
-        "log": [f"[自动微调] {line_id} PLC 参数已下发"],
+        "log": [f"[模拟调参] {line_id} 无真实 PLC 副作用"],
     }
 
 

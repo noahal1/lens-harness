@@ -66,13 +66,13 @@
       "type": "python",
       "kind": "side-effect",
       "fn": "examples.oee_investigation.oee_nodes:dispatch_workorder",
-      "desc": "派发高优先级停线维修或 QA 批次隔离工单"
+      "desc": "模拟生成高优先级停线维修或 QA 隔离工单，不派发至外部系统"
     },
     "apply_tuning": {
       "type": "python",
       "kind": "side-effect",
       "fn": "examples.oee_investigation.oee_nodes:apply_tuning",
-      "desc": "低风险性能漂移：无需停线，直接下发 PLC 在线微调参数"
+      "desc": "仅模拟性能调参建议或持续观察，不连接或下发真实 PLC"
     },
     "log_rejected": {
       "type": "python",
@@ -95,7 +95,7 @@
       },
       "descriptions": {
         "high_risk": "高风险停线/隔离需值班主管审批",
-        "low_risk": "低风险参数漂移自动微调"
+        "low_risk": "模拟调参建议或持续观察，无真实 PLC 副作用"
       }
     },
     "shift_approval": "approval_gate",

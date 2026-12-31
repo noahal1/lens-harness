@@ -897,12 +897,12 @@ export default function StudioApp() {
                       <svg className="lp-prism" viewBox="0 0 64 58">
                         <defs>
                           <linearGradient id="lpPrismG" x1="0" y1="0" x2="1" y2="1">
-                            <stop offset="0%" stopColor="rgba(233,237,243,0.25)" />
-                            <stop offset="100%" stopColor="rgba(90,185,252,0.38)" />
+                            <stop offset="0%" stopColor="rgba(243, 234, 217,0.25)" />
+                            <stop offset="100%" stopColor="rgba(224, 149, 26,0.38)" />
                           </linearGradient>
                         </defs>
-                        <polygon points="32,4 58,52 6,52" fill="url(#lpPrismG)" stroke="#5ab9fc" strokeWidth="2.2" />
-                        <polygon points="32,10 51,48 13,48" fill="none" stroke="rgba(255,255,255,0.78)" strokeWidth="1" />
+                        <polygon points="32,4 58,52 6,52" fill="url(#lpPrismG)" stroke="#e0951a" strokeWidth="2.2" />
+                        <polygon points="32,10 51,48 13,48" fill="none" stroke="rgba(243, 234, 217,0.78)" strokeWidth="1" />
                       </svg>
                       <div className="lp-spectrum" />
                     </div>

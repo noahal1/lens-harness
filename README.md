@@ -56,7 +56,8 @@
 | **Studio & Apps** | Studio 工作台、对称 DAG 画布编辑器（`_layout` 同步）、自托管字体、批量 Eval 抽屉 | 已实现 | `studio.py` · `webapp/` · `/docs` · `/overview/` |
 | **Studio & Apps** | 旗舰闭环应用：制造业 OEE 异常调查（Replay → Fork → Diff → Eval） | 已实现 | `examples/oee_investigation/` · `tests/test_oee_closed_loop.py` |
 | **Studio & Apps** | 内置领域插件包：`local-kb`、`knowledge-graph`、`stock-investor` | 已实现 | `lens_harness/plugins/` |
-| **Lens Core（下一阶段）** | 通用外部 JSONL 导入契约与首个外部框架 Adapter | 待决策 | 在 OEE 旗舰闭环验收完成后再启动 |
+| **Lens Core** | Trace envelope 元数据（`schema_version/source/completeness/redaction`）、旧格式兼容与声明展示 | 已实现 | `events.py` · `tests/test_trace_contract.py` · `tests/test_trace_contract_browser.cjs`；接收符合 Event 格式的 JSONL，不推断完整性或脱敏 |
+| **Lens Core（下一阶段）** | 外部框架 trace 格式映射与首个 Adapter | 未实现 | 当前无框架 Adapter；元数据透传不等于通用外部导入或完整捕获 |
 
 ---
 
@@ -90,6 +91,7 @@ cp .env.example .env && docker compose up -d --build
 - **无代码执行沙箱（教学/可信环境定位）**：DSL 支持内联 `python` 代码与插件函数调用，节点可访问本地文件与网络；不用于隔离不可信代码输入。
 - **凭据隔离**：模型 API Key 仅保存在服务端 `<trace_dir>/.llm-config.json`（权限 `0600`），不写入 JSONL trace，也不回显至对话流或前端存储。
 - **领域插件免责声明**：`stock-investor` 等示例能力包仅用于多智能体编排研究与本地模拟演练，不构成任何投资建议。
+- **OEE 示例仅模拟闭环**：不连接或下发 PLC，不派发真实工单；正常波动仅观察。`risk_level=low` 只决定示例路由，不代表真实设备改参可免审批。`auto_tuned` / `workorder_dispatched` 保留为历史 Eval 的模拟结果码，不证明物理副作用；真实改参需设备验证、限幅、回滚及人工授权。
 
 ---
 
