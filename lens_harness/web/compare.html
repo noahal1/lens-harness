@@ -189,6 +189,7 @@
   }
   .div-jump:hover { background: var(--changed); color: #0a0d14; }
   .entry.is-first-div { box-shadow: 0 0 0 2px var(--changed); }
+  .entry.jump-focus { outline: 2px solid var(--changed); outline-offset: 3px; scroll-margin-block: 90px; }
   .div-banner-prov { background: var(--panel); border-color: var(--line); color: var(--ink-2); }
   .div-banner-prov .div-banner-tag { background: var(--panel); color: var(--ink-2); border: 1px solid var(--line); }
   .prov-note { font-size: 11.5px; color: var(--ink-3); margin: -8px 0 14px 2px; }
@@ -586,11 +587,31 @@ function renderDivergence(data) {
       render(DATA);
     }
     var target = document.querySelector('.entry[data-idx="' + data.first_divergence.index + '"]');
-    if (target) target.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (target) focusDivergence(target);
   });
 }
 
+var divergenceMotion = null;
+var divergenceMedia = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+if (divergenceMedia && divergenceMedia.addEventListener) divergenceMedia.addEventListener('change', function (event) {
+  if (event.matches && divergenceMotion) divergenceMotion.cancel();
+});
+function focusDivergence(target) {
+  if (divergenceMotion) divergenceMotion.cancel();
+  document.querySelectorAll('.entry.jump-focus').forEach(function (row) { row.classList.remove('jump-focus'); });
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  target.classList.add('jump-focus');
+  target.setAttribute('tabindex', '-1');
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
+  if (!reduced && target.animate) divergenceMotion = target.animate([
+    { backgroundColor: 'rgba(251,191,36,.25)', outlineColor: '#fbbf24' },
+    { backgroundColor: 'rgba(251,191,36,.06)', outlineColor: '#fbbf24' }
+  ], { duration: 600, easing: 'cubic-bezier(0.16,1,0.3,1)' });
+}
+
 function render(data) {
+  if (divergenceMotion) { divergenceMotion.cancel(); divergenceMotion = null; }
   var main = document.getElementById("main");
   if (!data) return;
   if (data.identical && FILTER === "diff") {

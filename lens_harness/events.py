@@ -72,7 +72,12 @@ def validate_event(kind: str, data: dict[str, Any]) -> None:
 
 @dataclass(frozen=True, slots=True)
 class Event:
-    """One immutable line of a trace."""
+    """One immutable line of a trace.
+
+    Contract metadata describes what the producer actually recorded, not the
+    run outcome. Missing metadata means unknown, including on legacy traces;
+    a successful ``run_end`` never proves completeness or redaction.
+    """
 
     seq: int
     ts: float
@@ -81,18 +86,29 @@ class Event:
     superstep: int
     kind: str
     data: dict[str, Any]
+    schema_version: int | None = None
+    source: dict[str, Any] | None = None
+    completeness: dict[str, Any] | None = None
+    redaction: dict[str, Any] | None = None
 
     def to_json(self) -> str:
+        raw = {
+            "seq": self.seq,
+            "ts": self.ts,
+            "run_id": self.run_id,
+            "thread_id": self.thread_id,
+            "superstep": self.superstep,
+            "kind": self.kind,
+            "data": self.data,
+        }
+        # Preserve the seven-field legacy wire format when metadata is absent.
+        # In particular, never upgrade an old trace to a completeness claim.
+        for name in ("schema_version", "source", "completeness", "redaction"):
+            value = getattr(self, name)
+            if value is not None:
+                raw[name] = value
         return json.dumps(
-            {
-                "seq": self.seq,
-                "ts": self.ts,
-                "run_id": self.run_id,
-                "thread_id": self.thread_id,
-                "superstep": self.superstep,
-                "kind": self.kind,
-                "data": self.data,
-            },
+            raw,
             ensure_ascii=False,
             default=_json_default,
             separators=(",", ":"),
@@ -109,6 +125,10 @@ class Event:
             superstep=raw["superstep"],
             kind=raw["kind"],
             data=raw["data"],
+            schema_version=raw.get("schema_version"),
+            source=raw.get("source"),
+            completeness=raw.get("completeness"),
+            redaction=raw.get("redaction"),
         )
 
 
@@ -227,6 +247,24 @@ class Emitter:
                 superstep=self.superstep,
                 kind=kind,
                 data=data,
+                schema_version=1,
+                source={
+                    "kind": "local_engine",
+                    "producer": "lens-harness",
+                    "provenance": "native_emitter",
+                },
+                completeness={
+                    "status": "partial",
+                    "scope": "kernel_events",
+                    "limitations": [
+                        "state_snapshots_may_be_summarized",
+                        "external_interactions_not_fully_captured",
+                        "sink_delivery_not_verified",
+                    ],
+                },
+                # This emitter does not sanitize event payloads. Metadata must
+                # not imply that exporting the trace is safe to share.
+                redaction={"status": "not_redacted"},
             )
             self._seq += 1
             self.sink.emit(event)

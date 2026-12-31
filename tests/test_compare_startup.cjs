@@ -25,7 +25,7 @@ async function run(search, shouldNormalize) {
   const requests = [];
   const context = vm.createContext({
     document: {getElementById: element, createElement: () => new Element(), querySelectorAll: () => []},
-    location: {search}, URLSearchParams,
+    location: {search}, URLSearchParams, window: {},
     history: {replaceState: (_, __, next) => { url = next; }},
     fetch: route => { requests.push(route); return fetch(base + route); },
   });

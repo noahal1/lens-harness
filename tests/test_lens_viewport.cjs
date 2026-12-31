@@ -117,6 +117,8 @@ test('real paint preserves manual zoom on event updates and fits a changed graph
   const originalBuild = context.buildGraph, originalInspector = context.paintInspector;
   Object.assign(context, { requestAnimationFrame: fn => fn(), derive: () => graph, layout: () => graph.lay,
     viewGraph: g => g, paintHeader() {}, hotEdgesFrom() {}, paintSubCrumbs() {}, updateGraph() {},
+    // Motion has its own actual-function suite; isolate only its paint hooks here.
+    preparePlayback() {}, paintPlayback() {},
     paintSteps() {}, paintInspector() {}, paintCursor() {} });
   context.buildGraph = function (value) { builds++; originalBuild(value); };
   context.S.built = false;

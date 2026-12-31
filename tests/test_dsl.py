@@ -742,9 +742,8 @@ class TestToolProtocol(unittest.TestCase):
         self.assertEqual(self._stop_reason_in_trace(sink), "final_answer")
 
     def test_alternating_failing_tools_with_new_args_stop_early(self):
-        # A -> B -> A -> B where both calls fail and every argument differs:
-        # neither identical-repeat nor the failure budget (4 < 5) would fire
-        # before the cycle detector does.
+        # The calculator fails and word_count stays at 1 despite fresh args:
+        # neither tool makes observable progress across the repeated block.
         res, sink = self._run(
             ["TOOL: calculator | bad1", "TOOL: word_count | x",
              "TOOL: calculator | bad2", "TOOL: word_count | y",
@@ -758,11 +757,10 @@ class TestToolProtocol(unittest.TestCase):
         self.assertEqual(self._stop_reason_in_trace(sink), "tool_call_cycle")
 
     def test_alternating_tool_cycle_stops_early(self):
-        # A -> B -> A -> B with fresh arguments each time: no identical repeat
-        # and every call succeeds, yet the loop is a cycle and must stop.
+        # A -> B -> A -> B repeats the exact signatures, not just tool names.
         res, sink = self._run(
             ["TOOL: calculator | 1+1", "TOOL: word_count | a b",
-             "TOOL: calculator | 2+2", "TOOL: word_count | c d e",
+             "TOOL: calculator | 1+1", "TOOL: word_count | a b",
              "FINAL: never"],
             {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
             max_steps=10,
@@ -773,17 +771,90 @@ class TestToolProtocol(unittest.TestCase):
         self.assertEqual(self._stop_reason_in_trace(sink), "tool_call_cycle")
         # the last tool result is already in the answer channel, so the forced
         # stop keeps it (like max_steps does) instead of overwriting it.
-        self.assertEqual(res.state["answer"], "3")
-        self.assertEqual(res.state["messages"][-1]["content"], "FINAL: 3")
+        self.assertEqual(res.state["answer"], "2")
+        self.assertEqual(res.state["messages"][-1]["content"], "FINAL: 2")
+
+    def test_alternating_tools_with_new_args_and_progress_complete(self):
+        for mode in ("text", "native"):
+            with self.subTest(tool_mode=mode):
+                res, sink = self._run(
+                    ["TOOL: calculator | 1+1", "TOOL: word_count | a b",
+                     "TOOL: calculator | 2+2", "TOOL: word_count | c d e",
+                     "FINAL: four and three"],
+                    {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
+                    max_steps=10, tool_mode=mode,
+                )
+                self.assertEqual(res.status, "complete")
+                self.assertEqual(res.state["stop_reason"], "final_answer")
+                self.assertEqual(res.state["answer"], "four and three")
+                self.assertEqual(self._stop_reason_in_trace(sink), "final_answer")
+                results = [m["result"] for m in res.state["messages"] if m.get("role") == "tool"]
+                self.assertEqual(results, ["2", "2", "4", "3"])
+                if mode == "native":
+                    self.assertTrue(res.state["messages"][0].get("tool_calls"))
+
+    def test_alternating_new_args_without_result_progress_still_cycle(self):
+        res, sink = self._run(
+            ["TOOL: calculator | 1+1", "TOOL: word_count | a b",
+             "TOOL: calculator | 3-1", "TOOL: word_count | c d",
+             "FINAL: never"],
+            {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
+            max_steps=10,
+        )
+        self.assertEqual(res.status, "incomplete")
+        self.assertEqual(res.state["stop_reason"], "tool_call_cycle")
+        self.assertEqual(self._stop_reason_in_trace(sink), "tool_call_cycle")
+        self.assertEqual(res.state["steps"], 5)
+
+    def test_alternating_progress_is_still_bounded_by_max_steps(self):
+        res, sink = self._run(
+            ["TOOL: calculator | 1+1", "TOOL: word_count | a b",
+             "TOOL: calculator | 2+2", "TOOL: word_count | c d e",
+             "FINAL: never"],
+            {"calculator": "builtin:calculator", "word_count": "builtin:word_count"},
+            max_steps=4,
+        )
+        self.assertEqual(res.status, "incomplete")
+        self.assertEqual(res.state["stop_reason"], "max_steps")
+        self.assertEqual(self._stop_reason_in_trace(sink), "max_steps")
+        self.assertEqual(res.state["steps"], 5)
+
+    def test_cycle_same_signatures_cannot_use_changed_results_to_bypass(self):
+        from lens_harness.dsl import _tool_call_cycle
+
+        messages = [
+            {"role": "tool", "name": name, "arg": "same", "result": result}
+            for name, result in [("a", "1"), ("b", "2"), ("a", "3"), ("b", "4")]
+        ]
+        self.assertEqual(_tool_call_cycle(messages), 2)
+
+    def test_cycle_changing_error_strings_are_not_progress(self):
+        from lens_harness.dsl import _tool_call_cycle
+
+        messages = [
+            {"role": "tool", "name": name, "arg": str(i), "result": "error: " + str(i)}
+            for i, name in enumerate(["a", "b", "a", "b"])
+        ]
+        self.assertEqual(_tool_call_cycle(messages), 2)
+
+    def test_cycle_empty_successful_results_are_not_progress(self):
+        from lens_harness.dsl import _tool_call_cycle
+
+        messages = [
+            {"role": "tool", "name": name, "arg": str(i), "result": result}
+            for i, (name, result) in enumerate(
+                [("a", "1"), ("b", "2"), ("a", " "), ("b", "")])
+        ]
+        self.assertEqual(_tool_call_cycle(messages), 2)
 
     def test_three_step_cycle_is_detected(self):
-        # A -> B -> C -> A -> B -> C is also a cycle.
+        # Repeated signature blocks of period 3 are also cycles.
         tools = {"calculator": "builtin:calculator",
                  "word_count": "builtin:word_count"}
         res, _ = self._run(
             ["TOOL: calculator | 1+1", "TOOL: word_count | a",
-             "TOOL: calculator | 2+2", "TOOL: calculator | 3+3",
-             "TOOL: word_count | b", "TOOL: calculator | 4+4",
+             "TOOL: calculator | 2+2", "TOOL: calculator | 1+1",
+             "TOOL: word_count | a", "TOOL: calculator | 2+2",
              "FINAL: never"],
             tools, max_steps=12,
         )

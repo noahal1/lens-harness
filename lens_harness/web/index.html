@@ -114,6 +114,19 @@
   .sep { width: 1px; height: 16px; background: var(--line-2); flex: none; }
   .gname { font-family: var(--mono); font-weight: 600; color: var(--ink); font-size: 12.5px; }
   .meta { color: var(--ink-3); font-family: var(--mono); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trace-contract { position: relative; flex: none; }
+  .trace-contract summary { cursor: pointer; }
+  .trace-contract .contract-body { position: absolute; right: 0; top: 31px; z-index: 24;
+    width: min(380px, calc(100vw - 32px)); padding: 12px; border: 1px solid var(--line-2);
+    border-radius: 6px; background: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.3);
+    font-size: 11.5px; color: var(--ink-2); }
+  .contract-body dl { margin: 0; }
+  .contract-body dt { color: var(--ink-3); margin-top: 8px; }
+  .contract-body dt:first-child { margin-top: 0; }
+  .contract-body dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+  .contract-body p { margin: 10px 0 0; color: var(--ink-3); }
+  .fork-source { padding: 10px; margin-bottom: 10px; border: 1px solid var(--accent-2); border-radius: 6px; background: var(--accent-bg); font: 12px/1.6 var(--sans); }
+  .cp.fork-branch { border-color: var(--accent-2); }
   .spacer { flex: 1; }
   .chip {
     display: inline-flex; align-items: center; gap: 5px;
@@ -214,8 +227,15 @@
   .edge.cond path { stroke-dasharray: 5 4; }
   .edge.taken path { stroke: #38bdf8; stroke-width: 1.8; }
   .edge.hot path { stroke: var(--accent); stroke-width: 2.3; stroke-dasharray: none; filter: drop-shadow(0 0 5px rgba(90, 185, 252, .45)); }
-  .edge.flow path { stroke: var(--accent-solid); stroke-dasharray: 6 4; animation: edgeFlow 0.9s linear infinite; }
-  @keyframes edgeFlow { to { stroke-dashoffset: -20; } }
+  /* Playback is one recorded beat, never a loop or a prediction of the next node. */
+  .edge.playback-flow path { stroke: var(--accent-solid); stroke-width: 2.6; stroke-dasharray: 6 4; }
+  .edge.playback-selected path { stroke: var(--accent-solid); stroke-width: 3; }
+  .edge.playback-dim, .elabel-pill.playback-dim { opacity: .32; }
+  .elabel-pill.playback-selected rect { fill: #17304d; stroke: var(--accent-solid); }
+  .elabel-pill.playback-selected text { fill: var(--ink); font-weight: 650; }
+  .node.playback-current rect.box { fill: #15253a; stroke: var(--accent-solid); stroke-width: 2.4; }
+  .node.playback-current .ring { opacity: 1; stroke-dasharray: none; }
+  .chcard.playback-changed { border-color: var(--accent-solid); }
   text.elabel { fill: var(--ink-3); font-family: var(--sans); font-size: 10px; font-weight: 500; text-anchor: middle; }
   text.elabel.taken { fill: var(--accent); font-weight: 600; }
   text.elabel.hot { fill: var(--accent); font-weight: 650; }
@@ -250,16 +270,13 @@
     fill: #15253a; stroke: var(--accent-solid); stroke-width: 2.2;
     filter: drop-shadow(0 4px 16px rgba(90, 185, 252, 0.34));
   }
-  .node.active { animation: nodepop .24s ease; transform-box: fill-box; transform-origin: center; }
-  @keyframes nodepop { 0% { transform: scale(1); } 45% { transform: scale(1.035); } 100% { transform: scale(1); } }
+  .node.active { transform-box: fill-box; transform-origin: center; }
   .node.active text.nm { fill: var(--ink); }
   .node .ring { fill: none; stroke: var(--accent-solid); stroke-width: 1.4; opacity: 0; transform-box: fill-box; transform-origin: center; }
   .node.active .ring {
     opacity: 1;
     stroke-dasharray: 5 4;
-    animation: haloSpin 2.4s linear infinite;
   }
-  @keyframes haloSpin { to { stroke-dashoffset: -36; } }
   .node.interrupted rect.box {
     fill: var(--warn-bg); stroke: var(--warn); stroke-width: 2;
     filter: drop-shadow(0 4px 12px rgba(180, 83, 9, 0.18));
@@ -268,7 +285,7 @@
   .node.terminal text.nm { fill: var(--ink-3); font-size: 11.5px; letter-spacing: 0.05em; }
   .node.errored rect.box { fill: var(--bad-bg); stroke: var(--bad); stroke-width: 2; }
   @media (prefers-reduced-motion: reduce) {
-    .node.active .ring, .edge.flow path { animation: none; }
+    .node.active .ring, .edge.playback-flow path { animation: none; }
   }
 
   /* Docked State Strip (between panel-head and #graphWrap — ZERO overlap with nodes!) */
@@ -700,11 +717,7 @@
     white-space: pre-wrap; word-break: break-word; text-decoration: line-through; opacity: 0.8;
   }
   .ch-what { font-size: 11.5px; font-weight: 500; color: var(--accent); margin-top: 6px; }
-  .chcard.fresh { animation: chin .38s ease-out 1; }
-  @keyframes chin {
-    0%   { transform: translateY(3px); opacity: 0.6; box-shadow: 0 0 0 3px rgba(90,185,252,.28); }
-    100% { transform: none; opacity: 1; box-shadow: none; }
-  }
+  /* State arrivals are driven by the cursor beat in paintPlayback(), not repaint. */
   .ch-tip { font-family: var(--sans); font-size: 11px; color: var(--ink-3); margin-top: 5px; }
   .ch-sub { font-family: var(--sans); font-size: 11.5px; color: var(--ink-3); margin: 0 0 11px; }
   .bubble {
@@ -1258,6 +1271,10 @@
   <span class="gname" id="gname">—</span>
   <span class="meta" id="runmeta"></span>
   <span class="spacer"></span>
+  <details class="trace-contract" id="traceContract">
+    <summary class="chip" id="traceContractLabel">Trace contract</summary>
+    <div class="contract-body" id="traceContractBody"></div>
+  </details>
   <nav class="standalone-nav">
     <a href="/overview/">Overview</a>
     <a href="/">Studio</a>
@@ -3561,7 +3578,36 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
   window.B = B; window.bOpen = bOpen; window.bSpec = bSpec; window.bPaintTools = bPaintTools;
   window.LENS_DEBUG = { get S() { return S; }, viewGraph: viewGraph, subPath: function(){ return S.subPath; } };
 
+  function traceContractValue(value) {
+    return typeof value === "string" && value.trim() ? value : (tLang() === "zh" ? "未知" : "Unknown");
+  }
+
+  function renderTraceContract(event) {
+    // Read the current file's recorded envelope only. Replay position,
+    // run_end, sequence density and state summaries prove none of these claims.
+    event = event || {};
+    var zh = tLang() === "zh", unknown = zh ? "未知" : "Unknown";
+    var source = event.source && typeof event.source === "object" ? event.source : {};
+    var complete = event.completeness && typeof event.completeness === "object" ? event.completeness : {};
+    var redaction = event.redaction && typeof event.redaction === "object" ? event.redaction : {};
+    var version = Number.isInteger(event.schema_version) && event.schema_version > 0 ? String(event.schema_version) : unknown;
+    var redactionStatus = redaction.status === "not_redacted" ? (zh ? "未脱敏" : "Not redacted") : traceContractValue(redaction.status);
+    var rows = [
+      [zh ? "契约版本" : "Schema version", version],
+      [zh ? "来源 / 生成依据" : "Source / provenance", [traceContractValue(source.kind), traceContractValue(source.producer), traceContractValue(source.provenance)].join(" · ")],
+      [zh ? "采集完整性 / 范围" : "Completeness / scope", traceContractValue(complete.status) + " · " + traceContractValue(complete.scope)],
+      [zh ? "脱敏状态" : "Redaction", redactionStatus],
+    ];
+    var html = '<dl>' + rows.map(function (row) { return '<dt>' + esc(row[0]) + '</dt><dd>' + esc(row[1]) + '</dd>'; }).join("") + '</dl>';
+    if (Array.isArray(complete.limitations) && complete.limitations.length) {
+      html += '<p>' + esc((zh ? "采集限制：" : "Capture limitations: ") + complete.limitations.map(traceContractValue).join(" · ")) + '</p>';
+    }
+    return html + '<p>' + esc(zh ? "仅显示 trace 记录的声明；缺字段即未知。运行完成不代表全量采集或已脱敏。" : "Recorded trace declarations only; missing fields are unknown. A completed run does not prove full capture or redaction.") + '</p>';
+  }
+
   function paintHeader(vm, total) {
+    $("#traceContractLabel").textContent = tLang() === "zh" ? "Trace 契约" : "Trace contract";
+    $("#traceContractBody").innerHTML = renderTraceContract(S.events[0]);
     $("#gname").textContent = (vm.graph && vm.graph.name) || "—";
     var meta = vm.runId ? vm.runId + " · " + (vm.threadId || "default") : "";
     if (vm.forkedFrom) meta += " · fork:" + vm.forkedFrom;
@@ -3726,11 +3772,11 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         mx = (acx + bcx) / 2; my = top + 12;
       }
       drops.push({ key: e.s + "->" + e.t, cond: e.cond, label: e.label,
-                   prose: e.prose || "", d: d, mx: mx, my: my });
+                   prose: e.prose || "", router: e.router || "", d: d, mx: mx, my: my });
     });
 
     drops.forEach(function (e) {
-      out.push('<g class="edge' + (e.cond ? " cond" : "") + '" data-edge="' + esc(e.key) + '">' +
+      out.push('<g class="edge' + (e.cond ? " cond" : "") + '" data-edge="' + esc(e.key) + '" data-branch="' + esc(e.label) + '" data-router="' + esc(e.router) + '">' +
                (e.prose ? "<title>" + esc(e.label + " — " + e.prose) + "</title>" : "") +
                '<path d="' + e.d + '" marker-end="url(#arw-idle)"/></g>');
     });
@@ -3808,7 +3854,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         var wTxt = 18;
         for (var _c = 0; _c < pillTxt.length; _c++) wTxt += pillTxt.charCodeAt(_c) > 0x2e80 ? 11 : 6.2;
         var tip = e.prose ? e.label + " — " + e.prose : e.label;
-        out.push('<g class="elabel-pill" data-lbl="' + esc(e.key) + '" data-base="' + esc(e.label) + '">' +
+        out.push('<g class="elabel-pill" data-lbl="' + esc(e.key) + '" data-base="' + esc(e.label) + '" data-router="' + esc(e.router) + '">' +
                  '<title>' + esc(tip) + '</title>' +
                  '<rect x="' + (e.mx - wTxt / 2) + '" y="' + (e.my - 9.5) + '" width="' + wTxt +
                  '" height="17" rx="8.5" fill="var(--panel)" stroke="var(--line-2)"/>' +
@@ -3933,6 +3979,81 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     host.style.top = top + "px";
   }
 
+  /* A playback frame only reads the event AT the cursor and its derived prefix.
+     In particular, selected targets are not guessed from vm.running or later events. */
+  function playbackFrame(ev, vm) {
+    var frame = { nodes: [], edges: [], changed: [], route: null };
+    if (!ev) return frame;
+    var d = ev.data || {}, step = vm.steps && vm.steps[vm.currentSuperstep];
+    frame.nodes = step ? (step.nodes || []).slice() : [];
+    if (ev.kind === "state_merge") frame.changed = (d.changed_channels || []).slice();
+    if (ev.kind === "route_decision") {
+      var returned = d.returned === undefined ? [] : (Array.isArray(d.returned) ? d.returned.slice() : [d.returned]);
+      var ce = ((vm.graph && vm.graph.conditional_edges) || []).find(function (edge) {
+        return edge.source === d.source && edge.router === d.condition;
+      });
+      var targets = Array.isArray(d.selected) ? d.selected.slice() : returned.map(function (key) {
+        return ce ? candTarget(ce, key) : key;
+      });
+      frame.edges = targets.map(function (target) { return d.source + "->" + target; });
+      frame.route = { source: d.source, condition: d.condition, returned: returned, targets: targets };
+    }
+    return frame;
+  }
+  function playbackEdgeState(frame, key, branch, router) {
+    var route = frame && frame.route;
+    var inRoute = route && key.slice(0, key.indexOf("->")) === route.source && router === String(route.condition || "");
+    var picked = !!(frame && frame.edges.indexOf(key) >= 0 && (!route || inRoute));
+    if (inRoute && route.returned.length && branch !== null) picked = picked && route.returned.indexOf(branch) >= 0;
+    var target = key.slice(key.indexOf("->") + 2);
+    var result = inRoute && route.returned.indexOf(branch) >= 0 ? branch : (route ? route.returned.join(", ") : "");
+    var label = inRoute && picked ? (result ? result + " → " : "") + target : "";
+    return { picked: picked, dim: !!(inRoute && !picked), label: label };
+  }
+  var PLAYBACK = { event: null, upto: -1, playing: false, path: "", frame: null, fresh: false, animations: [] };
+  var playbackPreference = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  function clearPlaybackAnimations() {
+    PLAYBACK.animations.forEach(function (animation) { animation.cancel(); });
+    PLAYBACK.animations = [];
+  }
+  function preparePlayback(vm) {
+    var ev = S.events[S.upto], path = S.subPath.join(">");
+    var changed = PLAYBACK.event !== ev || PLAYBACK.upto !== S.upto || PLAYBACK.playing !== S.playing || PLAYBACK.path !== path;
+    if (changed) clearPlaybackAnimations();
+    /* Starting/resuming at the same cursor highlights it, but does not replay it. */
+    PLAYBACK.fresh = !!(S.playing && ev && PLAYBACK.event !== ev && S.upto > PLAYBACK.upto);
+    PLAYBACK.frame = S.playing ? playbackFrame(ev, vm) : null;
+    PLAYBACK.event = ev; PLAYBACK.upto = S.upto; PLAYBACK.playing = S.playing; PLAYBACK.path = path;
+  }
+  function paintPlayback() {
+    var frame = PLAYBACK.frame;
+    document.querySelectorAll(".chcard[data-channel]").forEach(function (card) {
+      card.classList.toggle("playback-changed", !!(frame && frame.changed.indexOf(card.getAttribute("data-channel")) >= 0));
+    });
+    if (!PLAYBACK.fresh || !frame || (playbackPreference && playbackPreference.matches)) return;
+    PLAYBACK.fresh = false;
+    function beat(el, frames, duration) {
+      if (el && typeof el.animate === "function") PLAYBACK.animations.push(el.animate(frames, { duration: duration, iterations: 1, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }));
+    }
+    if (PLAYBACK.event.kind === "superstep_start" || PLAYBACK.event.kind === "node_start") {
+      document.querySelectorAll("#graph .node.playback-current .box").forEach(function (box) {
+        beat(box, [{ strokeWidth: 2.4 }, { strokeWidth: 4, offset: .35 }, { strokeWidth: 2.4 }], 360);
+      });
+    }
+    document.querySelectorAll("#graph .edge.playback-flow path").forEach(function (path) {
+      beat(path, [{ strokeDashoffset: 20 }, { strokeDashoffset: 0 }], 460);
+    });
+    document.querySelectorAll("#graph .edge.playback-selected path").forEach(function (path) {
+      beat(path, [{ opacity: .45 }, { opacity: 1, offset: .35 }, { opacity: 1 }], 420);
+    });
+    document.querySelectorAll(".chcard.playback-changed").forEach(function (card) {
+      beat(card, [{ opacity: .45 }, { opacity: 1 }], 280);
+    });
+  }
+  if (playbackPreference && playbackPreference.addEventListener) playbackPreference.addEventListener("change", function () {
+    clearPlaybackAnimations();
+  });
+
   function updateGraph(vm) {
     paintSsBadge(vm);
     paintCpBadge(vm);
@@ -3943,7 +4064,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i], name = el.getAttribute("data-node");
       var nc = nodeClass(name, vm);
-      el.setAttribute("class", nc.cls);
+      el.setAttribute("class", nc.cls + (PLAYBACK.frame && PLAYBACK.frame.nodes.indexOf(name) >= 0 ? " playback-current" : ""));
       var b = el.querySelector('[data-badge]');
       if (b) {
         var n = vm.visits[name] || 0;
@@ -3965,12 +4086,12 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var cls = "edge" + (ge.classList.contains("cond") ? " cond" : "");
       if (used) cls += " taken";
       if (HOT_EDGES[key]) cls += " hot";
-      /* data flowing INTO a node that is working right now */
-      var tgt = key.slice(key.indexOf("->") + 2);
-      if (vm.running && vm.running[tgt]) cls += " flow";
+      var motion = playbackEdgeState(PLAYBACK.frame, key, ge.getAttribute("data-branch"), ge.getAttribute("data-router"));
+      if (motion.picked) cls += PLAYBACK.frame.route ? " playback-selected playback-flow" : " playback-flow";
+      if (motion.dim) cls += " playback-dim";
       ge.setAttribute("class", cls);
       var pth = ge.querySelector("path");
-      if (pth) pth.setAttribute("marker-end", "url(#arw-" + (HOT_EDGES[key] ? "hot" : used ? "taken" : "idle") + ")");
+      if (pth) pth.setAttribute("marker-end", "url(#arw-" + (motion.picked || HOT_EDGES[key] ? "hot" : used ? "taken" : "idle") + ")");
     }
     var labels = svg.querySelectorAll("text.elabel");
     for (var q = 0; q < labels.length; q++) {
@@ -3992,11 +4113,20 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var pcls = "";
       if (pUses) pcls = "taken";
       if (HOT_EDGES[pk]) pcls = "hot";
+      var pMotion = playbackEdgeState(PLAYBACK.frame, pk, pg.getAttribute("data-base"), pg.getAttribute("data-router"));
+      if (pMotion.picked && pMotion.label) pcls += " playback-selected";
+      if (pMotion.dim) pcls += " playback-dim";
       pg.setAttribute("class", "elabel-pill" + (pcls ? " " + pcls : ""));
       var pTxt = pg.querySelector("text");
       if (pTxt) {
         var pShow = pBase === "__end__" ? t("endNode") : pBase;
-        pTxt.textContent = pUses ? (pShow ? pShow + " ×" + pUses : "×" + pUses) : pShow;
+        pTxt.textContent = pMotion.label || (pUses ? (pShow ? pShow + " ×" + pUses : "×" + pUses) : pShow);
+        var pRect = pg.querySelector("rect");
+        if (pRect && pTxt.getComputedTextLength) {
+          var pWidth = pTxt.getComputedTextLength() + 18;
+          pRect.setAttribute("width", pWidth);
+          pRect.setAttribute("x", Number(pTxt.getAttribute("x")) - pWidth / 2);
+        }
       }
     }
     paintIoBubble(vm);
@@ -4364,17 +4494,11 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     html.push("<h4>" + t("channelsAt")(at) + "</h4>");
     html.push('<div class="ch-sub">' + t("stateSub") + "</div>");
     html.push('<div class="kv">');
-    var prevChanged = S.prevChangedKeys || [];
-    var fresh = keys.filter(function (k) {
-      return vm.changed.indexOf(k) >= 0 && prevChanged.indexOf(k) < 0;
-    });
-    S.prevChangedKeys = vm.changed.slice();
     keys.forEach(function (k) {
       var ch = vm.changed.indexOf(k) >= 0;
-      var isFresh = fresh.indexOf(k) >= 0;
       var red = reducerOf[k];
       var tip = red ? REDUCER_TIP[red] : null;
-      html.push('<div class="chcard' + (ch ? " changed" : "") + (isFresh ? " fresh" : "") + '">');
+      html.push('<div class="chcard' + (ch ? " changed" : "") + '" data-channel="' + esc(k) + '">');
       html.push('<div class="ch-head">' +
                 '<span class="ch-name">' + esc(k) + "</span>" +
                 (red ? '<span class="ch-reducer">' + esc(red) + "</span>" : "") +
@@ -4783,9 +4907,56 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
     }
   }
 
+  function forkSourceHTML(vm) {
+    if (!vm.forkedFrom) return "";
+    return '<div class="fork-source" role="status">' +
+      esc(tLang() === "zh" ? "从检查点展开新分支：" : "New branch from checkpoint: ") +
+      '<code>' + esc(vm.forkedFrom) + '</code>' +
+      (vm.parentRunId ? ' → <code>' + esc(vm.runId || "") + '</code>' : '') + '</div>';
+  }
+  var FORK_MOTION_KEY = null, FORK_MOTION = null, FORK_SEEN = {}, FORK_LAST_SEQ = -1, FORK_ANIMATIONS = [];
+  var forkPreference = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+  function clearForkAnimations() {
+    FORK_ANIMATIONS.forEach(function (animation) { animation.cancel(); });
+    FORK_ANIMATIONS = []; FORK_MOTION = null;
+  }
+  if (forkPreference && forkPreference.addEventListener) forkPreference.addEventListener('change', function (event) {
+    if (event.matches) clearForkAnimations();
+  });
+  function paintForkMotion(vm) {
+    var key = vm.forkedFrom ? vm.runId + "|" + vm.forkedFrom : null;
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (vm.lastSeq < FORK_LAST_SEQ || FORK_MOTION_KEY !== key) { FORK_SEEN = {}; clearForkAnimations(); }
+    FORK_LAST_SEQ = vm.lastSeq;
+    var host = document.querySelector('.fork-source');
+    if (reduced) clearForkAnimations();
+    var visible = host && host.getBoundingClientRect().height > 0;
+    if (visible && host.animate && FORK_MOTION_KEY !== key && !reduced) {
+      FORK_MOTION = host.animate([{ opacity: .45, transform: 'translateX(-16px)' },
+        { opacity: 1, transform: 'translateX(0)' }], {duration:450,easing:'cubic-bezier(0.16,1,0.3,1)'});
+      FORK_ANIMATIONS.push(FORK_MOTION);
+    }
+    if (visible || !key) FORK_MOTION_KEY = key;
+    if (!vm.forkedFrom) return;
+    document.querySelectorAll('#cplist [data-checkpoint]').forEach(function (card) {
+      var id = card.getAttribute('data-checkpoint'), checkpoint = vm.cpById[id];
+      if (!checkpoint || FORK_SEEN[id]) return;
+      var parent = document.querySelector('#cplist [data-checkpoint="' + CSS.escape(checkpoint.parent || '') + '"]') || (vm.forkedFrom ? host : null);
+      if (!parent || !card.getBoundingClientRect().height) return;
+      FORK_SEEN[id] = true; card.classList.add('fork-branch');
+      if (reduced || !card.animate) return;
+      var a = parent.getBoundingClientRect(), b = card.getBoundingClientRect();
+      FORK_ANIMATIONS.push(card.animate([{opacity:.4,transform:'translate(' + (a.left-b.left) + 'px,' + Math.max(-64,a.top-b.top) + 'px)'},
+        {opacity:1,transform:'translate(0,0)'}],{duration:450,easing:'cubic-bezier(0.16,1,0.3,1)'}));
+    });
+  }
   function paintCps(vm) {
     var host = $("#cplist");
-    if (!vm.cpOrder.length) { host.innerHTML = '<div class="empty">' + t("noCpsYet") + "</div>"; return; }
+    if (!vm.cpOrder.length) {
+      var empty = forkSourceHTML(vm) + '<div class="empty">' + t("noCpsYet") + "</div>";
+      if (host.innerHTML !== empty) host.innerHTML = empty;
+      paintForkMotion(vm); return;
+    }
     /* compute depth from parent chain so forked DAG branches indent cleanly */
     var depthOf = {};
     vm.cpOrder.forEach(function (id) {
@@ -4795,7 +4966,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       }
       depthOf[id] = Math.min(d, 4);
     });
-    var html = [];
+    var html = [forkSourceHTML(vm)];
     var zh = tLang() === "zh";
     vm.cpOrder.forEach(function (id) {
       var c = vm.cpById[id];
@@ -4810,6 +4981,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       var forkForm = isOpenFork ? (
         '<div class="cp-fork-box" data-fork-box="' + esc(c.id) + '">' +
         '<label>' + (zh ? '注入通道补丁（可选 JSON，留空则原状态重跑分支）' : 'Optional channel patch JSON (leave empty to fork as-is)') + '</label>' +
+        '<p class="diff-note">' + (zh ? '未修改的派生字段不会自动重算。请同步 patch 派生字段，或从计算节点重新执行；仅修改输入可能保留旧的派生值。' : 'Unmodified derived fields are not recalculated automatically. Patch derived fields too, or re-execute from the calculation node; changing inputs alone may retain stale derived values.') + '</p>' +
         '<textarea class="cp-fork-ta" placeholder=\'{"question": "What is 19*23?"}\'>' + esc(S.forkDraft || "") + '</textarea>' +
         '<div class="cp-fork-acts">' +
         '<button type="button" class="cp-fork-btn" data-fork-go="' + esc(c.id) + '">' + (zh ? '运行分叉分支' : 'Run forked branch') + '</button>' +
@@ -4817,7 +4989,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
         '<span class="cp-fork-err"></span>' +
         '</div></div>'
       ) : "";
-      html.push('<div class="cp' + (isCur ? " cur" : "") + '" data-status="' + esc(c.status) + '" data-cpseq="' + targetIdx +
+      html.push('<div class="cp' + (isCur ? " cur" : "") + (c.parent && vm.forkedFrom ? ' fork-branch' : '') + '" data-checkpoint="' + esc(c.id) + '" data-status="' + esc(c.status) + '" data-cpseq="' + targetIdx +
                 '" style="margin-left:' + (dep * 14) + 'px" title="jump to seq ' + c.seq + '">' +
                 '<span class="cp-dot"></span><div class="cp-body">' +
                 '<div class="cp-head">' + (dep > 0 ? '<span class="cp-branch">↳</span>' : '') +
@@ -4830,7 +5002,9 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
                 (c.parent ? "<br>" + t("cpParent") + " " + esc(c.parent) : "") + "</div>" +
                 forkForm + "</div></div>");
     });
-    host.innerHTML = html.join("");
+    var content = html.join("");
+    if (host.innerHTML !== content) host.innerHTML = content;
+    paintForkMotion(vm);
   }
 
   function paintInspector(vm) {
@@ -4890,6 +5064,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       if (S.subPath.length && vm.graph) vm.graph = viewGraph(vm.graph);
       if (vm.graph) vm.lay = layout(vm.graph);
       S.lastVm = vm;
+      preparePlayback(vm);
       updateFocusControl(vm);
       paintHeader(vm, S.events.length);
       hotEdgesFrom(vm);
@@ -4901,6 +5076,7 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       }
       paintSteps(vm, S.upto);
       paintInspector(vm);
+      paintPlayback();
       paintCursor(vm);
     });
   }
@@ -5376,6 +5552,8 @@ window.__errs=[];window.onerror=function(m,u,l,c){window.__errs.push(l+':'+c+' '
       S.wantTip = false;
       if (S.upto >= S.events.length - 1) S.upto = -1;
       var stepOnce = function () {
+        // A manual scrub can pause before this already-scheduled tick lands.
+        if (!S.playing) { clearInterval(S.timer); S.timer = null; return; }
         if (S.upto >= S.events.length - 1) { S.playing = false; clearInterval(S.timer); S.timer = null; paint(); return; }
         S.upto += 1;
         /* streaming tokens are ONE act of generation, not one step each:

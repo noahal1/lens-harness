@@ -534,19 +534,35 @@ def _tool_call_names(messages: list[dict[str, Any]]) -> list[str]:
 
 def _tool_call_cycle(messages: list[dict[str, Any]], *,
                      max_period: int = 8) -> int | None:
-    """Period of a repeated tool-name block at the tail, else ``None``.
+    """Period of a repeated tool block without observable progress, else ``None``.
 
-    ``A -> B -> A -> B`` (period 2) and ``A -> B -> C -> A -> B -> C`` (period
-    3) are cycles even when every call carries a different argument. A single
-    tool used repeatedly (period 1) is deliberately not a cycle: calling the
-    same successful tool with new arguments is normal multi-step work, while
-    the identical-argument repeat is already caught as
-    ``repeated_tool_call`` and failing calls are caught by the failure budget.
+    Repeating the same ``(name, arg)`` block is always a cycle. A tool-name
+    pattern alone is not: fresh arguments plus a changed successful result
+    are evidence of progress. Fresh arguments with unchanged results (or only
+    changing errors) still stop. Period 1 is handled by the identical-round
+    guard and failure budget, so normal single-tool work stays unchanged.
     """
+    history = [m for m in _tool_messages(messages) if m.get("name")]
     names = _tool_call_names(messages)
+    signatures = [(str(m["name"]), str(m.get("arg") or "").strip())
+                  for m in history]
     for period in range(2, min(max_period, len(names) // 2) + 1):
         tail = names[-period:]
-        if len(set(tail)) > 1 and tail == names[-2 * period:-period]:
+        if len(set(tail)) <= 1 or tail != names[-2 * period:-period]:
+            continue
+        if signatures[-period:] == signatures[-2 * period:-period]:
+            return period
+        previous, current = history[-2 * period:-period], history[-period:]
+        progressed = False
+        for before, after in zip(previous, current):
+            old_result = str(before.get("result") if "result" in before
+                             else before.get("content") or "").strip()
+            new_result = str(after.get("result") if "result" in after
+                             else after.get("content") or "").strip()
+            if not _tool_failed(after) and new_result and new_result != old_result:
+                progressed = True
+                break
+        if not progressed:
             return period
     return None
 
