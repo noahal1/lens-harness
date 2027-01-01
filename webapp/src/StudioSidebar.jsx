@@ -107,11 +107,12 @@ export default function StudioSidebar({
                 : (list[0].cat || (zh ? '其他' : 'Other'))
               const sub = info ? (zh ? info.summary : info.summary_en) : ''
               return (
-                <div key={stNum} className="sb-cat">
-                  <div className="sb-cat-head">
+                <details key={`${stNum}:${activeStage}:${tplQuery}`} className="sb-cat" open={Boolean(tplQuery.trim() || activeStage > 0)}>
+                  <summary className="sb-cat-head">
+                    <Ic name="chevron-right" size={14} />
                     <span className="sb-cat-label">{heading}</span>
                     <span className="sb-cat-cnt">{list.length}</span>
-                  </div>
+                  </summary>
                   {sub && <div className="sb-cat-sub">{sub}</div>}
                   {list.map((tp) => {
                     const diff = diffBadge(tp.difficulty, zh)
@@ -160,7 +161,7 @@ export default function StudioSidebar({
                       </button>
                     )
                   })}
-                </div>
+                </details>
               )
             })
           })()}

@@ -5,7 +5,7 @@ import { StockDeskCard, StockScreenerCard } from './StockWidgets.jsx'
 import { TPL_ICON, diffBadge, llmBadge } from './studio-protocol.js'
 import RunSummary from './RunSummary.jsx'
 
-/* Welcome canvas shown when the chat is empty: hero copy + 5-stage learning path + rich starter cards. */
+/* Welcome canvas shown when the chat is empty: one set of stage starters. */
 export function WelcomeCanvas({
   t, zh, learningPath = [], allTemplates = [], featuredTpls, curTplName, pickTemplate, setActiveStage, openBuilderEdit,
 }) {
@@ -16,46 +16,15 @@ export function WelcomeCanvas({
         <h2>{t('heroTitle')}</h2>
         <p className="welcome-sub">
           {zh
-            ? '把 agent 框架两次 await 之间的状态合并、条件路由与检查点全部摊开。'
-            : 'See every state merge, conditional route, and checkpoint between awaits.'}
+            ? '看清每一步的状态、路由与检查点。'
+            : 'Follow each state update, route, and checkpoint.'}
         </p>
       </div>
-
-      {learningPath.length > 0 && (
-        <div className="lp-strip">
-          <div className="lp-strip-head">
-            <span><Ic name="compass" size={12} /> {zh ? '推荐学习路线（按阶段递进）' : 'Recommended Learning Path'}</span>
-            <span className="lp-strip-hint">{zh ? '点击任意阶段载入代表模板' : 'Click any stage to launch its starter'}</span>
-          </div>
-          <div className="lp-stages">
-            {learningPath.map((st, idx) => {
-              const recTp = allTemplates.find((x) => x.name === st.recommended)
-              return (
-                <React.Fragment key={st.stage}>
-                  {idx > 0 && <span className="lp-arrow" aria-hidden="true">→</span>}
-                  <button
-                    type="button"
-                    className={'lp-stage' + (curTplName === st.recommended ? ' on' : '')}
-                    onClick={() => {
-                      if (setActiveStage) setActiveStage(st.stage)
-                      if (recTp) pickTemplate(recTp)
-                    }}
-                  >
-                    <span className="lp-num">0{st.stage}</span>
-                    <span className="lp-lbl">{zh ? st.label : st.label_en}</span>
-                    <span className="lp-tpl">{st.recommended}</span>
-                  </button>
-                </React.Fragment>
-              )
-            })}
-          </div>
-        </div>
-      )}
 
       {featuredTpls.length > 0 && (
         <div className="starter-section">
           <div className="starter-head">
-            <span>{zh ? '阶段代表模板' : 'Stage starter templates'}</span>
+            <span>{zh ? '学习路线' : 'Learning path'}</span>
             <button className="starter-edit" onClick={openBuilderEdit}>
               <Ic name="pencil" size={12} /> {zh ? '从空白画布开始' : 'Start on blank canvas'}
             </button>
@@ -69,7 +38,10 @@ export function WelcomeCanvas({
                 <button
                   key={tp.name}
                   className={'starter-card' + (curTplName === tp.name ? ' on' : '')}
-                  onClick={() => pickTemplate(tp)}
+                  onClick={() => {
+                    if (setActiveStage && tp.stage) setActiveStage(tp.stage)
+                    pickTemplate(tp)
+                  }}
                 >
                   <div className="sc-top">
                     <span className="sc-ic"><Ic name={TPL_ICON[tp.name] || 'puzzle'} size={15} /></span>

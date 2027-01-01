@@ -77,6 +77,51 @@ async function capture(cdp,page,width,language) {
   const png=await cdp.call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width,height,scale:1}});
   const target=path.join(output,`${page}-${width}-${language}-full.png`);fs.writeFileSync(target,Buffer.from(png.data,'base64'));screenshots.push(target);
 }
+// Only local layout controls are exercised. Never select a template, run, init,
+// configure a model, or mutate the API; Network's final read-only gate stays intact.
+async function clickLocal(cdp,selector) {
+  const allowed=['.sidebar-toggle','.library-close','.sb-search input','.sb-search-clear','.sb-stage-pill'];
+  if(!allowed.some(s=>selector===s||selector.startsWith(s+':')))throw new Error('Not a local layout control: '+selector);
+  const point=await cdp.evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});if(!e||e.disabled)throw new Error('Missing/disabled local control');e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();if(!e.checkVisibility()||r.width<=0||r.height<=0)throw new Error('Hidden local control');return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+  await cdp.call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});
+  await cdp.call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});
+  await cdp.evaluate('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))');
+}
+async function studioHomeRegressions(cdp,label,width,language) {
+  await until(()=>cdp.evaluate('Boolean(document.querySelector(".starter-card")) && Boolean(document.querySelector(".sb-cat"))'),'home templates '+label);
+  const cards=await cdp.evaluate(`(() => {const items=[...document.querySelectorAll('.starter-card')];return {count:items.length,names:items.map(e=>e.querySelector('.sc-name')?.textContent.trim()),stages:items.map(e=>e.querySelector('.sc-meta .tpl-chip')?.textContent.trim()),stripCount:document.querySelectorAll('.lp-strip,.lp-stages,.lp-stage').length,head:document.querySelector('.starter-head > span')?.textContent.trim()};})()`);
+  const expectedNames=['sequential','llm_tool_loop','approval','supervisor','oee_investigation'];
+  record(label+': home has one five-stage learning route with unique real starter templates',cards.count===5&&cards.stripCount===0&&JSON.stringify(cards.names)===JSON.stringify(expectedNames)&&new Set(cards.names).size===5&&cards.stages.every((s,i)=>s?.startsWith('0'+(i+1)+' '))&&cards.head===(language==='zh'?'学习路线':'Learning path'),cards);
+  const welcome=await cdp.evaluate(`(() => {const e=document.querySelector('.welcome-sub'),lines=new Map(),walker=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);let n;while(n=walker.nextNode()){for(let i=0;i<n.textContent.length;i++){const c=n.textContent[i];if(!c.trim())continue;const range=document.createRange();range.setStart(n,i);range.setEnd(n,i+1);const r=range.getBoundingClientRect();if(r.width&&r.height){const y=Math.round(r.top*2)/2;lines.set(y,(lines.get(y)||'')+c);}}}return {text:e.textContent.trim(),lines:[...lines].sort((a,b)=>a[0]-b[0]).map(([top,text])=>({top,text,characters:[...text].length})),oldCopy:document.querySelector('.welcome-wrap')?.textContent.includes('全部摊开')};})()`);
+  record(label+': welcome copy is concise and Chinese final line is not a single character',welcome.text===(language==='zh'?'看清每一步的状态、路由与检查点。':'Follow each state update, route, and checkpoint.')&&!welcome.oldCopy&&welcome.lines.length>0&&(language!=='zh'||welcome.lines.at(-1).characters>1),welcome);
+  const header=await cdp.evaluate(`(() => {const rect=e=>{if(!e)return null;const r=e.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};const h=document.querySelector('.studio-header'),meta=h?.querySelector('.hdr-meta'),actions=h?.querySelector('.hdr-actions'),chip=meta?.querySelector('.chip-spec'),model=actions?.querySelector('button.execution-banner'),status=document.querySelector('.header-run-status'),tools=document.querySelector('.result-tools');const inside=(a,b)=>!!a&&!!b&&a.width>0&&a.height>0&&a.left>=b.left-1&&a.right<=b.right+1&&a.top>=b.top-1&&a.bottom<=b.bottom+1;const overlaps=(a,b)=>!!a&&!!b&&Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;const hr=rect(h),cr=rect(chip),mr=rect(model),sr=rect(status),tr=rect(tools);return {header:hr,chip:cr,model:mr,status:sr,tools:tr,metaChildren:meta?.children.length,statusInHeader:!!h?.contains(status),statusInTools:!!tools?.contains(status),statusRole:status?.getAttribute('role'),statusText:status?.textContent.trim(),modelTitle:model?.getAttribute('title'),modelDisabled:model?.disabled,chipInHeader:inside(cr,hr),modelInHeader:inside(mr,hr),statusInBounds:inside(sr,tr),overlap:overlaps(cr,mr),groupsOverlap:overlaps(rect(meta),rect(actions))};})()`);
+  record(label+': header separates graph and model controls and moves accessible run status into result tools',header.metaChildren===1&&!header.statusInHeader&&header.statusInTools&&header.statusRole==='status'&&header.statusText===(language==='zh'?'就绪':'Ready')&&!!header.modelTitle&&header.modelDisabled===false&&header.chipInHeader&&header.modelInHeader&&header.statusInBounds&&!header.overlap&&!header.groupsOverlap,header);
+  let drawerOpened=false;
+  const sidebar={};
+  const state=()=>cdp.evaluate(`(() => {const groups=[...document.querySelectorAll('.sb-cat')],items=[...document.querySelectorAll('.sb-cat .tpl-card')];const painted=e=>e.checkVisibility()&&!e.closest('[inert]')&&!e.closest('details:not([open])');return {groups:groups.map(e=>({tag:e.tagName,open:e.open,summary:e.querySelector(':scope > summary.sb-cat-head')?.textContent.trim(),items:e.querySelectorAll('.tpl-card').length})),items:items.length,paintedItems:items.filter(painted).length,names:items.map(e=>e.querySelector('.tpl-id')?.textContent.trim()),query:document.querySelector('.sb-search input')?.value,active:[...document.querySelectorAll('.sb-stage-pill')].findIndex(e=>e.getAttribute('aria-pressed')==='true')};})()`);
+  try {
+    if(width===390){await clickLocal(cdp,'.sidebar-toggle');drawerOpened=true;await until(()=>cdp.evaluate('document.querySelector(".sidebar-toggle")?.getAttribute("aria-expanded")==="true"'),'open library drawer');}
+    sidebar.default=await state();
+    // Native summary activation only: do not set details.open or inject DOM.
+    await cdp.evaluate('document.querySelector(".sb-cat > summary.sb-cat-head")?.click()');
+    await until(()=>cdp.evaluate('document.querySelector(".sb-cat")?.open===true'),'summary opens category');sidebar.opened=await state();
+    await cdp.evaluate('document.querySelector(".sb-cat > summary.sb-cat-head")?.click()');
+    await until(()=>cdp.evaluate('document.querySelector(".sb-cat")?.open===false'),'summary closes category');sidebar.closed=await state();
+    await clickLocal(cdp,'.sb-search input');await cdp.call('Input.insertText',{text:'sequential'});
+    await until(()=>cdp.evaluate('document.querySelector(".sb-search-clear") && document.querySelector(".sb-search input")?.value==="sequential"'),'real React search input');sidebar.search=await state();
+    await clickLocal(cdp,'.sb-search-clear');
+    await until(()=>cdp.evaluate('document.querySelector(".sb-search input")?.value==="" && !document.querySelector(".sb-search-clear")'),'clear search');sidebar.cleared=await state();
+    await clickLocal(cdp,'.sb-stage-pill:nth-of-type(2)');
+    await until(()=>cdp.evaluate('document.querySelectorAll(".sb-stage-pill")[1]?.getAttribute("aria-pressed")==="true"'),'actual stage filter');sidebar.filtered=await state();
+    await clickLocal(cdp,'.sb-stage-pill:first-of-type');
+    await until(()=>cdp.evaluate('document.querySelector(".sb-stage-pill")?.getAttribute("aria-pressed")==="true"'),'reset to all stages');sidebar.reset=await state();
+  } catch(error){sidebar.error=error.stack;}
+  finally {
+    if(drawerOpened){try{await clickLocal(cdp,'.library-close');await until(()=>cdp.evaluate('document.querySelector(".sidebar-toggle")?.getAttribute("aria-expanded")==="false"'),'restore closed library drawer');sidebar.drawerRestored=true;}catch(error){sidebar.restoreError=error.stack;}}
+  }
+  const collapsed=s=>s?.groups.length===5&&s.groups.every(g=>g.tag==='DETAILS'&&!!g.summary&&!g.open)&&s.items===17&&s.paintedItems===0&&s.active===0;
+  record(label+': sidebar keeps 17 templates collapsed and native summary/search/stage controls restore defaults',!sidebar.error&&!sidebar.restoreError&&collapsed(sidebar.default)&&sidebar.opened?.groups.filter(g=>g.open).length===1&&sidebar.opened.paintedItems>0&&collapsed(sidebar.closed)&&sidebar.search?.query==='sequential'&&sidebar.search.names.includes('sequential')&&sidebar.search.groups.length>0&&sidebar.search.groups.every(g=>g.open)&&sidebar.search.paintedItems>0&&collapsed(sidebar.cleared)&&sidebar.filtered?.active===1&&sidebar.filtered.groups.length===1&&sidebar.filtered.groups.every(g=>g.open)&&sidebar.filtered.paintedItems>0&&collapsed(sidebar.reset)&&(width!==390||sidebar.drawerRestored),sidebar);
+}
 (async()=>{
   let server,chrome,cdp,scratch;
   try {
@@ -118,6 +163,7 @@ async function capture(cdp,page,width,language) {
           // currentColor is reported even on border:none. Reject only painted borders.
           const cyan=await cdp.evaluate(`(() => {const cyan='rgb(103, 199, 194)',bad=[],texts=[];for(const e of document.querySelectorAll('.studio-page *')){const s=getComputedStyle(e);const border=['Top','Right','Bottom','Left'].some(side=>s['border'+side+'Color']===cyan&&parseFloat(s['border'+side+'Width'])>0&&!['none','hidden'].includes(s['border'+side+'Style']));if(s.backgroundColor===cyan||border)bad.push({tag:e.tagName,class:String(e.className),background:s.backgroundColor,border:s.borderTopColor,width:s.borderTopWidth,style:s.borderTopStyle});if(s.color===cyan&&[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()))texts.push({tag:e.tagName,class:String(e.className),text:e.textContent.slice(0,80),link:!!e.closest('a,.starter-edit,.sb-diff-link,.msg-diff-link,.eval-act,.kbdoc-links')});}return {bad,texts};})()`);
           record(label+': cyan is text-link treatment, not badges/panels/borders',cyan.bad.length===0&&cyan.texts.every(x=>x.link),cyan);
+          await studioHomeRegressions(cdp,label,width,language);
         } else if(page==='lens') {
           const cp=await styles(cdp,['#cpBadge','#cpBadge .cpb-ic','#cpBadge .cpb-ic svg','#cpBadge .cpb-next']);
           const icon=cp['#cpBadge .cpb-ic'];

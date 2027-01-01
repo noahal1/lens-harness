@@ -633,11 +633,10 @@ export default function StudioApp() {
             <span className="chip-dot" />
             <span>{chipSpecLabel}</span>
           </button>
-          <button className={'execution-banner mode-' + (execution?.mode || 'unknown')} onClick={openSettings} title={zh ? '当前编排的执行模式；点击配置模型' : 'Execution mode of the active graph; configure model'}>{modelChipLabel}</button>
-          <span className={'header-run-status' + (busy ? ' running' : '')} role="status">{busy ? (zh ? '正在执行…' : 'Running…') : latestRun ? runStatus(latestRun.status, zh) : (zh ? '就绪' : 'Ready')}</span>
         </div>
 
         <div className="hdr-actions">
+          <button className={'execution-banner mode-' + (execution?.mode || 'unknown')} onClick={openSettings} title={zh ? '当前编排的执行模式；点击配置模型' : 'Execution mode of the active graph; configure model'}>{modelChipLabel}</button>
           <details className="header-menu"><summary aria-label={zh ? '更多功能' : 'More actions'}><Ic name="more-horizontal" size={18} /><span>{zh ? '更多' : 'More'}</span></summary>
             <div className="header-menu-items">
               <a href="/overview/"><Ic name="compass" size={14} />{zh ? '项目概览' : 'Overview'}</a>
@@ -691,7 +690,10 @@ export default function StudioApp() {
             style={hasTrace && !zoomed && !compact ? { flex: '0 0 ' + leftPct + '%' } : undefined}
           >
             <div className="result-tools" aria-label={zh ? '运行结果工具' : 'Run result tools'}>
-              <span>{zh ? '运行结果' : 'Run results'} <span className="result-count">{curRuns.length}</span></span>
+              <div className="result-heading">
+                <span>{zh ? '运行结果' : 'Run results'} <span className="result-count">{curRuns.length}</span></span>
+                <span className={'header-run-status' + (busy ? ' running' : '')} role="status">{busy ? (zh ? '正在执行…' : 'Running…') : latestRun ? runStatus(latestRun.status, zh) : (zh ? '就绪' : 'Ready')}</span>
+              </div>
               <div>
                 <button onClick={openEval} disabled={!curSpec || busy}><Ic name="check" size={14} />{zh ? '回归 Eval' : 'Eval'}</button>
                 {lastTrace && <button onClick={() => setLensHidden(!lensHidden)} aria-expanded={hasTrace} aria-controls="right"><Ic name="eye" size={14} />{hasTrace ? (zh ? '收起 Lens' : 'Hide Lens') : (zh ? '打开 Lens' : 'Open Lens')}</button>}
