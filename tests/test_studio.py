@@ -8,6 +8,7 @@ tests under `python3 -m unittest`.
 from __future__ import annotations
 
 import json
+import copy
 import os
 import sys
 import unittest
@@ -391,6 +392,81 @@ class StudioTestCase(unittest.TestCase):
         out = self.run_cmd(cmd="set_edge", **{"from": "a", "to": "b"})
         text = out["messages"][-1]["text"]
         self.assertIn("~ 边 a", text)
+
+    # -- commit gate: a write edits a draft, compiles it like validate_spec,
+    #    and only then adopts it; a rejected write leaves the live spec alone.
+
+    def test_rejected_writes_leave_spec_and_default_input_unchanged(self):
+        self.run_cmd(cmd="init", template="sequential")
+        before = copy.deepcopy(self.s.spec)
+        before_input = copy.deepcopy(self.s.default_input)
+        for payload in (
+            {"cmd": "set_edge", "from": "a", "to": "ghost"},
+            {"cmd": "remove_edge", "from": "a"},
+            {"cmd": "remove_node", "name": "a"},
+            {"cmd": "set_node", "name": "a",
+             "node": {"type": "transform", "set": {"nope": "x"}}},
+        ):
+            out = self.run_cmd(**payload)
+            self.assertFalse(out["ok"], payload)
+            self.assertIn("失败", out["messages"][0]["text"])
+            self.assertEqual(self.s.spec, before, payload)
+            self.assertEqual(out["spec"], before, payload)
+            self.assertEqual(self.s.default_input, before_input, payload)
+        self.assertTrue(self.run_cmd(cmd="validate_spec")["valid"])
+        self.assertTrue(self.run_cmd(cmd="run", input={"x": "still ok"})["ok"])
+
+    def test_validate_spec_and_commit_gate_report_same_error(self):
+        self.run_cmd(cmd="init", template="sequential")
+        bad = copy.deepcopy(self.s.spec)
+        bad["nodes"]["a"] = {"type": "transform", "set": {"nope": "x"}}
+        check = self.run_cmd(cmd="validate_spec", spec=bad)
+        self.assertFalse(check["valid"])
+        out = self.run_cmd(cmd="set_node", name="a", node=bad["nodes"]["a"])
+        self.assertFalse(out["ok"])
+        self.assertIn(check["error"], out["messages"][0]["text"])
+
+    def test_add_node_is_committed_terminal_and_compiles(self):
+        self.run_cmd(cmd="init", template="sequential")
+        out = self.run_cmd(cmd="add_node", name="b",
+                           node={"type": "transform", "set": {"out": "b: {x}"}})
+        self.assertTrue(out["ok"])
+        text = out["messages"][-1]["text"]
+        self.assertIn("+ 节点 b", text)
+        self.assertIn("+ 边 b → __end__", text)
+        self.assertEqual(self.s.spec["edges"]["b"], "__end__")
+        self.assertTrue(self.run_cmd(cmd="validate_spec")["valid"])
+
+    def test_add_tool_rejection_leaves_no_partial_tool(self):
+        self.run_cmd(cmd="init", template="sequential")
+        before = copy.deepcopy(self.s.spec)
+        out = self.run_cmd(cmd="add_tool", name="rev", code="return arg[::-1]")
+        self.assertFalse(out["ok"])
+        self.assertNotIn("tools", self.s.spec)
+        self.assertEqual(self.s.spec, before)
+        self.assertEqual(out["spec"], before)
+
+    def test_merge_template_failure_rolls_back_spec_and_default_input(self):
+        self.run_cmd(cmd="init", template="sequential")
+        before = copy.deepcopy(self.s.spec)
+        before_input = copy.deepcopy(self.s.default_input)
+        out = self.run_cmd(cmd="merge_template", template="approval", prefix="ap",
+                           wire={"from": "a", "to": "ghost"})
+        self.assertFalse(out["ok"])
+        self.assertEqual(self.s.spec, before)
+        self.assertEqual(self.s.default_input, before_input)
+        self.assertEqual(out["spec"], before)
+        self.assertNotIn("ap_gate", self.s.spec["nodes"])
+        self.assertNotIn("ap_action", self.s.spec.get("state", {}))
+        self.assertTrue(self.run_cmd(cmd="validate_spec")["valid"])
+
+        out = self.run_cmd(cmd="merge_template", template="approval", prefix="ap",
+                           wire={"from": "a", "to": "ap_gate"})
+        self.assertTrue(out["ok"], out.get("messages"))
+        text = out["messages"][-1]["text"]
+        self.assertIn("+ 节点 ap_gate", text)
+        self.assertIn("ap_action", self.s.default_input)
+        self.assertTrue(self.run_cmd(cmd="validate_spec")["valid"])
 
     def test_cur_template_echoed_for_chip_sync(self):
         """init responses carry `cur` so the composer's orchestration chip stays in sync."""

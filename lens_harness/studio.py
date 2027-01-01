@@ -431,91 +431,94 @@ class StudioSession(PluginCommandsMixin):
         return result
 
     def _cmd_add_node(self, payload: dict) -> dict:
-        spec = self._require_spec()
+        base = self._require_spec()
         name, cfg = payload.get("name"), payload.get("node")
         if not name or not isinstance(cfg, dict) or "type" not in cfg:
             raise ValueError('需要 {"name": "...", "node": {"type": "llm"|...}}；'
                              f"节点类型：{NODE_TYPES}")
         if str(cfg["type"]) not in NODE_TYPES:
             raise ValueError(f"节点类型 {cfg['type']!r} 不认识；可用：{NODE_TYPES}")
-        if name in spec["nodes"]:
+        if name in base["nodes"]:
             raise ValueError(f"节点 {name!r} 已存在，用 set_node 覆盖")
         self.say("user", f"add_node {name} type={cfg['type']}")
-        before = self._snapshot_spec(spec)
-        spec["nodes"][str(name)] = cfg
-        d = self._spec_diff(before, spec)
-        return self._compile_ok(f"已添加节点 {name!r}（{cfg['type']}）" + ("\n" + d if d else ""))
+        draft = copy.deepcopy(base)
+        draft["nodes"][str(name)] = copy.deepcopy(cfg)
+        # A compiling spec needs every node to have an outgoing edge, and the
+        # gate only commits compiling drafts: a freshly added node starts out
+        # terminal (to __end__) until the caller rewires it with set_edge.
+        auto_edge = str(name) not in (draft.get("edges") or {})
+        if auto_edge:
+            draft.setdefault("edges", {})[str(name)] = "__end__"
+        note = f"已添加节点 {name!r}（{cfg['type']}）"
+        if auto_edge:
+            note += "（默认接 __end__，可用 set_edge 改）"
+        return self._commit_spec(draft, note)
 
     def _cmd_set_node(self, payload: dict) -> dict:
-        spec = self._require_spec()
+        base = self._require_spec()
         name, cfg = payload.get("name"), payload.get("node")
         if not name or not isinstance(cfg, dict):
             raise ValueError('需要 {"name": "...", "node": {...完整节点配置...}}')
-        if name not in spec["nodes"]:
+        if name not in base["nodes"]:
             raise ValueError(f"节点 {name!r} 不存在，用 add_node 添加")
         self.say("user", f"set_node {name}")
-        before = self._snapshot_spec(spec)
-        spec["nodes"][str(name)] = cfg
-        d = self._spec_diff(before, spec)
-        return self._compile_ok(f"已更新节点 {name!r}" + ("\n" + d if d else ""))
+        draft = copy.deepcopy(base)
+        draft["nodes"][str(name)] = copy.deepcopy(cfg)
+        return self._commit_spec(draft, f"已更新节点 {name!r}")
 
     def _cmd_remove_node(self, payload: dict) -> dict:
-        spec = self._require_spec()
+        base = self._require_spec()
         name = payload.get("name")
-        if name not in spec.get("nodes", {}):
+        if name not in base.get("nodes", {}):
             raise ValueError(f"节点 {name!r} 不存在")
         self.say("user", f"remove_node {name}")
-        before = self._snapshot_spec(spec)
-        del spec["nodes"][name]
-        spec["edges"].pop(name, None)
-        for src, tgt in list(spec["edges"].items()):
+        draft = copy.deepcopy(base)
+        del draft["nodes"][name]
+        draft["edges"].pop(name, None)
+        for src, tgt in list(draft["edges"].items()):
             if tgt == name:
-                del spec["edges"][src]
+                del draft["edges"][src]
             elif isinstance(tgt, dict):
                 then = tgt.get("then", {})
                 for k, v in list(then.items()):
                     if v == name:
                         del then[k]
-        d = self._spec_diff(before, spec)
-        return self._compile_ok(f"已删除节点 {name!r} 及其关联边" + ("\n" + d if d else ""))
+        return self._commit_spec(draft, f"已删除节点 {name!r} 及其关联边")
 
     def _cmd_set_entry(self, payload: dict) -> dict:
-        spec = self._require_spec()
+        base = self._require_spec()
         entry = payload.get("entry")
-        if entry not in spec.get("nodes", {}):
+        if entry not in base.get("nodes", {}):
             raise ValueError(f"{entry!r} 不是已声明的节点")
         self.say("user", f"set_entry {entry}")
-        before = self._snapshot_spec(spec)
-        spec["entry"] = entry
-        d = self._spec_diff(before, spec)
-        return self._compile_ok(f"入口改为 {entry!r}" + ("\n" + d if d else ""))
+        draft = copy.deepcopy(base)
+        draft["entry"] = entry
+        return self._commit_spec(draft, f"入口改为 {entry!r}")
 
     def _cmd_set_edge(self, payload: dict) -> dict:
-        spec = self._require_spec()
+        base = self._require_spec()
         src, tgt = payload.get("from"), payload.get("to")
         if not src:
             raise ValueError('需要 {"from": "节点", "to": "节点" | "__end__"'
                              ' | {"condition": ..., "then": {...}}}')
         self.say("user", f"set_edge {src} → {json.dumps(tgt, ensure_ascii=False)}")
-        before = self._snapshot_spec(spec)
+        draft = copy.deepcopy(base)
         if tgt is None:
-            spec["edges"].pop(src, None)
+            draft["edges"].pop(src, None)
         else:
-            spec["edges"][str(src)] = tgt
-        d = self._spec_diff(before, spec)
+            draft["edges"][str(src)] = copy.deepcopy(tgt)
         tgt_txt = "?" if tgt is None else (tgt if isinstance(tgt, str) else "条件分支")
-        return self._compile_ok(f"已设置边 {src!r} → {tgt_txt}" + ("\n" + d if d else ""))
+        return self._commit_spec(draft, f"已设置边 {src!r} → {tgt_txt}")
 
     def _cmd_remove_edge(self, payload: dict) -> dict:
-        spec = self._require_spec()
+        base = self._require_spec()
         src = payload.get("from")
-        if src not in spec.get("edges", {}):
+        if src not in base.get("edges", {}):
             raise ValueError(f"{src!r} 没有出边")
         self.say("user", f"remove_edge {src}")
-        before = self._snapshot_spec(spec)
-        del spec["edges"][src]
-        d = self._spec_diff(before, spec)
-        return self._compile_ok(f"已删除 {src!r} 的出边" + ("\n" + d if d else ""))
+        draft = copy.deepcopy(base)
+        del draft["edges"][src]
+        return self._commit_spec(draft, f"已删除 {src!r} 的出边")
 
     @staticmethod
     def _spec_diff(old: dict | None, new: dict) -> str:
@@ -550,15 +553,56 @@ class StudioSession(PluginCommandsMixin):
             return ""
         return "\n".join(lines)
 
-    def _compile_ok(self, note: str) -> dict:
-        """Compile to fail loudly on a broken graph, then confirm."""
-        dsl.build_graph(self.spec or {})  # raises SpecError → _fail shows it
-        return self._ok(note)
+    def _validate_compiled(self, spec: dict) -> dict:
+        """Compile-time check shared by validate_spec and the spec commit gate.
 
-    @staticmethod
-    def _snapshot_spec(spec: dict) -> dict:
-        """Deep copy a spec for diffing / rollback-free command reporting."""
-        return copy.deepcopy(spec)
+        The graph is built with the same parameters the canvas validator uses,
+        so the gate accepts exactly the drafts validate_spec calls valid.
+        Never raises; ``valid`` reports the outcome and ``error`` the message.
+        """
+        clean = copy.deepcopy(spec)
+        for k in ("desc", "desc_en", "input"):
+            clean.pop(k, None)
+        try:
+            g = dsl.build_graph(
+                clean,
+                llm_spec=f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None,
+                spec_dir=runs.SPEC_DIR,
+                trace_dir=self.trace_dir,
+            )
+            g.compile()
+        except Exception as exc:  # noqa: BLE001
+            err = str(exc)
+            m = re.search(r"\b(?:nodes|edges)\.([A-Za-z0-9_-]+)", err)
+            return {
+                "ok": False,
+                "valid": False,
+                "error": err,
+                "node": m.group(1) if m else None,
+            }
+        return {
+            "ok": True,
+            "valid": True,
+            "nodes": len(clean.get("nodes") or {}),
+            "channels": len(clean.get("state") or {}),
+        }
+
+    def _commit_spec(self, draft: dict, note: str,
+                     default_input: dict | None = None) -> dict:
+        """Adopt a spec draft only after it passes the validate_spec compile check.
+
+        Write commands never edit the live spec in place: a rejected draft
+        leaves the last committed spec (and its default inputs) untouched.
+        On success the plain-language diff of the change is appended to *note*.
+        """
+        check = self._validate_compiled(draft)
+        if not check["valid"]:
+            raise dsl.SpecError(check["error"])
+        diff = self._spec_diff(self.spec or {}, draft)
+        self.spec = draft
+        if default_input is not None:
+            self.default_input = default_input
+        return self._ok(note + ("\n" + diff if diff else ""))
 
     @staticmethod
     def _natural_input(spec: dict, inputs: dict) -> dict:
@@ -755,34 +799,9 @@ class StudioSession(PluginCommandsMixin):
         Used by the visual canvas builder to surface SpecError paths and
         highlight the offending node/edge before applying.
         """
-
         raw = payload.get("spec")
-        spec = copy.deepcopy(raw) if isinstance(raw, dict) else copy.deepcopy(self.spec or {})
-        for k in ("desc", "desc_en", "input"):
-            spec.pop(k, None)
-        try:
-            g = dsl.build_graph(
-                spec,
-                llm_spec=f"{self.llm_provider}:{self.llm_model}" if self.llm_provider else None,
-                spec_dir=runs.SPEC_DIR,
-                trace_dir=self.trace_dir,
-            )
-            g.compile()
-        except Exception as exc:  # noqa: BLE001
-            err = str(exc)
-            m = re.search(r"\b(?:nodes|edges)\.([A-Za-z0-9_-]+)", err)
-            return {
-                "ok": False,
-                "valid": False,
-                "error": err,
-                "node": m.group(1) if m else None,
-            }
-        return {
-            "ok": True,
-            "valid": True,
-            "nodes": len(spec.get("nodes") or {}),
-            "channels": len(spec.get("state") or {}),
-        }
+        spec = raw if isinstance(raw, dict) else (self.spec or {})
+        return self._validate_compiled(spec)
 
     def _cmd_eval(self, payload: dict) -> dict:
         """Run a batch of regression test cases against the current spec:
@@ -881,7 +900,7 @@ class StudioSession(PluginCommandsMixin):
         reusable sub-block: every node/channel gets a `<prefix>_` namespace so
         names cannot collide, then an optional `wire` connects the two halves.
         The merged graph stays one ordinary spec — no new kernel concept."""
-        spec = self._require_spec()
+        base = self._require_spec()
         name = payload.get("template")
         prefix = self._safe_name(payload.get("prefix") or name or "part")
         all_tpls = self._all_templates()
@@ -890,10 +909,13 @@ class StudioSession(PluginCommandsMixin):
                              f"可用：{', '.join(sorted(all_tpls))}")
         src = copy.deepcopy(all_tpls[name])
         src.pop("desc", None); src.pop("desc_en", None); src.pop("cat", None); src.pop("_plugin", None); src.pop("_layout", None)
-        spec.pop("_layout", None)
         src_input = src.pop("input", {}) or {}
-        if not spec.get("nodes"):
+        if not base.get("nodes"):
             raise ValueError("当前还没有编排，先 init 一个模板再合并")
+        # Every edit lands on a private draft: if a check or the compile gate
+        # fails, the live spec and its default inputs are left untouched.
+        spec = copy.deepcopy(base)
+        spec.pop("_layout", None)
         # state channels: copy source channels under prefixed names
         chan_map: dict[str, str] = {}
         for ch in (src.get("state") or {}):
@@ -947,22 +969,20 @@ class StudioSession(PluginCommandsMixin):
                 raise ValueError(f"wire.to {to!r} 不是任何已合并/现有节点")
             spec.setdefault("edges", {})[frm] = to
         # merged template's default inputs come along under prefixed names
+        staged_input = (dict(self.default_input)
+                        if isinstance(self.default_input, dict) else None)
         for ch, val in src_input.items():
             spec.setdefault("input", {})[chan_map.get(ch, ch)] = val
-            if isinstance(self.default_input, dict):
-                self.default_input.setdefault(chan_map.get(ch, ch), val)
+            if staged_input is not None:
+                staged_input.setdefault(chan_map.get(ch, ch), val)
         self.say("user", f"merge_template {name} prefix={prefix}")
-        before = self._snapshot_spec(spec)
         n_added = len(node_map)
         note = (f"已合并模板 **{name}**（前缀 `{prefix}_`）：+{n_added} 节点、"
                 f"+{len(chan_map)} 通道。子编排入口 `{src_entry}`。")
         if wire:
             note += f"\n接线：{wire.get('from')} → {wire.get('to')}。"
-        d = self._spec_diff(before, spec)
-        if d:
-            note += "\n" + d
         note += "\n编译通过，可直接 运行。"
-        return self._compile_ok(note)
+        return self._commit_spec(spec, note, default_input=staged_input)
 
     def _cmd_save_orchestration(self, payload: dict) -> dict:
         """Save the current spec (plus its default input) as a named,
@@ -1013,7 +1033,7 @@ class StudioSession(PluginCommandsMixin):
         without "code": the configured LLM writes the code from "desc"
         (needs a real provider; mock answers are not code).
         """
-        spec = self._require_spec()
+        base = self._require_spec()
         name = str(payload.get("name") or "").strip()
         desc = str(payload.get("desc") or "").strip()
         code = str(payload.get("code") or "").strip()
@@ -1025,20 +1045,20 @@ class StudioSession(PluginCommandsMixin):
             code = self._generate_tool_code(name, desc)
         if not code.startswith("return ") and not code.startswith("raise "):
             code = "return " + code if "\n" not in code else code
-        self.say("user", f"add_tool {name}")
-        before = self._snapshot_spec(spec)
-        spec.setdefault("tools", {})[name] = {"code": code}
-        # every tool_loop node can now call it; make sure one exists so the
-        # tool is reachable, wiring it after the entry llm node when possible
+        draft = copy.deepcopy(base)
+        draft.setdefault("tools", {})[name] = {"code": code}
+        # every tool_loop node can now call it; make sure one exists before
+        # commit so a rejected add_tool leaves no stray tool in the spec
         if not any((n or {}).get("type") == "tool_loop"
-                   for n in (spec.get("nodes") or {}).values()):
+                   for n in (draft.get("nodes") or {}).values()):
             raise ValueError("当前编排没有 tool_loop 节点，自定义工具要靠它被调用；"
                              "可以先 init llm_tool_loop 或合并一个工具循环进来")
-        d = self._spec_diff(before, spec)
-        return self._compile_ok(
+        self.say("user", f"add_tool {name}")
+        return self._commit_spec(
+            draft,
             f"已添加工具 {name!r}（模型可以 TOOL: {name} | 参数 来调用）"
             + (f"\n代码：\n```python\n{code}\n```" if code else "")
-            + (f"\n{desc}" if desc else "") + ("\n" + d if d else ""))
+            + (f"\n{desc}" if desc else ""))
 
     def _generate_tool_code(self, name: str, desc: str) -> str:
         """Ask the configured provider to write the tool body from a description."""
@@ -1061,15 +1081,14 @@ class StudioSession(PluginCommandsMixin):
         return "\n".join(lines).strip()
 
     def _cmd_remove_tool(self, payload: dict) -> dict:
-        spec = self._require_spec()
+        base = self._require_spec()
         name = str(payload.get("name") or "")
-        if name not in (spec.get("tools") or {}):
-            raise ValueError(f"工具 {name!r} 不存在；现有：{sorted(spec.get('tools') or {})}")
+        if name not in (base.get("tools") or {}):
+            raise ValueError(f"工具 {name!r} 不存在；现有：{sorted(base.get('tools') or {})}")
         self.say("user", f"remove_tool {name}")
-        before = self._snapshot_spec(spec)
-        del spec["tools"][name]
-        d = self._spec_diff(before, spec)
-        return self._compile_ok(f"已删除工具 {name!r}" + ("\n" + d if d else ""))
+        draft = copy.deepcopy(base)
+        del draft["tools"][name]
+        return self._commit_spec(draft, f"已删除工具 {name!r}")
 
     def _cmd_list_tools(self, payload: dict) -> dict:
         spec = self._require_spec()
